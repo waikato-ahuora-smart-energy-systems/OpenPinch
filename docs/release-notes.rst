@@ -59,6 +59,11 @@ Heat exchanger networks
   stream that has none, before the stream's last match where the utility stops
   short of the end. Steam at 165 degC beside a stream to 180, where one of
   three periods lacks recovered heat, gives 135,660 $/y with no default duty.
+- ``thermal_derivative`` on a network that runs on a default utility can take
+  minutes, and at most its limit of 300 s a solve, after which it returns the
+  network it was given. It may add a stage at each end of a network of one to
+  three stages, and to a larger one only beside a stream that the default
+  serves alone.
 - A stream that its utility cannot finish at the approach, as steam at 205 degC
   cannot heat a stream to 200 at 10 K, gets a network: it takes the utility
   before its last match and ends on a hotter stream. Such a case raised.

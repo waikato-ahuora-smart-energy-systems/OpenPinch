@@ -10,7 +10,7 @@ from ....contracts.synthesis.task import (
     HeatExchangerNetworkSynthesisTask,
     HeatExchangerNetworkSynthesisTaskOutcome,
 )
-from ....domain.enums import HeatExchangerNetworkDesignMethod
+from ....domain.enums import HeatExchangerKind, HeatExchangerNetworkDesignMethod
 from ....domain.heat_exchanger_network import HeatExchangerNetwork
 from ..execution.executor import SynthesisExecutor
 from ..execution.settings import SynthesisWorkflowSettings
@@ -127,12 +127,53 @@ def with_default_utilities(
                     network, downstream_method=task.method
                 ),
             )
+            wide = task.method != HeatExchangerNetworkDesignMethod.ThermalDerivative
             update["topology_restrictions"], update["stage_count"] = (
                 _with_empty_end_stages(restrictions, stage_count)
+                if wide or stage_count <= _SMALL_NETWORK_STAGES
+                else _with_room_beside_defaults(
+                    restrictions, stage_count, network, used
+                )
             )
         return task.model_copy(update=update)
 
     return tuple(told(task) for task in tasks)
+
+
+# A thermal derivative step on a network of up to this many stages solves in
+# seconds with two stages more. A larger one can run to TDM_TIME_LIMIT on them
+# and return its seed.
+_SMALL_NETWORK_STAGES = 3
+
+
+def _with_room_beside_defaults(
+    restrictions, stage_count: int, network, used
+) -> tuple[tuple, int]:
+    """``restrictions`` with an empty stage after the last match of each
+    stream that ``network`` gives a default utility (``used``) and no other.
+
+    A cold stream runs to the first stage and a hot one to the last, so that
+    is one stage more at either end at most.
+    """
+
+    given = {
+        stream
+        for e in network.exchangers
+        if e.kind is not HeatExchangerKind.RECOVERY
+        and not {e.source_stream, e.sink_stream} & used.keys()
+        for stream in (e.source_stream, e.sink_stream)
+    }
+    alone = {stream for by_stream in used.values() for stream in by_stream} - given
+    before = any(r.stage == 1 and r.sink_stream in alone for r in restrictions)
+    after = any(
+        r.stage == stage_count and r.source_stream in alone for r in restrictions
+    )
+    return (
+        tuple(
+            r.model_copy(update={"stage": r.stage + int(before)}) for r in restrictions
+        ),
+        stage_count + before + after,
+    )
 
 
 def _with_empty_end_stages(restrictions, stage_count: int) -> tuple[tuple, int]:

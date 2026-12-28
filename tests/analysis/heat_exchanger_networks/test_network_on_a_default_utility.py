@@ -241,6 +241,39 @@ def test_a_step_on_a_default_has_room_for_a_given_utility_before_it():
     assert [r.stage for r in told.topology_restrictions] == [2]
 
 
+@pytest.mark.parametrize(("steam", "room"), [([], 1), ([("P.Mi", "S", 2)], 0)])
+def test_a_larger_derivative_step_has_room_only_beside_a_default_alone(steam, room):
+    # Two more stages took such a step from under a second to its limit of
+    # 300 s. Mi leaves its last match for the default, so a given utility
+    # needs a stage after that match, unless Mi has one already. K1 is not on
+    # a default, and gets no stage at its end.
+    seed = _network_on_the_default(zoned=True)
+    network = HeatExchangerNetwork.from_structure(
+        recovery=[("P.K1", "P.Mi", stage) for stage in (1, 2, 3, 4)],
+        heaters=[("P.Mi", "Hot Utility.HU"), *steam],
+        stage_count=4,
+    )
+    states = {"period_states": seed.exchangers[0].period_states}
+    network = network.model_copy(
+        update={
+            "exchangers": tuple(e.model_copy(update=states) for e in network.exchangers)
+        }
+    )
+    task = HeatExchangerNetworkSynthesisTask(
+        run_id="run",
+        method="thermal_derivative_method",
+        dt_cont_multiplier=1.0,
+        stage_count=4,
+        seed_network_index=0,
+    )
+
+    [told] = with_default_utilities([task], [network], _problem())
+
+    stages = [r.stage for r in told.topology_restrictions]
+    assert min(stages) == 1 + room
+    assert told.stage_count == max(stages)
+
+
 def test_a_seeded_derivative_step_is_told_the_default_its_seed_runs_on():
     asked = []
 
