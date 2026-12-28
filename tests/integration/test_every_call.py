@@ -14,6 +14,8 @@ a refusal below says that none of these pays, not that no machine would.
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 
 from OpenPinch import PinchProblem
@@ -396,6 +398,26 @@ def test_every_design_adds_up_or_says_why_not(name, monkeypatch) -> None:
         if not (words[0] in found if words else found == usual):
             surprises[method] = found
     assert surprises == {}
+
+
+@pytest.mark.synthesis
+@pytest.mark.skipif("not _available('highs')", reason="needs highspy")
+def test_a_network_without_one_of_its_recovery_units_does_not_add_up(
+    monkeypatch,
+) -> None:
+    problem = PLACES["process"].problem()
+    network = _pinch_network(problem)
+    recovery = [e for e in network.exchangers if e.kind.value == "recovery"]
+    rest = tuple(e for e in network.exchangers if e is not recovery[0])
+    broken = SimpleNamespace(
+        selected_network=network.model_copy(update={"exchangers": rest})
+    )
+    monkeypatch.setattr(type(problem.design), "pinch_design", lambda *_, **__: broken)
+
+    found = design_answer(problem, "pinch_design")
+
+    assert recovery[0].source_stream in found
+    assert recovery[0].sink_stream in found
 
 
 def _pinch_network(problem):

@@ -375,18 +375,27 @@ def _network_gaps(problem, network) -> list[str]:
     prices = {f"Hot Utility.{u.name}": u.price for u in zone.hot_utilities} | {
         f"Cold Utility.{u.name}": u.price for u in zone.cold_utilities
     }
+    loads = dict([*zone.hot_streams.items(), *zone.cold_streams.items()])
     gaps, bill = [], 0.0
     for i in range(len(problem.period_ids)):
         heat = 0.0
+        served = dict.fromkeys(loads, 0.0)
         for exchanger in network.exchangers:
             duty = exchanger.period_states[i].duty
             for end, sign in (
                 (exchanger.source_stream, 1.0),
                 (exchanger.sink_stream, -1.0),
             ):
+                if end in served:
+                    served[end] += duty
                 if end in prices:
                     heat += sign * duty
                     bill += _at(zone.weights, i) * duty * _at(prices[end], i)
+        gaps += [
+            f"{name} gets {served[name]:.2f} of {_at(stream.heat_flow, i):.2f}"
+            for name, stream in loads.items()
+            if _off(served[name], _at(stream.heat_flow, i))
+        ]
         need = sum(_at(s.heat_flow, i) for s in zone.cold_streams) - sum(
             _at(s.heat_flow, i) for s in zone.hot_streams
         )
