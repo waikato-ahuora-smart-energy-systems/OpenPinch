@@ -14,6 +14,7 @@ here: the row that mends it adds it.
 from __future__ import annotations
 
 from collections import Counter
+from functools import partial
 
 import numpy as np
 import pytest
@@ -30,15 +31,11 @@ from OpenPinch.analysis.heat_exchanger_networks.solver.dependencies import (
     MissingSynthesisDependencyError,
     MissingSynthesisSolverError,
 )
-from OpenPinch.analysis.heat_pumps import optimisation_adapter
-from OpenPinch.analysis.heat_pumps.targeting import (
-    cascade_vapour_compression,
-    vapour_compression_mvr,
-)
 from OpenPinch.analysis.orc import search as orc_search
 from OpenPinch.analysis.utility_placement.service import optimise_utility_placement
 from OpenPinch.optimisation.errors import NoOptimisationCandidatesError
 from OpenPinch.optimisation.models import OptimisationCandidate, OptimisationResult
+from tests.support.search import give_heat_pump_design
 from tests.support.site_programme import least_site_bill
 
 
@@ -257,15 +254,7 @@ _MACHINES = [
 def given_design(monkeypatch):
     """Put one given design in the place of every heat pump search."""
 
-    def fix(point) -> None:
-        def search(**_kwargs):
-            return (OptimisationCandidate(0.0, point),)
-
-        monkeypatch.setattr(optimisation_adapter, "run_hpr_candidate_search", search)
-        monkeypatch.setattr(cascade_vapour_compression, "CASCADE_KINK_SEARCH", search)
-        monkeypatch.setattr(vapour_compression_mvr, "VC_MVR_KINK_SEARCH", search)
-
-    return fix
+    return partial(give_heat_pump_design, monkeypatch)
 
 
 def _machine_target(call, arguments, streams, utilities):

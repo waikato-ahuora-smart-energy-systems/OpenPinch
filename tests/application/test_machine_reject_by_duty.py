@@ -9,21 +9,24 @@ condenser's level, so it went by temperature to the brine: 1,158.83 kW at
 
 from __future__ import annotations
 
+from functools import partial
+
 import pytest
 
 from OpenPinch import PinchProblem
 from OpenPinch.analysis.targeting.utilities import charge_rejected_heat
 from OpenPinch.domain.enums import ProblemTableLabel
+from tests.support.search import give_heat_pump_design
 
 pytestmark = pytest.mark.carnot_lift_unlimited
 
-_SHORT = {
-    "load_fraction": 1.0,
-    "condensers": 1,
-    "evaporators": 1,
-    "maximum_restarts": 0,
-    "maximum_evaluations": 50,
-}
+_WHOLE = {"load_fraction": 1.0, "condensers": 1, "evaporators": 1}
+# Given machines, near what a search finds: a condenser at ambient beside the hot
+# load, one that warms the feed water and rejects the rest, and one that has
+# only the feed water to reject to.
+_AT_AMBIENT = (0.88, 0.28, 0.61)
+_WARMS_THE_FEED = (0.85, 0.34, 1.0)
+_WITHOUT_AIR = (0.16, 0.28, 1.0)
 
 
 def _stream(name, supply, target, duty):
@@ -70,10 +73,16 @@ def _duties(target):
     return {utility.name: float(utility.heat_flow[0]) for utility in utilities}
 
 
-def test_the_condensers_reject_is_cooling_water_whatever_its_return():
+@pytest.fixture
+def given_design(monkeypatch):
+    return partial(give_heat_pump_design, monkeypatch)
+
+
+def test_the_condensers_reject_is_cooling_water_whatever_its_return(given_design):
+    given_design(_AT_AMBIENT)
     problem = _problem(_stream("Hot load", 60, 90, 500))
 
-    target = problem.target.carnot_refrigeration(**_SHORT)
+    target = problem.target.carnot_refrigeration(**_WHOLE)
 
     duties = _duties(target)
     reject = 1000.0 + target.hpr_work
@@ -84,16 +93,17 @@ def test_the_condensers_reject_is_cooling_water_whatever_its_return():
     assert target.utility_cost == pytest.approx(by_hand, abs=1e-4)
 
 
-def test_a_reject_beyond_the_waters_limit_goes_to_the_next_cooler():
+def test_a_reject_beyond_the_waters_limit_goes_to_the_next_cooler(given_design):
     # The process has 1,000 kW to cool and water room for 1,050, so the water
-    # sets the cooling price. The machine rejects 135.57 more, which went to a
-    # default CU at 100 $/MWh, past a second water at 9 without a limit.
+    # sets the cooling price. The machine rejects more, which went to a default
+    # CU at 100 $/MWh, past a second water at 9 without a limit.
+    given_design(_AT_AMBIENT)
     source = _problem(_stream("Hot load", 60, 90, 500)).to_problem_json()
     source["utilities"][1]["maximum_heat_flow"] = {"value": 1050, "unit": "kW"}
     source["utilities"].append(_utility("CW2", "Cold", 22, 32, 9))
     problem = PinchProblem(source=source, project_name="chiller")
 
-    target = problem.target.carnot_refrigeration(**_SHORT)
+    target = problem.target.carnot_refrigeration(**_WHOLE)
 
     duties = _duties(target)
     beyond = 1000.0 + target.hpr_work - 1050.0
@@ -130,21 +140,29 @@ def test_a_reject_beyond_every_limit_goes_to_the_default_cooler_of_the_case():
     assert duties == pytest.approx({"CW": 1050.0, "CU": 150.0})
 
 
-def test_the_warning_names_the_default_cooler_that_takes_the_reject():
+def test_the_warning_names_the_default_cooler_that_takes_the_reject(given_design):
     # The default CU of this case is priced as refrigeration, for its 1,000 kW
     # of heat below the water. Beyond the water the reject goes to a cooler at
     # ambient, CU_1, which the warning called CU.
+    given_design(_AT_AMBIENT)
     source = _problem(_stream("Hot load", 60, 90, 500)).to_problem_json()
     source["utilities"][1]["maximum_heat_flow"] = {"value": 1050, "unit": "kW"}
     problem = PinchProblem(source=source, project_name="chiller")
 
-    with pytest.warns(UserWarning, match=r"135.57 kW .* default cold utility CU_1 at"):
-        target = problem.target.carnot_refrigeration(**_SHORT)
+    with pytest.warns(UserWarning, match="default cold utility CU_1 at") as caught:
+        target = problem.target.carnot_refrigeration(**_WHOLE)
 
-    assert _duties(target)["CU_1"] == pytest.approx(135.57, abs=1e-2)
+    booked = _duties(target)["CU_1"]
+    assert booked == pytest.approx(1000.0 + target.hpr_work - 1050.0, abs=1e-3)
+    assert any(
+        f"{booked:.6g} kW" in str(warning.message)
+        and "default cold utility CU_1 at" in str(warning.message)
+        for warning in caught
+    )
 
 
-def test_each_period_of_a_shared_machine_books_its_own_reject():
+def test_each_period_of_a_shared_machine_books_its_own_reject(given_design):
+    given_design(_AT_AMBIENT)
     source = _problem(_stream("Hot load", 60, 90, 500)).to_problem_json()
     source["streams"][0]["heat_flow"] = {"values": [600, 1000], "unit": "kW"}
     source["options"] |= {
@@ -153,7 +171,7 @@ def test_each_period_of_a_shared_machine_books_its_own_reject():
     }
     problem = PinchProblem(source=source, project_name="chiller")
 
-    target = problem.target.carnot_refrigeration(period_id="low", **_SHORT)
+    target = problem.target.carnot_refrigeration(period_id="low", **_WHOLE)
 
     duties = _duties(target)
     assert duties["CW"] == pytest.approx(600.0 + target.hpr_work, abs=1e-3)
@@ -161,16 +179,17 @@ def test_each_period_of_a_shared_machine_books_its_own_reject():
 
 
 @pytest.mark.parametrize("approach", [0.0, 4.0])
-def test_a_condenser_keeps_its_approach_to_the_stream_it_warms(approach):
+def test_a_condenser_keeps_its_approach_to_the_stream_it_warms(given_design, approach):
     # 10 kW/K from 20 C, or 22 C with its own 2 K: the condenser warms it up
     # to its own level less HPR_DT_CONT.
+    given_design(_WARMS_THE_FEED)
     problem = _problem(
         _stream("Feed water", 20, 160, 1400),
         HPR_DT_CONT=approach,
         COSTING_HPR_ELE_PRICE=60,
     )
 
-    target = problem.target.carnot_refrigeration(**_SHORT)
+    target = problem.target.carnot_refrigeration(**_WHOLE)
 
     warmed = 10.0 * (float(target.hpr_details.T_cond[0]) - approach - 22.0)
     duties = _duties(target)
@@ -179,11 +198,12 @@ def test_a_condenser_keeps_its_approach_to_the_stream_it_warms(approach):
     assert duties["Brine"] == pytest.approx(0.0, abs=1e-2)
 
 
-def test_a_condenser_is_drawn_where_it_warms_the_process():
+def test_a_condenser_is_drawn_where_it_warms_the_process(given_design):
     # On the shifted axis: at its own level less HPR_DT_CONT (G-PRES-13).
+    given_design(_WARMS_THE_FEED)
     problem = _problem(_stream("Feed water", 20, 160, 1400), HPR_DT_CONT=4.0)
 
-    target = problem.target.carnot_refrigeration(**_SHORT)
+    target = problem.target.carnot_refrigeration(**_WHOLE)
 
     heat = target.pt[ProblemTableLabel.H_HOT_RFRG]
     top = float(target.pt[ProblemTableLabel.T][heat == heat.max()].min())
@@ -191,11 +211,12 @@ def test_a_condenser_is_drawn_where_it_warms_the_process():
     assert top == pytest.approx(condenser - 4.0, abs=1e-4)
 
 
-def test_an_evaporator_is_drawn_where_it_cools_the_process():
+def test_an_evaporator_is_drawn_where_it_cools_the_process(given_design):
     # As above on the cold side: at its own level plus HPR_DT_CONT.
+    given_design(_WARMS_THE_FEED)
     problem = _problem(_stream("Feed water", 20, 160, 1400), HPR_DT_CONT=4.0)
 
-    target = problem.target.carnot_refrigeration(**_SHORT)
+    target = problem.target.carnot_refrigeration(**_WHOLE)
 
     heat = target.pt[ProblemTableLabel.H_COLD_RFRG]
     top = float(target.pt[ProblemTableLabel.T][heat == heat.max()].min())
@@ -203,9 +224,10 @@ def test_an_evaporator_is_drawn_where_it_cools_the_process():
     assert top == pytest.approx(evaporator + 4.0, abs=1e-4)
 
 
-def test_the_residual_case_bills_what_the_target_does():
+def test_the_residual_case_bills_what_the_target_does(given_design):
+    given_design(_WARMS_THE_FEED)
     problem = _problem(_stream("Feed water", 20, 160, 1400))
-    target = problem.target.carnot_refrigeration(**_SHORT)
+    target = problem.target.carnot_refrigeration(**_WHOLE)
 
     residual = problem.residual_utility(base_target=target)
 
@@ -221,26 +243,24 @@ def test_the_residual_case_bills_what_the_target_does():
 
 
 @pytest.mark.parametrize("air", [True, False])
-def test_the_utility_total_counts_heat_rejected_to_air_or_to_water(air):
+def test_the_utility_total_counts_heat_rejected_to_air_or_to_water(given_design, air):
+    given_design(_WARMS_THE_FEED if air else _WITHOUT_AIR)
     problem = _problem(
         _stream("Feed water", 20, 160, 1400), HPR_AMBIENT_AIR_ENABLED=air
     )
 
-    target = problem.target.carnot_refrigeration(**_SHORT)
+    target = problem.target.carnot_refrigeration(**_WHOLE)
 
     bought = target.hot_utility_target + target.cold_utility_target + target.hpr_work
     assert target.hpr_utility_total == pytest.approx(bought, abs=1e-2)
 
 
-def test_a_vapour_compression_total_counts_heat_rejected_to_air():
+def test_a_vapour_compression_total_counts_heat_rejected_to_air(given_design):
+    given_design((0.77, 0.4, 0.31, 1.0, 0.0))
     problem = _problem(_stream("Hot load", 60, 90, 500))
 
     target = problem.target.vapour_compression_refrigeration(
-        load_fraction=1.0,
-        condensers=1,
-        evaporators=1,
-        refrigerants=["Ammonia"],
-        maximum_evaluations=50,
+        refrigerants=["Ammonia"], **_WHOLE
     )
 
     bought = target.hot_utility_target + target.cold_utility_target + target.hpr_work

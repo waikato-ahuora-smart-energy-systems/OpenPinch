@@ -19,6 +19,7 @@ from OpenPinch.application._problem.accessors import design, target
 from OpenPinch.application.workflows import heat_pump_design
 from OpenPinch.application.workflows.residual_utility import create_hpr_residual_case
 from OpenPinch.domain.enums import TargetType
+from tests.support.search import give_heat_pump_design
 
 
 def _stream(name, supply, target, heat, zone="P"):
@@ -392,8 +393,9 @@ def test_a_cogeneration_target_counts_the_power_of_its_turbine_once():
     assert _cogeneration(enabled=True) == pytest.approx(_cogeneration(enabled=False))
 
 
-def test_a_residual_case_does_not_take_the_power_off_a_second_time():
+def test_a_residual_case_does_not_take_the_power_off_a_second_time(monkeypatch):
     # Preparing the residual case prices its steam again, from what was given.
+    give_heat_pump_design(monkeypatch, (0.45, 0.45, 1.0))
     superheat = {"t_supply": 300.0, "t_target": 250.0, "heat_flow": 5.0}
     condensing = {"t_supply": 250.0, "t_target": 249.9, "heat_flow": 95.0}
     main = {
@@ -404,11 +406,10 @@ def test_a_residual_case_does_not_take_the_power_off_a_second_time():
     problem = _case(
         [_stream("C", 20.0, 240.0, 3000.0), _stream("H", 120.0, 50.0, 1000.0)],
         [main | {"segments": [superheat, condensing]}, _LP, _WATER],
-        # So cheap that any machine pays, wherever a short search stops.
         COSTING_HPR_ELE_PRICE=5.0,
     )
     machine = problem.target.carnot_heat_pump(
-        load_fraction=0.3, maximum_evaluations=20, maximum_restarts=0
+        load_fraction=0.3, condensers=1, evaporators=1
     )
 
     residual = create_hpr_residual_case(problem, base_target=machine)
