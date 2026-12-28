@@ -693,7 +693,13 @@ class Stream:
                 candidate.update_derived_properties()
                 inverted_segments.append(candidate)
             self._is_process_stream = True
-            self.replace_segments(inverted_segments)
+            # A utility may have no duty, in some period or in all.
+            allowed = self._allow_targeting_segment_duties
+            self._allow_targeting_segment_duties = True
+            try:
+                self.replace_segments(inverted_segments)
+            finally:
+                self._allow_targeting_segment_duties = allowed
             return
         self._t_supply, self._t_target = self._t_target, self._t_supply
         self._p_supply, self._p_target = self._p_target, self._p_supply

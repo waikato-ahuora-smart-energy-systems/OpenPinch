@@ -678,41 +678,58 @@ def process_demand(
 
 
 def site_mains(
-    utilities, idx: int | None, carbon_price: float, *, is_hot: bool
+    utilities,
+    idx: int | None,
+    carbon_price: float,
+    *,
+    is_hot: bool,
+    default_beyond: float = 0.0,
 ) -> list[Main]:
     """``utilities`` as the mains of a site, at their own temperatures, their
-    costs in the order the fill serves them in."""
+    costs in the order the fill serves them in.
+
+    A default utility comes last, so that it is not bought in place of a given
+    one, however dear. More is spent on the given ones to spare it only with
+    ``default_beyond`` (``_ranked_costs``)."""
     levels, prices = [], []
     for u in utilities:
         ends = (float(u.maximum_temperature[idx]), float(u.minimum_temperature[idx]))
         levels.append(ends if is_hot else ends[::-1])
         prices.append(_price_at(u, idx, carbon_price))
     order = _serving_order(utilities, levels, prices, is_hot)
+    costs = _ranked_costs(utilities, prices, order, default_beyond=default_beyond)
+    last = max(costs) + 1e-7 * max(1.0, *map(abs, prices))
     return [
         Main(
             [
                 (max(ends), min(ends), share)
                 for *ends, share in _pieces(u, idx, True, default=level)
             ],
-            float(cost),
+            float(last if is_default_utility(u) else cost),
             _limit(u, idx),
+            is_default_utility(u),
         )
-        for u, level, cost in zip(
-            utilities, levels, _ranked_costs(utilities, prices, order), strict=True
-        )
+        for u, level, cost in zip(utilities, levels, costs, strict=True)
     ]
 
 
-def _ranked_costs(utilities, prices, order) -> np.ndarray:
-    """``prices`` as a programme is to weigh them: a default utility dearer
-    than any other, and at one price the first in ``order`` the cheapest, by a
-    hair."""
+# What a process's own target adds to the price of a default utility, in times
+# the largest price: it takes one only for what no given utility can serve.
+DEFAULT_BEYOND = 100.0
+
+
+def _ranked_costs(
+    utilities, prices, order, *, default_beyond: float = DEFAULT_BEYOND
+) -> np.ndarray:
+    """``prices`` as a programme is to weigh them: a default utility dearer by
+    ``default_beyond`` times the largest, and at one price the first in
+    ``order`` the cheapest, by a hair."""
     largest = max(1.0, *map(abs, prices))
     costs = np.array(prices, dtype=float)
     for rank, i in enumerate(order):
         costs[i] += 1e-7 * largest * rank
         if is_default_utility(utilities[i]):
-            costs[i] += 100.0 * largest
+            costs[i] += default_beyond * largest
     return costs
 
 
@@ -733,7 +750,7 @@ def _cheaper_where_one_slopes(duties, given, demand, costs, limits):
     along = given[free][:, held]
     if not ((along > 1e-9) & (along < 1.0 - 1e-9)).any():
         return tuple(duties)
-    best = least_cost(Demand(given, demand, total), costs, limits)
+    best = least_cost([Demand(given, demand, total)], costs, limits)
     if best is None:
         return tuple(duties)
     largest = float(np.abs(costs).max())

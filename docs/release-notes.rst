@@ -19,7 +19,8 @@ Changed results
   outer Site held it once more on all its sites together, moved heat to dearer
   utilities and warned that the zones share it: two sites that each buy 110 kW
   of LPS limited to 130 kW cost 7.30 $/h where 5.95 is right. A Region's Total
-  Site target now costs no more than its sites do on their own.
+  Site target now costs no more than its sites do on their own. Processes that
+  stand beside the sites share one limit between them.
 - A chiller no longer takes over the heat beyond the limit of cooling water or
   air. It goes to the other coolers, then to the default ``CU``, and the
   warning says what the chiller would cost: with 1,400 kW to cool, water
@@ -35,7 +36,13 @@ Changed results
   least total cost, on a process and on a site. The cheapest was used first,
   which could leave a dearer one no temperature difference to work with: 32.00
   $/h where 23.43 is right on one process, and up to 44 % too much on others.
+  A Subzone Aggregate shares a limit between its processes, and a Region
+  settles its sites, in the same way. A site can then buy more heat than the
+  least it needs and send the rest out, since oil brings its cooler tail with
+  it: its hot and cold utility targets are what it buys and sends out.
   Utilities at one level do not change, and no packaged sample case does.
+- A Region can be targeted with a utility given as ``segments`` that one of its
+  sites does not use. It raised ``ValueError``.
 - Cooling water still returns at the temperature it was given. A target now
   warns when that is hotter than any heat on offer, so the water takes none
   and a dearer cooler does its work: a return of 32.5 C for 32.0 can turn a

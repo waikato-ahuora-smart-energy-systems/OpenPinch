@@ -86,7 +86,12 @@ settles the site as one:
 
 Where a main slopes (hot oil, hot water, flue gas) the processes and the mains
 are settled together at the least cost, since what one process takes from such
-a main changes what is left for the others.
+a main changes what is left for the others. Oil bought to heat one process hot
+brings its cooler tail with it, which steam raised elsewhere does not replace.
+The site may then buy more heat than the least it needs, and send the rest out;
+its hot and cold utility targets are what it buys and sends out. What a process
+leaves to the default ``HU`` or ``CU`` stays there, since no given utility can
+serve it.
 
 Its utility levels can differ from those in the process rows. No steam is
 bought to be sold: where an outlet such as district heating pays more than
@@ -98,7 +103,8 @@ a Site that holds other sites, each of those sites has the limit to itself:
 one site's unused steam does not raise the limit of another, and the
 ``Subzone Aggregate`` row is the sum of the sites' results. The Region's Total
 Site target lets the steam one site has left over serve the others and never
-costs more than its sites together. Its Direct Integration row treats the
+costs more than its sites together. Processes that stand beside the sites share
+one more limit between them. Its Direct Integration row treats the
 Region as one process, with one limit.
 
 On a case with several periods a target answers for one period, since a pinch
