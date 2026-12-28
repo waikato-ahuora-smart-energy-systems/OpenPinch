@@ -19,6 +19,7 @@ from ._design_common import (
     _held_to_the_guard,
     _refuse_site_network,
     _warn_of_forbidden_units,
+    _warn_of_pooling,
     _with_released_levels,
 )
 
@@ -192,6 +193,7 @@ class _DutyDesign:
                 solve_tolerance=solve_tolerance,
                 area_tolerance=area_tolerance,
             )
+        _warn_of_pooling(self._problem, "optimise_duties")
         _warn_of_forbidden_units(
             self._problem,
             network,

@@ -33,6 +33,28 @@ def _warn_of_forbidden_units(problem, network, pairs, tool: str) -> None:
         )
 
 
+def _warn_of_pooling(problem, method: str) -> None:
+    """Warn when ``method`` pools the streams of several processes. For a
+    method of the design accessor, whose caller the warning points at."""
+    from ....analysis.heat_exchanger_networks.execution.executor import (
+        holds_one_process,
+    )
+
+    if holds_one_process(problem.master_zone):
+        return
+    warnings.warn(
+        f"{method}() pools the streams of every process zone, so it allows any "
+        "inter-process match with no piping cost and holds utilities, if at "
+        "all, at the target of the pooled streams, even when it is given a "
+        "site network. Use "
+        "design.total_site_heat_exchanger_network() for a network that "
+        "recovers heat within each process and pays only for the site's net "
+        "utility use.",
+        UserWarning,
+        stacklevel=3,
+    )
+
+
 def _with_released_levels(view, levels, *, held: bool):
     """``view`` with its network recording ``levels`` when the fit released
     them: ``holds_utility_levels`` then checks the levels the design held

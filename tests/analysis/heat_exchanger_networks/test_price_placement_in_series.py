@@ -127,3 +127,104 @@ def test_a_price_design_takes_a_sliding_utility_through_slices():
     # this was written), which this test does not pin: 0.5 % is allowed.
     assert price.utility_cost <= temperature.utility_cost * (1 + 1e-6)
     assert price.total_annual_cost <= temperature.total_annual_cost * 1.005
+
+
+def _process(streams, utilities):
+    """Streams (name, supply, target, kW/K) and utilities with 5 K each."""
+
+    contribution = {"dt_cont": _q(5.0, "delta_degC")}
+    return {
+        "streams": [
+            {**_stream(name, supply, target, abs(supply - target) * cp), **contribution}
+            for name, supply, target, cp in streams
+        ],
+        "utilities": [{**_utility(*row), **contribution} for row in utilities],
+    }
+
+
+STEAM = ("HPS", "Hot", 250.0, 249.0, 40.0)
+WATER = ("CW", "Cold", 20.0, 25.0, 5.0)
+CHILLED = ("CHW", "Cold", 5.0, 6.0, 50.0)
+AFTER_THE_LAST_MATCH = _process(
+    [("H1", 200.0, 15.0, 10.0), ("C1", 100.0, 190.0, 15.0), ("C2", 40.0, 100.0, 8.0)],
+    [STEAM, WATER, CHILLED],
+)
+
+
+def _pinch_designs(case, placement: str = "price"):
+    return PinchProblem(source=case, project_name="P").design.pinch_design(
+        dt_cont_multipliers=[1.0], options={"HENS_UTILITY_PLACEMENT": placement}
+    )
+
+
+def _pinch_design(case, placement: str = "price"):
+    return _pinch_designs(case, placement).selected_network
+
+
+def _utility_loads(network) -> dict[str, float]:
+    loads: dict[str, float] = {}
+    for unit in network.exchangers:
+        if unit.kind.value != "recovery":
+            stream = (
+                unit.source_stream
+                if unit.kind.value == "hot_utility"
+                else unit.sink_stream
+            )
+            name = stream.split(".")[-1]
+            loads[name] = loads.get(name, 0.0) + unit.state().duty
+    return loads
+
+
+def test_a_stream_takes_two_levels_after_its_last_match():
+    # By hand, below the pinch: C2 takes 480 kW and leaves H1 at 62 degC,
+    # water cools it to 30 (320 kW) and chilled water to 15 (150 kW).
+    loads = _utility_loads(_pinch_design(AFTER_THE_LAST_MATCH))
+
+    assert loads == pytest.approx({"HPS": 450.0, "CW": 320.0, "CHW": 150.0}, rel=2e-3)
+
+
+MEDIUM = ("MPS", "Hot", 185.0, 184.0, 30.0)
+LOW = ("LPS", "Hot", 140.0, 139.0, 20.0)
+COOLED = ("COOL", "Cold", 10.0, 12.0, 20.0)
+ICY = ("CHW", "Cold", 0.0, 1.0, 60.0)
+HEATED = [
+    ("H1", 200.0, 64.0, 6.0),
+    ("H2", 180.0, 76.0, 20.0),
+    ("C1", 80.0, 155.0, 20.0),
+    ("C2", 75.0, 195.0, 11.0),
+]
+
+
+@pytest.mark.parametrize(
+    ("streams", "utilities"),
+    [
+        (HEATED, [STEAM, LOW, ICY]),
+        (HEATED, [STEAM, MEDIUM, LOW, ICY]),
+        (
+            [
+                ("H1", 190.0, 30.0, 17.0),
+                ("H2", 145.0, 20.0, 22.0),
+                ("C1", 35.0, 120.0, 23.0),
+                ("C2", 25.0, 120.0, 6.0),
+            ],
+            [STEAM, WATER, COOLED, ICY],
+        ),
+    ],
+    ids=["two hot levels", "three hot levels", "three cold levels"],
+)
+def test_pinch_design_by_price_offers_no_dearer_utility_than_by_temperature(
+    streams, utilities
+):
+    # It was 4 to 36 % dearer: with no stage after the last match for another
+    # level, a stream took all its heat from the dear one. The design of the
+    # lowest total cost comes first, which may buy more utility than the one
+    # that buys the least.
+    case = _process(streams, utilities)
+
+    price = min(
+        outcome.network.utility_cost for outcome in _pinch_designs(case).top(10)
+    )
+    temperature = _pinch_design(case, "temperature").utility_cost
+
+    # The heuristic counts a load within 0.1 % as met.
+    assert price <= temperature * (1 + 1e-3)

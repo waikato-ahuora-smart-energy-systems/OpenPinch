@@ -14,6 +14,25 @@ Heat exchanger networks
   154,436 $/y, as with it listed once (156,756 before), and with a 50 kW
   stream that only steam can heat 164,367 (164,785 before). Designs take up to
   twice the processor time.
+- A design that places its utilities by price, as one of a single process does,
+  runs several levels one after another along a stream after its last match, as
+  the guide says it does. The pinch design drew its matches before it placed
+  the utilities, so a stream could be left to take all its heat from the dear
+  level: 470 kW of chilled water where 320 kW of cooling water and 150 kW of
+  chilled water do. A side whose utilities cost more than their targets is now
+  solved once more with every match open, and that design is ranked with the
+  others by total cost. Changed results: the pinch design of that case costs
+  276,143 $/y (410,687 before) and its default design 228,328 (360,132
+  before). None of 116 random pinch designs with two to four levels a side is
+  dearer than before; they cost 3.7 % less on average and 63 % at most, for a
+  fifth more run time. One utility a side gives the network it gave before.
+- One process is placed by price however its zone is written. A process one
+  zone deeper (``Site > Works > Plant``) was placed by temperature, and two
+  unit operations directly under a site, which are two processes, by price.
+- ``pinch_design``, ``thermal_derivative`` and ``optimise_duties`` warn when
+  they pool the streams of several processes, as ``heat_exchanger_network`` and
+  ``network_evolution`` do, and all five see two processes that lie under one
+  zone of the site.
 
 0.13.1 (2026-12-28)
 -------------------

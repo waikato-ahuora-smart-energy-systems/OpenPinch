@@ -665,6 +665,40 @@ def test_the_workflow_places_utilities_by_temperature_or_by_price(
     assert built.hold_utility_levels is held
 
 
+def _zone_node(name, *children, kind="Process Zone"):
+    return {"name": name, "type": kind, "children": list(children)}
+
+
+UNITS = [_zone_node(name, kind="Unit Operation") for name in ("Hot", "Cold")]
+
+
+@pytest.mark.parametrize(
+    ("tree", "zones", "placement"),
+    [
+        # One process, however deep its zone and whatever it is cut into.
+        ([_zone_node("Plant")], "Site/Plant", "price"),
+        ([_zone_node("Works", _zone_node("Plant"))], "Site/Works/Plant", "price"),
+        ([_zone_node("Plant", *UNITS)], "Site/Plant/{}", "price"),
+        ([UNITS[0]], "Site/Hot", "price"),
+        # Two processes: two unit operations under the site are two, as the
+        # site design and the warning of a pooled design count them.
+        (UNITS, "Site/{}", "temperature"),
+        ([_zone_node("Hot"), _zone_node("Cold")], "Site/{}", "temperature"),
+    ],
+)
+def test_one_process_is_placed_by_price_whichever_way_its_zone_is_written(
+    tree, zones, placement
+):
+    from OpenPinch.analysis.heat_exchanger_networks.execution import executor
+
+    source = _problem(HEATING).to_problem_json()
+    for stream in source["streams"]:
+        stream["zone"] = zones.format("Cold" if stream["name"] == "C1" else "Hot")
+    source["zone_tree"]["children"] = tree
+
+    assert executor._utility_placement(PinchProblem(source=source)) == placement
+
+
 def test_a_level_held_network_records_the_level_targets():
     problem = _problem(HEATING)
     targets = _targets(problem)

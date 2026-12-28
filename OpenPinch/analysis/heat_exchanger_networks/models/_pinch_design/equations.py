@@ -371,11 +371,14 @@ def set_obj(owner) -> None:
     elif goal == "cold utility":
         _set_utility_target(owner, "cold", owner.CU_target_by_period)
 
-    if goal in UTILITY_GOALS:
+    if goal in UTILITY_GOALS and choice:
+        cost = _utility_cost(owner)
+        if getattr(owner, "utility_cost_floor", None) is not None:
+            owner.m.Equation(cost >= owner.utility_cost_floor)
+        owner.m.Minimize(cost)
+    elif goal in UTILITY_GOALS:
         owner.m.Minimize(
-            _utility_cost(owner)
-            if choice
-            else _approach._weighted_state_average(
+            _approach._weighted_state_average(
                 owner, [_goal_duty(owner, n) for n in periods]
             )
         )
@@ -413,6 +416,46 @@ def set_obj(owner) -> None:
             if not choice or owner.utility_cost_cap is not None
             else _utility_cost(owner) + _units(owner)
         )
+
+
+# How far a side's cost may fall below its targets' cost, as a share of it:
+# more than the targets' rounding, less than the gap the solver stops at.
+_FLOOR_SLACK = 1e-5
+
+
+def least_utility_cost(owner) -> float | None:
+    """The utility cost of a side placed by price, each level at its target.
+
+    Targeting takes the cheapest level first, so no design of the side costs
+    less. ``None`` where the side has no choice to make or no units between
+    its stages, where it holds its levels, where a utility in segments has no
+    single price, and where HiGHS cannot take the model.
+    """
+
+    side = "hot" if owner.pinch_loc == "above" else "cold"
+    utilities = range(owner.NHU if side == "hot" else owner.NCU)
+    if (
+        not owner.staged_utilities
+        or owner.hold_utility_levels
+        or not _has_utility_choice(owner)
+        or any(_piecewise._utility_is_segmented(owner, side, u) for u in utilities)
+        or owner.solver != "highs"
+    ):
+        return None
+    totals = owner.HU_target_by_period if side == "hot" else owner.CU_target_by_period
+    floors = []
+    for n, target in enumerate(owner.pinch_decomposition.period_targets):
+        levels = getattr(target, f"{side}_utility_level_targets")
+        prices = [
+            _piecewise._utility_cost_expression(owner, side, n, 1.0, utility=u)
+            for u in utilities
+        ]
+        costs = [price * duty for price, duty in zip(prices, levels, strict=True)]
+        # The side's own target may lie below the levels' sum, by the
+        # rounding of targeting (``_hold_targets_within_the_balance``).
+        lowered = max(map(abs, prices)) * abs(sum(levels) - totals[n])
+        floors.append(sum(costs) - _FLOOR_SLACK * sum(map(abs, costs)) - lowered)
+    return float(_approach._weighted_state_average(owner, floors))
 
 
 def _unit_index_sets(owner) -> dict[str, list[tuple[int, ...]]]:

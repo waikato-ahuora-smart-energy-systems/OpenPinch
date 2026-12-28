@@ -1305,14 +1305,27 @@ def _utility_placement(problem) -> str:
     placement = problem.master_zone.config.hens.utility_placement
     if placement != "auto":
         return placement
-    return "temperature" if _process_zone_count(problem.master_zone) > 1 else "price"
+    return "price" if holds_one_process(problem.master_zone) else "temperature"
 
 
-def _process_zone_count(zone) -> int:
-    own = 1 if str(getattr(zone, "type", "")) == ZoneType.P.value else 0
-    return own + sum(
-        _process_zone_count(child) for child in (zone.subzones or {}).values()
-    )
+def holds_one_process(zone) -> bool:
+    """Whether one process holds every stream of ``zone``.
+
+    A zone with a single child is that child over again, so the zone is
+    followed down until it is a Process Zone (one process, whatever it is cut
+    into), ends (one process) or splits (several, whatever their type). A
+    child without streams does not count.
+    """
+    while str(getattr(zone, "type", "")) != ZoneType.P.value:
+        children = [
+            child
+            for child in (zone.subzones or {}).values()
+            if len(child.process_streams)
+        ]
+        if len(children) != 1:
+            return not children
+        (zone,) = children
+    return True
 
 
 def _has_utility_levels(decomposition) -> bool:

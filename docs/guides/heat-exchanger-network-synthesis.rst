@@ -456,9 +456,11 @@ levels by utility cost, as an isolated process would: a stream may still
 take one utility after another, cooling water and then chilled water for
 example, and price decides each duty. ``"auto"`` (the default) is
 ``"price"`` when the design covers one process zone, for example
-``heat_exchanger_network(zone="Hospital[S]")`` or a problem of one process.
-A design that covers more than one holds each level at its target in the
-case's own order (``DIRECT_UTILITY_ORDER``). A total site design starts from
+``heat_exchanger_network(zone="Hospital[S]")`` or a problem of one process. A
+process zone is one process however deep it lies in the zone tree and
+whatever it is cut into; two unit operations directly under a site are two.
+A design that covers more than one process holds each level at its target in
+the case's own order (``DIRECT_UTILITY_ORDER``). A total site design starts from
 a ``"price"`` and a ``"temperature"`` design of each process.
 
 A utility whose temperature slides, such as hot water from 90 to 70 C, is

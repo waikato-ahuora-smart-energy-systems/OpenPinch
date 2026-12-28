@@ -1050,7 +1050,7 @@ class InternalHeatExchangerNetworkProblem:
                 )
             report["proposed"][name] = len(proposals)
             report["realised"][name] = len(realised)
-            sides[name] = realised
+            sides[name] = self._cheapest_utility_sides(name, template, realised)
         pairs = sorted(
             product(enumerate(sides["above"]), enumerate(sides["below"])),
             key=lambda pair: (pair[0][0] + pair[1][0], pair[0][0]),
@@ -1103,6 +1103,60 @@ class InternalHeatExchangerNetworkProblem:
         first, *rest = networks
         self.above, self.below, self.case = first.above, first.below, first.case
         self.pdm_variants = rest
+
+    def _cheapest_utility_sides(self, name: str, template, realised: list) -> list:
+        """A side's realised proposals, after one that buys cheaper utility.
+
+        A proposal draws its matches before the utilities are placed, so its
+        streams may have to take a dearer level than their targets. When every
+        proposal of a side placed by price does, the side is solved once more
+        with all its matches open, then for the fewest units, and goes before
+        the proposals if its utilities cost less. They stay: cheaper utility
+        may take more exchangers, and the networks are ranked by total cost.
+        """
+
+        # As a share of the cost, above the gap the solver stops at.
+        dearer = 1e-4
+        floor = template.least_utility_cost() if realised else None
+        if floor is None:
+            return realised
+        drawn = min(_minimum_utility_cost(side) for side in realised)
+        if drawn <= floor + dearer * abs(floor):
+            return realised
+        factory = self._model_factory(
+            getattr(self, "_model_factories", None),
+            "pinch_design_method",
+            default="PinchDecompModel",
+        )
+        side = factory(
+            **(
+                self._side_args(name)
+                | {
+                    "name": f"{name} pinch {self.dTmin} cheapest utility",
+                    "pinch_loc": name,
+                    "minimisation_goal": template.minimisation_goal,
+                    "utility_cost_floor": floor,
+                    "pinch_decomposition": self.pinch_decompositions[name],
+                    "stage_selection": self.stage_selection,
+                    "solver_options": _with_time_limit(
+                        self.solver,
+                        self.args.get("solver_options"),
+                        seconds=backend.HEURISTIC_SIDE_TIME_LIMIT,
+                    ),
+                }
+            )
+        )
+        # A side stopped at its time limit leaves the proposals standing.
+        side.failure_log_level = logging.DEBUG
+        side.optimise(print_output=False)
+        if (
+            side.mSuccess != 1
+            or not side.solver_run.converged
+            or _minimum_utility_cost(side) >= drawn - dearer * abs(drawn)
+        ):
+            _cleanup_model(side)
+            return realised
+        return [self._fewest_units_side(name, side), *realised]
 
     def _realise_proposals(
         self, name: str, proposals, alternates, report, deadline: float

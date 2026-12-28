@@ -54,8 +54,12 @@ class PinchDecompModel(BaseHeatExchangerNetworkModel):
         staged_utilities: bool = False,
         hold_utility_levels: bool = False,
         level_band: float | None = None,
+        utility_cost_floor: float | None = None,
     ) -> None:
         self.pinch_loc = pinch_loc
+        # With a floor, a utility goal's cost cannot fall below it, so the
+        # solver stops at a design that reaches it (``least_utility_cost``).
+        self.utility_cost_floor = utility_cost_floor
         # Relative slack on each held level; ``None`` keeps the default
         # (``_pinch_design/equations.py:_LEVEL_BAND``).
         self.level_band = level_band
@@ -95,6 +99,11 @@ class PinchDecompModel(BaseHeatExchangerNetworkModel):
         self.set_stage_wise_superstructure()
         self.set_obj()
         self._solve_nonlinear_models_with_couenne()
+
+    def least_utility_cost(self) -> float | None:
+        """Return what this side's utilities cost at their level targets."""
+
+        return _equations.least_utility_cost(self)
 
     def used_units(self) -> dict[str, tuple[int, ...]]:
         """Return the solved side's used recovery, heater and cooler units."""

@@ -13,6 +13,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from OpenPinch import PinchProblem
 from OpenPinch.application._problem.accessors import design
 from tests.analysis.heat_exchanger_networks.test_site_design import (
     _network,
@@ -56,6 +57,39 @@ def test_evolving_a_network_without_its_processes_warns_that_it_pools_them(
 
     with pytest.warns(UserWarning, match="pools the streams of every process"):
         site._site().design.network_evolution([network])
+
+
+@pytest.mark.parametrize(
+    "method",
+    [
+        "heat_exchanger_network",
+        "pinch_design",
+        "thermal_derivative",
+        "network_evolution",
+        "optimise_duties",
+    ],
+)
+def test_every_design_that_pools_the_processes_says_so(method, monkeypatch):
+    """Two processes under one Works zone, where a count of the zones
+    directly under the site finds one; three of the five never warned."""
+    monkeypatch.setattr(design.DesignAccessor, "_run", lambda self, *a, **k: None)
+    monkeypatch.setattr(
+        design.DesignAccessor, "_optimise_duties", lambda self, *a, **k: None
+    )
+    source = site._site().to_problem_json()
+    for stream in source["streams"]:
+        stream["zone"] = stream["zone"].replace("Site/", "Site/Works/")
+    source["zone_tree"]["children"] = [
+        {**source["zone_tree"], "name": "Works", "type": "Site"}
+    ]
+    networks = (
+        [_network([_recovery("Cooling.H3", "Heating.C1", 1)])]
+        if method == "optimise_duties"
+        else []
+    )
+
+    with pytest.warns(UserWarning, match=rf"^{method}\(\) pools the streams of every"):
+        getattr(PinchProblem(source=source).design, method)(*networks)
 
 
 def test_one_site_seed_passed_alone_is_not_taken_for_a_pooled_one(monkeypatch):
