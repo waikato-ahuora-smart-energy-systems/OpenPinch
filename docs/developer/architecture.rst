@@ -105,9 +105,10 @@ Test Architecture
 Tests mirror observable owners under ``tests/e2e``, ``tests/application``,
 ``tests/domain``, ``tests/analysis``, ``tests/optimisation``,
 ``tests/adapters``, ``tests/presentation``, and ``tests/contracts``.
-Architecture and packaging tests are separate. Private-module tests are kept
-for mathematical kernels, solver equation order, explicit architecture rules,
-or focused failure localization.
+``tests/integration`` holds the checks that join several owners, such as one
+figure asked for by two routes. Architecture and packaging tests are separate.
+Private-module tests are kept for mathematical kernels, solver equation order,
+explicit architecture rules, or focused failure localization.
 
 The end-to-end main suite is the authoritative compatibility suite. Property
 tests use Hypothesis with seed ``20260715`` while retaining shrinking.
