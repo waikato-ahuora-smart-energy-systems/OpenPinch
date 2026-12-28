@@ -126,6 +126,14 @@ Utility placement
   steam costs what the turbine's inlet steam costs, so a placed case never
   costs less than its duties from the given steam, and can cost more. The
   packaged samples keep their costs.
+- Placement works on a Region, a Community or a Site of sites with several
+  processes each. It searched and then stopped with "Final utility allocation
+  differs from the winning placement.", as it let the processes of a site swap
+  heat with no level between them. Each set of levels is now tried by the
+  zone's own target, so the returned case buys and rejects what that target
+  says: 4,250 and 3,100 kW for two sites of two processes. A trial takes about
+  0.1 s, so the default ``evaluation_limit`` is 1,000 there (5,000 elsewhere).
+  Where each site has one process nothing changes.
 - A set of levels on a site is no longer refused for the rounding of the site's
   own duties, up to 0.0002 % of them, which refused 20 to 40 % of the good sets
   on the packaged sites.

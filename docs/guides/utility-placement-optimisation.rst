@@ -37,7 +37,8 @@ coordinates.
 The selected hierarchy node determines the target profile. With no ``zone``,
 the optimizer uses the problem's master zone. A Process Zone or Unit Operation
 uses its direct GCC, a Site uses its Total Site Profile, and a Community or
-Region uses its indirect aggregate profile. Supply a unique zone name, full
+Region uses its indirect target, in which each site first uses its own steam
+and the sites trade what is left. Supply a unique zone name, full
 zone address, or owned ``Zone`` object to select another node. There is no
 public target-type string to coordinate separately.
 
@@ -69,6 +70,11 @@ isothermal and zero sensible levels on each side. The small search budget in
 defaults (500 iterations, 5000 evaluations) take about a minute per call
 (``utility_placement(isothermal=2)`` on ``basic_pinch.json`` took 12 s on an
 Apple M3 Max, macOS, Python 3.14, on 2026-12-08 and again on 2026-12-13).
+On a Region, Community or outer Site whose sites have several processes the
+default is 1000 evaluations, since each trial runs the target of every site:
+two sites of two processes took 45 s there on 2026-12-29, and 1000 evaluations
+ended within 0.6 % of 5000 with two and with four levels. Give
+``evaluation_limit`` to search longer.
 With one run and one candidate this example has a single task, so it always
 runs serially. When a larger budget gives several tasks, worker processes are
 used. Under the ``spawn`` and ``forkserver`` start methods (the defaults on
@@ -133,9 +139,9 @@ temperature for ``HU`` or 50 K below the context-wide minimum for ``CU``. This
 keeps fallback last in ordinary utility targeting.
 The optimizer changes temperatures and sensible spans only. For every
 candidate and period, a direct-scope placement installs those utilities in a
-detached case and runs the ordinary direct target method. Total Site and other
-aggregate scopes instead replay cached child-zone profiles without touching the
-problem. After the optimization, the real direct, Total Site, or indirect target
+detached case and runs the ordinary direct target method. A Total Site, or a
+zone whose sites have one process each, instead replays cached child-zone
+profiles without touching the problem. After the optimization, the real direct, Total Site, or indirect target
 method runs on the returned case and must reproduce the optimizer duties, or
 placement raises. That exact target determines named duties, how far the steam
 raised on a site is used there, target totals, and fallback duty. A requested
@@ -148,6 +154,13 @@ Steam raised on a level serves every use it is hot enough for, on that level and
 let down to colder ones, and a duty limit holds once for the whole site. With
 levels at 185 and 110 degC, a process that raises 1,000 kW on the upper one,
 400 kW used there and 1,500 kW needed on the lower one, the site buys 900 kW.
+
+On a Region, Community or outer Site whose sites have several processes, each
+set of levels is tried on every site and on the zone above them, as the
+indirect target settles them. The processes of a site meet through the levels
+only: with levels at 240 and 40 degC, heat leaving one process at 230 degC does
+not reach another that needs 100. The levels may sit anywhere a process of any
+site needs or gives heat, also where that site serves itself.
 
 Every placed level carries the temperature contribution ``THERMAL_DT_CONT``
 (5 K), times the ``dt_cont`` multiplier of the zone it serves, as other

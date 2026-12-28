@@ -93,6 +93,10 @@ if TYPE_CHECKING:
 
 _FALLBACK_TEMPERATURE_MARGIN = 50.0
 
+# The default search budget where each trial runs the target of every site,
+# about 0.1 s: two or four levels end within 0.6 % of 5,000 evaluations.
+_ZONE_OF_SITES_EVALUATION_LIMIT = 1_000
+
 
 def _clone_zone_tree_for_target_replay(
     source: Zone,
@@ -115,6 +119,27 @@ def _clone_zone_tree_for_target_replay(
     cloned._hot_utilities = cloned._new_stream_collection()
     cloned._cold_utilities = cloned._new_stream_collection()
     return cloned
+
+
+def _settles_its_own_zones(zone: Zone) -> bool:
+    """Whether a target above ``zone`` takes what its zones buy and raise
+    between them, not its streams: a Site, Community or Region of several."""
+    if zone.type in {ZoneType.P.value, ZoneType.UO.value}:
+        return False
+    children = zone.subzones.values()
+    return len(children) > 1 or any(map(_settles_its_own_zones, children))
+
+
+def _trading_zones(zone: Zone) -> tuple[Zone, ...]:
+    """The zones below ``zone`` that meet through its utilities only: its
+    children, and the zones of one that settles its own."""
+    return tuple(
+        part
+        for child in zone.subzones.values()
+        for part in (
+            _trading_zones(child) if _settles_its_own_zones(child) else (child,)
+        )
+    )
 
 
 def _resolved_scope(request: UtilityPlacementRequest) -> UtilityPlacementBaseTarget:
@@ -437,6 +462,12 @@ def _build_problem_placement_request(
         if isinstance(options, UtilityPlacementOptions)
         else UtilityPlacementOptions.model_validate(options or {})
     )
+    if "evaluation_limit" not in placement_options.model_fields_set and any(
+        map(_settles_its_own_zones, selected_zone.subzones.values())
+    ):
+        placement_options = placement_options.model_copy(
+            update={"evaluation_limit": _ZONE_OF_SITES_EVALUATION_LIMIT}
+        )
     from .residual_utility import residual_basis
 
     scope = (
@@ -721,24 +752,44 @@ def _snapshot_from_target(
     )
 
 
-def _bound_supports(isolated, request, scope, target, snapshot):
-    """Profiles whose temperatures bound the levels' supplies.
+def _bound_supports(isolated, request, scope, period_id, target, snapshot):
+    """The temperatures and profiles that bound the levels' supplies.
 
     Beyond a process the residual profile is the existing utilities' own
     picture (``H_NET_UT``): a level allocated there can sit only where an
     existing utility sat. Generated pairs span both sides' range, but
     templates inferred from the existing utilities keep each side's own
     range, so they take it from the process profile (``H_NET``) instead.
+
+    A site that serves itself does not show in the target of the zone above
+    it, yet its processes meet through the placed levels: a zone of sites adds
+    what each process needs.
     """
     from .residual_utility import residual_basis
 
+    temperatures = snapshot.shifted_temperatures
     if (
         scope is UtilityPlacementBaseTarget.DIRECT
         or request.uses_generated_pairs
         or residual_basis(isolated) is not None
     ):
-        return snapshot.hot_load_profile, snapshot.cold_load_profile
-    return load_profiles(target.pt)
+        hot, cold = snapshot.hot_load_profile, snapshot.cold_load_profile
+    else:
+        hot, cold = load_profiles(target.pt)
+    zone = isolated.master_zone.get_subzone(request.zone)
+    if scope is UtilityPlacementBaseTarget.DIRECT or not any(
+        map(_settles_its_own_zones, zone.subzones.values())
+    ):
+        return temperatures, hot, cold
+    for process in _trading_zones(zone):
+        prepared = prepare_direct_integration_profile(process, {"period_id": period_id})
+        table = prepare_utility_load_profile(process, prepared).pt
+        needed, spare = load_profiles(table)
+        temperatures += tuple(float(value) for value in table[ProblemTableLabel.T])
+        # Each profile goes on from where the last one ended.
+        hot += tuple(value - needed[0] + hot[-1] for value in needed)
+        cold += tuple(value - spare[0] + cold[-1] for value in spare)
+    return temperatures, hot, cold
 
 
 def _period_weight(problem: "PinchProblem", period_id: str) -> float:
@@ -774,8 +825,8 @@ def _extract_period(
         period_id,
         target,
     )
-    hot_support, cold_support = _bound_supports(
-        isolated, request, scope, target, snapshot
+    temperatures, hot_support, cold_support = _bound_supports(
+        isolated, request, scope, period_id, target, snapshot
     )
     level_approach = isolated.master_zone.config.thermal.dt_cont
     largest_multiplier = _largest_dt_cont_multiplier(
@@ -799,7 +850,7 @@ def _extract_period(
         coordinate_bounds=coordinate_bounds(
             request,
             blueprints,
-            snapshot.shifted_temperatures,
+            temperatures,
             hot_profile=hot_support,
             cold_profile=cold_support,
             approach=level_approach * largest_multiplier,
@@ -981,8 +1032,15 @@ class _ExactTargetReplayAdapter:
             source=self.source,
             project_name=self.project_name,
         )
+        selected = _resolve_placement_zone(self._prepared_problem, request.zone)
+        # A zone of settled sites has no profile that the levels can be tried
+        # on: each trial runs its target.
+        self._replays_target = (
+            request.base_target is UtilityPlacementBaseTarget.DIRECT
+            or any(map(_settles_its_own_zones, selected.subzones.values()))
+        )
         self._target_zone_addresses = tuple(
-            zone.address for zone in self._target_zones()
+            zone.address for zone in self._target_zones(selected)
         )
         self._prepared_profiles = self._prepare_direct_profiles()
         self._prepared_aggregate_profiles = self._prepare_aggregate_profiles()
@@ -993,17 +1051,15 @@ class _ExactTargetReplayAdapter:
             cold_streams=master.cold_streams,
         )
 
-    def _target_zones(self) -> tuple[Zone, ...]:
-        selected = _resolve_placement_zone(
-            self._prepared_problem,
-            self.request.zone,
-        )
+    def _target_zones(self, selected: Zone) -> tuple[Zone, ...]:
         if self.request.base_target is UtilityPlacementBaseTarget.DIRECT:
             return (selected,)
+        if self._replays_target:
+            return tuple(_walk_zones(selected))
         return (selected, *selected.subzones.values())
 
     def _direct_profile_addresses(self) -> tuple[str, ...]:
-        if self.request.base_target is UtilityPlacementBaseTarget.DIRECT:
+        if self._replays_target:
             return self._target_zone_addresses
         child_addresses = self._target_zone_addresses[1:]
         return child_addresses or self._target_zone_addresses
@@ -1025,8 +1081,9 @@ class _ExactTargetReplayAdapter:
         if self.request.base_target is UtilityPlacementBaseTarget.DIRECT:
             return ()
         selected_address = self._target_zone_addresses[0]
-        child_addresses = self._target_zone_addresses[1:]
-        return child_addresses or (selected_address,)
+        selected = self._prepared_problem._master_zone.get_subzone(selected_address)
+        addresses = tuple(zone.address for zone in _trading_zones(selected))
+        return addresses or (selected_address,)
 
     def _prepare_aggregate_profiles(
         self,
@@ -1162,6 +1219,17 @@ class _ExactTargetReplayAdapter:
             period.period_id,
             target,
         )
+        composite = self._prepared_aggregate_composites.get(period.period_id)
+        if composite is not None:
+            # The target of a zone of sites draws their utilities; the second
+            # law is checked on what their processes need and give.
+            snapshot = snapshot.model_copy(
+                update={
+                    "real_temperatures": composite.temperatures,
+                    "real_hot_composite": composite.hot_composite,
+                    "real_cold_composite": composite.cold_composite,
+                }
+            )
         period_idx = isolated.period_ids[period.period_id]
         return allocation_result(
             hot_utilities=target.hot_utilities,
@@ -1193,7 +1261,7 @@ class _ExactTargetReplayAdapter:
         period: PlacementPeriodInput,
         placement: DecodedPlacement,
     ) -> AllocationAdapterResult:
-        if self.request.base_target is UtilityPlacementBaseTarget.DIRECT:
+        if self._replays_target:
             return self._allocate_exact_target_replay(period, placement)
         return self._allocate_cached_aggregate(period, placement)
 
