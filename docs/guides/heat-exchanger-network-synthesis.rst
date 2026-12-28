@@ -262,12 +262,18 @@ finished by the cheapest utility that reaches its target. In
   what the given utilities cannot: a design takes from them the duty its
   target leaves there, at their own price (:doc:`input-formats-and-validation`
   gives it), and a ``UserWarning`` names the duty, the price and the utilities
-  given beside them. A pinch design takes no more than that, even where the
-  default is the cheaper one, unless a stream or a utility of that side has
-  segments. They take no part where the given
+  given beside them. No design takes more than that, even where the
+  default is the cheaper one. They take no part where the given
   utilities reach every target. Work on a network that runs on a default
-  (evolution, duty optimisation, retrofit) keeps it, whatever its own target
-  says.
+  (evolution, the thermal derivative, duty optimisation, a site step, the fit
+  to every period) holds it stream by stream: each stream may take the heat no
+  given utility reaches on it at the approach, or what the network already
+  takes from the default there if that is more, and none otherwise. Two cases
+  take more than the target leaves: a stream that no given utility can finish
+  or serve between two stages, as one with segments, takes all its utility duty
+  from the default; and several streams that each need some may together need
+  more than the whole process. A rating and a retrofit keep the default units
+  the network has and do not hold their duty.
 - A stream that its only utility cannot finish, steam at 205 degC and a target
   of 200 at a 10 K approach, say, takes the utility before its last match and
   ends on a hotter stream. A pinch design tries that where it finds no network

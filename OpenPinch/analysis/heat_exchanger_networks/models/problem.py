@@ -582,8 +582,12 @@ class InternalHeatExchangerNetworkProblem:
         self.case = factory(**self.args, stages=stages)
         if self.parent is not None:
             self.case.set_initial_values_for_variables(self.parent.case)
-        elif self.site_processes is not None and not self.integers:
+        elif self.staged_utilities and not self.integers:
             placed = self._placed_staged_units(stages)
+            if placed is None and self.site_processes is None:
+                # Every unit offered would run: better none between stages.
+                self.args.pop("staged_utilities", None)
+                self.case = factory(**self.args, stages=stages)
             if placed is not None:
                 self.case.set_initial_values_for_variables(placed)
                 # The seed sets the matches: one the MILP left without duty
@@ -595,7 +599,7 @@ class InternalHeatExchangerNetworkProblem:
                         _assign_value(self.case.z[i][j][k], 1)
 
     def _placed_staged_units(self, stages: int):
-        """Place a seeded site task's staged units before it is relaxed.
+        """Place a seeded task's staged units before it is relaxed.
 
         A relaxed model holds each staged unit at its warm-start flag, and
         a seed has no parent to take them from (every unit would run). A
@@ -604,8 +608,8 @@ class InternalHeatExchangerNetworkProblem:
         and picks the units; it is linear,
         so HiGHS solves it, within ``backend.PLACED_UNITS_TIME_LIMIT`` or
         the time limit in the task's own solver options: a solve stopped
-        there gives its incumbent. Without HiGHS, or when it fails, the
-        task runs as built.
+        there gives its incumbent. Without HiGHS, or when it fails, a site
+        task runs as built and another without units between its stages.
         """
 
         try:

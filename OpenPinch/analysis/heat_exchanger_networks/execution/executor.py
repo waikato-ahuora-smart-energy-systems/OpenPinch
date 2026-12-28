@@ -475,6 +475,11 @@ class LocalSynthesisExecutor:
                 min_approach_share=config.hens.min_exchanger_approach_share,
             ),
             target_approach=nominal_approach,
+            # A step after a pinch design is held to the target's rest as
+            # that design is; one on a network at hand may keep its duties.
+            taken=None
+            if parent_problem is not None or task.method in _PINCH_DESIGN_METHODS
+            else task.settings.get("default_utilities", {}),
             keep={
                 *task.settings.get("default_utilities", ()),
                 *(
@@ -565,7 +570,16 @@ class LocalSynthesisExecutor:
             # Utilities in series on a stream end under either placement;
             # by temperature the pinch design sides also hold each level at
             # its target, by price their utility cost decides each duty.
+            # So does a step without a parent where a default stands beside a
+            # given utility: its network may have them in series.
             staged_utilities=site_processes is not None
+            or (
+                parent_problem is None
+                and decompositions is None
+                and not arrays.arrays.keys().isdisjoint(
+                    ("default_heater_period", "default_cooler_period")
+                )
+            )
             or (
                 decompositions is not None
                 and _has_utility_levels(decompositions["above"])

@@ -37,6 +37,9 @@ from OpenPinch.analysis.heat_exchanger_networks.retrofit.search import (
 from OpenPinch.analysis.heat_exchanger_networks.targeting import (
     thermal_derivative_method,
 )
+from OpenPinch.analysis.heat_exchanger_networks.targeting._stage import (
+    with_default_utilities,
+)
 from OpenPinch.contracts.synthesis.task import HeatExchangerNetworkSynthesisTask
 from OpenPinch.domain.heat_exchanger_network import HeatExchangerNetwork
 
@@ -179,6 +182,65 @@ def test_a_duty_optimisation_offers_the_default_its_network_runs_on():
     assert "Hot Utility.HU" in offered
 
 
+def test_a_duty_optimisation_may_keep_what_its_network_takes_from_the_default():
+    # The target needs none of the default; the network gives Mi 500 kW.
+    most = []
+
+    def model(*, solver_arrays, **_settings):
+        most.extend(solver_arrays.arrays["default_heater_period"].tolist())
+        raise ValueError("the test needs no solve")
+
+    request = build_duty_optimisation_request(
+        _network_on_the_default(zoned=True), objective="utility"
+    )
+    task = HeatExchangerNetworkSynthesisTask(
+        run_id="run", method="network_evolution_method", dt_cont_multiplier=1.0
+    )
+
+    FixedStructureDutyExecutor(request, model_factory=model).execute(
+        (task,), problem=_problem(), parent_outcomes={}, max_parallel=1
+    )
+
+    assert most == [[pytest.approx(500.0)]]
+
+
+def test_a_seeded_step_is_told_what_its_seed_takes_from_the_default():
+    # Its duty per period on each stream: the step may keep it there.
+    zone = _problem().master_zone
+    task = HeatExchangerNetworkSynthesisTask(
+        run_id="run",
+        method="network_evolution_method",
+        dt_cont_multiplier=1.0,
+        seed_network_index=0,
+    )
+
+    [told] = with_default_utilities(
+        [task], [_network_on_the_default(zoned=True)], SimpleNamespace(master_zone=zone)
+    )
+
+    assert told.settings.get("default_utilities") == {
+        "Hot Utility.HU": {"P.Mi": (500.0,)}
+    }
+
+
+def test_a_step_on_a_default_has_room_for_a_given_utility_before_it():
+    # A given utility stands between two stages, and the seed has one stage:
+    # without an empty stage at each end the default gets all of Mi's heat.
+    network = _network_on_the_default(zoned=True)
+    task = HeatExchangerNetworkSynthesisTask(
+        run_id="run",
+        method="network_evolution_method",
+        dt_cont_multiplier=1.0,
+        stage_count=1,
+        seed_network_index=0,
+    )
+
+    [told] = with_default_utilities([task], [network], _problem())
+
+    assert told.stage_count == 3
+    assert [r.stage for r in told.topology_restrictions] == [2]
+
+
 def test_a_seeded_derivative_step_is_told_the_default_its_seed_runs_on():
     asked = []
 
@@ -196,5 +258,5 @@ def test_a_seeded_derivative_step_is_told_the_default_its_seed_runs_on():
     )
 
     assert [task.settings.get("default_utilities") for task in asked] == [
-        ("Hot Utility.HU",)
+        {"Hot Utility.HU": {"P.Mi": (500.0,)}}
     ]

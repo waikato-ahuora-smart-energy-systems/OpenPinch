@@ -658,6 +658,7 @@ class FixedStructureDutyExecutor:
 
         from .models.fixed_structure import FixedStructureModel
         from .solver.arrays import (
+            default_duties_of,
             named_streams,
             nominal_approach_temperature,
             problem_to_solver_arrays,
@@ -699,6 +700,7 @@ class FixedStructureDutyExecutor:
                         problem.master_zone.config, task.dt_cont_multiplier
                     ),
                     keep=named_streams(request.network),
+                    taken=default_duties_of(problem, request.network),
                 ),
                 slice_labels(user_exchangers),
             )

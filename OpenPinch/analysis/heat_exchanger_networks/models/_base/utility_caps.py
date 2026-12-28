@@ -18,8 +18,7 @@ from collections.abc import Iterator
 import numpy as np
 
 from ...solver.utility_slices import utility_slices
-from . import piecewise as _piecewise
-from . import utility_axis as _utility_axis
+from . import default_utilities as _defaults
 from .utility_slices import _duty
 
 # Relative slack on a cap, for the solver's own rounding.
@@ -34,6 +33,19 @@ def set_utility_cap_equations(owner) -> None:
         if isinstance(duty, int | float):
             continue
         owner.m.Equation(duty <= cap)
+    for side in ("hot", "cold"):
+        defaults = _defaults.held_defaults(owner, side)
+        ends = owner.Q_h_by_period if side == "hot" else owner.Q_c_by_period
+        between = getattr(
+            owner, "Q_hs_by_period" if side == "hot" else "Q_cs_by_period", None
+        )
+        for streams, n, most in _defaults.stream_limits(owner, side):
+            pairs = [(s, u) for s in streams for u in defaults]
+            duty = sum(ends[n][s][u] for s, u in pairs if ends[n][s][u] is not None)
+            if getattr(owner, "staged_utilities", False):
+                duty += sum(q for s, u in pairs for q in between[n][s][u])
+            if not isinstance(duty, int | float):
+                owner.m.Equation(duty <= most + _CAP_BAND * max(1.0, most))
 
 
 def utility_limits(owner) -> Iterator[tuple[str, list[int], int, float]]:
@@ -55,9 +67,9 @@ def utility_limits(owner) -> Iterator[tuple[str, list[int], int, float]]:
         ("cold", "cold_utilities", "Q_cu_max_period"),
     ]
     # What the target leaves a default beside the given utilities.
-    if _backup_limit_holds(owner, "hot"):
+    if _defaults.held_to_the_rest(owner, "hot"):
         limits.append(("hot", "hot_utilities", "Q_hu_backup_period"))
-    if _backup_limit_holds(owner, "cold"):
+    if _defaults.held_to_the_rest(owner, "cold"):
         limits.append(("cold", "cold_utilities", "Q_cu_backup_period"))
     for side, axis, key in limits:
         caps = getattr(owner, key, None)
@@ -72,30 +84,6 @@ def utility_limits(owner) -> Iterator[tuple[str, list[int], int, float]]:
                 cap = float(caps[n][indices[0]])
                 if np.isfinite(cap):
                     yield side, indices, n, cap + _CAP_BAND * max(1.0, cap)
-
-
-def _backup_limit_holds(owner, side: str) -> bool:
-    """Whether a default utility of ``side`` is held to what the given ones
-    cannot serve.
-
-    Only where the two can follow each other along every stream, which takes
-    units between the stages: a stream with segments, a utility with segments
-    and a step on a seed's matches have none, and there the default may have
-    to serve a stream alone. Nor in a free heat pump's model, whose streams
-    change what is left.
-    """
-    if getattr(owner, "free_streams", None) or not getattr(
-        owner, "staged_utilities", False
-    ):
-        return False
-    streams, utilities = (owner.J, owner.NHU) if side == "hot" else (owner.I, owner.NCU)
-    stream_side = "cold" if side == "hot" else "hot"
-    return not any(
-        _piecewise._solver_parent_is_segmented(owner, stream_side, s)
-        for s in range(streams)
-    ) and not any(
-        _utility_axis._utility_is_segmented(owner, side, u) for u in range(utilities)
-    )
 
 
 __all__ = ["set_utility_cap_equations", "utility_limits"]

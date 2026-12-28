@@ -12,7 +12,6 @@ from ....contracts.synthesis.task import (
 )
 from ....domain.enums import HeatExchangerNetworkDesignMethod
 from ....domain.heat_exchanger_network import HeatExchangerNetwork
-from ...targeting.utilities import is_default_utility
 from ..execution.executor import SynthesisExecutor
 from ..execution.settings import SynthesisWorkflowSettings
 from ..execution.task_builders import (
@@ -26,7 +25,7 @@ from ..results.assembly import (
     demote_infeasible_outcomes,
 )
 from ..results.record import admit
-from ..solver.arrays import named_streams
+from ..solver.arrays import default_duties_of
 from .topology import (
     canonical_stage_count,
     canonical_topology_restrictions,
@@ -104,30 +103,50 @@ def with_default_utilities(
     seed_networks: Sequence[HeatExchangerNetwork],
     problem,
 ) -> tuple[HeatExchangerNetworkSynthesisTask, ...]:
-    """Seeded ``tasks``, each told which default utilities its seed runs on
-    (the setting ``default_utilities``).
+    """Seeded ``tasks``, each told what its seed takes from the default
+    utilities (the setting ``default_utilities``: kW per period on each
+    stream).
 
     A task offers a default beside the given utilities where its own target
     puts duty on it. A seed may run on one its target does not need: a site
-    network on the default one of its processes takes.
+    network on the default one of its processes takes. It may keep that duty.
     """
 
-    zone = problem.master_zone
-    defaults = {
-        key
-        for utilities in (zone.hot_utilities, zone.cold_utilities)
-        for key, utility in utilities.items()
-        if is_default_utility(utility)
-    }
-
     def told(task):
-        used = named_streams(seed_networks[task.seed_network_index]) & defaults
+        network = seed_networks[task.seed_network_index]
+        used = default_duties_of(problem, network)
         if not used:
             return task
-        settings = task.settings | {"default_utilities": tuple(sorted(used))}
-        return task.model_copy(update={"settings": settings})
+        update = {"settings": task.settings | {"default_utilities": used}}
+        if "site_processes" not in task.settings:
+            # As a site seed's task has: a given utility serves a stream
+            # before the default between two stages only.
+            restrictions, stage_count = site_stages(
+                network,
+                topology_restrictions_from_network(
+                    network, downstream_method=task.method
+                ),
+            )
+            update["topology_restrictions"], update["stage_count"] = (
+                _with_empty_end_stages(restrictions, stage_count)
+            )
+        return task.model_copy(update=update)
 
     return tuple(told(task) for task in tasks)
+
+
+def _with_empty_end_stages(restrictions, stage_count: int) -> tuple[tuple, int]:
+    """``restrictions`` moved one stage on, with an empty stage at each end.
+
+    Staged heaters and coolers sit between stages only, so this leaves room
+    for a cooler before the first recovery stage (steam raised from a hot
+    stream's hottest part) and a heater after the last.
+    """
+
+    return (
+        tuple(r.model_copy(update={"stage": r.stage + 1}) for r in restrictions),
+        stage_count + 2,
+    )
 
 
 def build_seeded_quality_tasks(
@@ -162,15 +181,9 @@ def build_seeded_quality_tasks(
         dt_cont_multiplier = dt_cont_multiplier_from_network(network, settings)
         signature = topology_restriction_signature(restrictions)
         if site_processes is not None:
-            # Staged heaters and coolers sit between stages only, so an
-            # empty stage at each end leaves room for a cooler before the
-            # first recovery stage (steam raised from a hot stream's hottest
-            # part) and a heater after the last.
-            restrictions = tuple(
-                restriction.model_copy(update={"stage": restriction.stage + 1})
-                for restriction in restrictions
+            restrictions, stage_count = _with_empty_end_stages(
+                restrictions, stage_count
             )
-            stage_count += 2
         task_settings = (
             {} if site_processes is None else {"site_processes": site_processes}
         )

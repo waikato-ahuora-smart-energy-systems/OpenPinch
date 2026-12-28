@@ -44,10 +44,11 @@ def with_stream_end_utilities(
     at both ends in every period its stream runs is dropped. Each stream then
     without one gets the cheapest that can: a hot utility for a cold stream,
     a cold utility for a hot stream, priced by the period-weighted utility
-    price. A stream no utility can serve that way gets none. Every utility
-    named in ``levels`` (levels held at their targets) is also placed at each
-    stream end it can serve, so a level has exchangers to carry its target;
-    the fit removes those it leaves unused.
+    price, and a default utility only where no given one can. A stream no
+    utility can serve that way gets none. Every utility named in ``levels``
+    (levels held at their targets) is also placed at each stream end it can
+    serve, so a level has exchangers to carry its target; the fit removes
+    those it leaves unused.
     """
 
     # A sliced network keeps its slices: each heater or cooler named by its
@@ -149,13 +150,16 @@ def with_stream_end_utilities(
     def cheapest(stream_index: int, side: str):
         names = axes["hot_utilities" if side == "hot" else "cold_utilities"]
         prices = values["hu_cost_period" if side == "hot" else "cu_cost_period"]
+        rests = values[f"Q_{'hu' if side == 'hot' else 'cu'}_backup_period"]
         best = None
         for name, u in names.items():
             if not reaches(side, stream_index, u):
                 continue
-            price = float(np.dot(weights, prices[:, u]))
-            if best is None or price < best[0]:
-                best = (price, name)
+            # A default beside given utilities only where none of them does.
+            default = bool(np.isfinite(rests[:, u]).any())
+            rank = (default, float(np.dot(weights, prices[:, u])))
+            if best is None or rank < best[0]:
+                best = (rank, name)
         return None if best is None else best[1]
 
     recovery, heaters, coolers = [], [], []

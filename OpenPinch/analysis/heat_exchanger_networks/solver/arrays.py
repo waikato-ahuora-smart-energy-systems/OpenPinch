@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any
@@ -158,6 +158,7 @@ def problem_to_solver_arrays(
     *,
     target_approach: float | None = None,
     keep: Collection[str] = (),
+    taken: Mapping[str, Mapping[str, Sequence[float]]] | None = None,
 ) -> PreparedSolverArrays:
     """Build the private solver-array data from a prepared ``PinchProblem``.
 
@@ -166,7 +167,9 @@ def problem_to_solver_arrays(
     is ``None``) puts duty on it: a step at a smaller approach passes that of
     the pinch design it starts from. ``keep`` names default utilities offered
     whatever the target says: a network at hand runs on them, as a site's may
-    on one that only a process of it needs.
+    on one that only a process of it needs. ``taken`` holds the duty (kW) per
+    period that the network at hand takes from a default on each stream, by
+    the default's key and the stream's; it may keep them.
 
     The adapter intentionally accepts only a live ``PinchProblem`` so raw fixture
     rows, raw ``TargetInput`` dictionaries, heat exchanger network schemas, cached
@@ -195,7 +198,7 @@ def problem_to_solver_arrays(
     default_duties = _default_duties(
         problem, dTmin if target_approach is None else target_approach
     )
-    offered = {*default_duties, *keep}
+    offered = {*default_duties, *keep, *(taken or {})}
     hot_utility_items = _ordered_utility_items(
         problem, zone.hot_utilities.items(), offered
     )
@@ -228,9 +231,24 @@ def problem_to_solver_arrays(
         zone=zone,
     )
     for name, items in (("hu", hot_utility_items), ("cu", cold_utility_items)):
-        arrays[f"Q_{name}_backup_period"] = _backup_limits(
-            items, default_duties, num_periods
-        )
+        rests = _backup_limits(items, default_duties, num_periods)
+        arrays[f"Q_{name}_backup_period"] = rests
+        if np.isfinite(rests).any():
+            hot = name == "hu"
+            if taken is not None:
+                # A network at hand: its streams are held one by one.
+                arrays["default_per_stream"] = np.ones(1, dtype=int)
+            arrays[f"default_{'heater' if hot else 'cooler'}_period"] = (
+                _heat_for_defaults(
+                    items,
+                    cold_items if hot else hot_items,
+                    num_periods,
+                    approach=dTmin if target_approach is None else target_approach,
+                    zone=zone,
+                    taken=taken or {},
+                    sign=1.0 if hot else -1.0,
+                )
+            )
     reference_dt_cont = config.thermal.dt_cont
     for prefix, items in (
         ("hot", hot_items),
@@ -1093,6 +1111,31 @@ def named_streams(*networks) -> frozenset[str]:
     )
 
 
+def default_duties_of(
+    problem: PreparedProblem, network
+) -> dict[str, dict[str, tuple[float, ...]]]:
+    """The duty (kW) per period each default utility of ``problem`` gives each
+    stream of ``network``, by the utility's name and the stream's."""
+    zone = problem.master_zone
+    defaults = {
+        key
+        for utilities in (zone.hot_utilities, zone.cold_utilities)
+        for key, utility in utilities.items()
+        if is_default_utility(utility)
+    }
+    duties: dict[str, dict[str, tuple[float, ...]]] = {}
+    for e in network.exchangers:
+        for utility, stream in (
+            (e.source_stream, e.sink_stream),
+            (e.sink_stream, e.source_stream),
+        ):
+            if utility in defaults:
+                own = tuple(float(state.duty) for state in e.period_states)
+                before = duties.setdefault(utility, {}).get(stream, (0.0,) * len(own))
+                duties[utility][stream] = tuple(a + b for a, b in zip(before, own))
+    return duties
+
+
 def _default_duties(
     problem: PreparedProblem, approach: float
 ) -> dict[str, list[float]]:
@@ -1154,12 +1197,77 @@ def _backup_limits(
 ) -> np.ndarray:
     """Each period's most duty (kW) on each utility as a backup: what the
     target leaves a default beside given, uncapped utilities
-    (``_default_duties``), and no limit on the others."""
+    (``_default_duties``), nothing where only a network at hand needs one,
+    and no limit on the others."""
     limits = np.full((periods, len(items)), np.inf)
-    for u, (key, _stream, _record) in enumerate(items):
-        if key in default_duties:
-            limits[:, u] = default_duties[key]
+    given = [stream for _key, stream, _r in items if not is_default_utility(stream)]
+    if not given or any(_has_finite_cap(stream) for stream in given):
+        return limits
+    for u, (key, stream, _record) in enumerate(items):
+        if is_default_utility(stream):
+            limits[:, u] = default_duties.get(key, 0.0)
     return limits
+
+
+def _heat_for_defaults(
+    utilities: list[_PreparedItem],
+    streams: list[_PreparedItem],
+    periods: int,
+    *,
+    approach: float,
+    zone: Zone,
+    taken: Mapping[str, Mapping[str, Sequence[float]]],
+    sign: float,
+) -> np.ndarray:
+    """``[period][stream]``: the heat (kW) of each process stream that no
+    given utility serves at ``approach``, or what a default already gives it
+    (``taken``) where that is more.
+
+    A given utility serves a stream up to its supply temperature less the
+    pair's approach, and not at all where its outlet does not clear the
+    stream's supply. ``sign`` is 1 for hot utilities on cold streams and -1
+    for cold ones on hot streams, so that heat is hard to reach at the high
+    end of either.
+    """
+
+    def contribution(stream, parent, n):
+        return _temperature_contribution(
+            stream,
+            approach,
+            period_idx=n,
+            reference_dt_cont=zone.config.thermal.dt_cont,
+            locked=parent.delta_t_contribution_multiplier_locked,
+        )
+
+    def level(value, n):
+        return sign * _value(value, "K", period_idx=n)
+
+    given = [u for _key, u, _record in utilities if not is_default_utility(u)]
+    heat = np.zeros((periods, len(streams)))
+    for s, (key, stream, _record) in enumerate(streams):
+        for n in range(periods):
+            for piece in _segments_for_solver(stream):
+                duty = _value(piece.heat_flow, "kW", period_idx=n)
+                if duty <= tol:
+                    continue
+                reach = -np.inf
+                for utility in given:
+                    least = pair_minimum_approach(
+                        contribution(piece, stream, n),
+                        contribution(utility, utility, n),
+                    )
+                    outlet = sign * _utility_solver_target(utility, zone, period_idx=n)
+                    if outlet - level(stream.supply_temperature, n) >= least - tol:
+                        supply = level(utility.supply_temperature, n)
+                        reach = max(reach, supply - least)
+                start = level(piece.supply_temperature, n)
+                end = level(piece.target_temperature, n)
+                if end > reach + tol:
+                    heat[n, s] += duty * min(1.0, (end - reach) / max(end - start, tol))
+        for by_stream in taken.values():
+            if key in by_stream:
+                heat[:, s] = np.maximum(heat[:, s], by_stream[key])
+    return heat
 
 
 def _ordered_utility_items(

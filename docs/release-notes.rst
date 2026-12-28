@@ -35,7 +35,12 @@ Heat exchanger networks
   raised. The same holds for a process that only needs heat or only cooling,
   and for a total site one process of which needs a default; evolution, duty
   optimisation and retrofit keep the default a given network runs on, and a
-  heat pump retrofit prices it instead of the cheapest given utility. Changed
+  heat pump retrofit prices it instead of the cheapest given utility. The
+  default takes no more than the rest, also where it is as cheap as a given
+  utility or cheaper: a pinch design holds it to what its target leaves, and
+  evolution, the thermal derivative, duty optimisation, a site step and the fit
+  to every period hold it stream by stream (the guide says where a design may
+  take more). Changed
   results: a few designs that already had a network at some approaches find a
   cheaper one at another (3 of 56 designs of random cases, by 0.1 to 1.7 %).
 - A stream that its utility cannot finish at the approach, as steam at 205 degC

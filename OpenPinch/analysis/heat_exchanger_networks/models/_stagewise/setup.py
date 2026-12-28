@@ -5,6 +5,7 @@ from __future__ import annotations
 import numpy as np
 
 from .._base import approach as _approach
+from .._base import default_utilities as _defaults
 from .._base import piecewise as _piecewise
 from . import free_streams as _free
 
@@ -174,9 +175,7 @@ def set_preprocessing(owner) -> None:
             for j in range(owner.J):
                 if forbidden[i][j]:
                     owner.z_feasible[i][j] = [0] * owner.S
-    owner.z_hu_feasible, owner.z_cu_feasible = _approach.utility_match_feasibility(
-        owner
-    )
+    owner.z_hu_feasible, owner.z_cu_feasible = _defaults.match_feasibility(owner)
     _free.refuse_unsupported(owner)
 
 
