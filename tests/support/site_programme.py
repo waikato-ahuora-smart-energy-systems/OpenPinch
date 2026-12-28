@@ -14,13 +14,17 @@ import numpy as np
 from scipy.optimize import linprog
 
 
-def least_site_bill(case: dict, *, carbon_price: float = 0.0) -> float:
+def least_site_bill(
+    case: dict, *, carbon_price: float = 0.0, own_recovery: bool = False
+) -> float:
     """The least bill ($/h) of ``case``, a problem's streams and utilities.
 
     Streams and utilities are linear and one-period, in degC, kW and $/MWh; a
     utility's type is Hot, Cold or Both. ``carbon_price`` is in $/t, for an
     ``emission_factor`` in kg/kWh, and a ``maximum_heat_flow`` limits what the
-    site buys.
+    site buys. With ``own_recovery`` each process takes no more heat from the
+    utilities than it lacks after its own heat recovery, as in a Total Site
+    target; without, it may take more to raise steam above its own pinch.
     """
     programme = _Programme()
     sources = [u for u in case["utilities"] if u["type"] != "Cold"]
@@ -28,17 +32,15 @@ def least_site_bill(case: dict, *, carbon_price: float = 0.0) -> float:
     used = {u["name"]: [] for u in sources}
     raised = {u["name"]: [] for u in sinks}
     for zone in sorted({s["zone"] for s in case["streams"]}):
-        pieces = []
-        for s in case["streams"]:
-            if s["zone"] == zone:
-                sign = 1.0 if s["t_supply"] > s["t_target"] else -1.0
-                pieces.append((*_range(s, -sign), {None: sign * s["heat_flow"]}))
-        for levels, taken, sign in ((sources, used, 1.0), (sinks, raised, -1.0)):
-            for u in levels:
-                duty = programme.variable()
-                taken[u["name"]].append(duty)
-                pieces.append((*_range(u, -sign), {duty: sign}))
-        programme.cascade(pieces)
+        streams = [s for s in case["streams"] if s["zone"] == zone]
+        taken = _process(programme, streams, sources, sinks, used, raised)
+        if own_recovery:
+            alone = _Programme()
+            for duty in _process(alone, streams, sources, sinks):
+                alone.costs[duty] = 1.0
+            programme.balances.append(
+                {None: -alone.least_cost()} | dict.fromkeys(taken, 1.0)
+            )
     system = []
     for levels, taken, sign in ((sources, used, 1.0), (sinks, raised, -1.0)):
         for u in levels:
@@ -50,6 +52,29 @@ def least_site_bill(case: dict, *, carbon_price: float = 0.0) -> float:
             system.append((*_range(u, 0.0), heat))
     programme.cascade(system)
     return programme.least_cost()
+
+
+def _process(
+    programme: _Programme, streams, sources, sinks, used=None, raised=None
+) -> list[int]:
+    """Cascade one process's ``streams`` with the utilities it may take heat
+    from and raise, whose variables join ``used`` and ``raised``; those of the
+    heat it takes."""
+    pieces = []
+    for s in streams:
+        sign = 1.0 if s["t_supply"] > s["t_target"] else -1.0
+        pieces.append((*_range(s, -sign), {None: sign * s["heat_flow"]}))
+    duties = []
+    for levels, taken, sign in ((sources, used, 1.0), (sinks, raised, -1.0)):
+        for u in levels:
+            duty = programme.variable()
+            if taken is not None:
+                taken[u["name"]].append(duty)
+            if sign > 0.0:
+                duties.append(duty)
+            pieces.append((*_range(u, -sign), {duty: sign}))
+    programme.cascade(pieces)
+    return duties
 
 
 def _range(item: dict, shift: float) -> tuple[float, float]:

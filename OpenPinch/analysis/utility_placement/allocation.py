@@ -220,6 +220,8 @@ class ExistingTargetingAllocationAdapter:
                 H_net_hot=np.asarray(snapshot.cold_load_profile, dtype=float),
                 pinch_idx=(snapshot.hot_pinch_index, snapshot.cold_pinch_index),
                 is_real_temperatures=False,
+                # Placed levels serve by temperature.
+                by_price=False,
             )
         except (ArithmeticError, ValueError) as exc:
             return AllocationAdapterResult(

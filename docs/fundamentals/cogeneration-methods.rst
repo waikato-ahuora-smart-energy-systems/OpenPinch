@@ -47,6 +47,50 @@ at the period weights.
 This is a thermodynamic screening and targeting workflow, not a full plant
 equipment design package.
 
+The Price of Steam with a Turbine
+---------------------------------
+
+Steam that is let down through a valve makes no power, so on a site with a
+turbine low pressure steam is worth less than high pressure steam. Set
+``POWER_TURBINE_WORK_ENABLED`` to price it so. Of each kWh of heat that a
+level takes, the turbine makes w kWh of work on the way from its inlet, and
+the inlet steam carries both:
+
+.. math::
+
+   c = (1 + w) \, c_\text{inlet} - w \, c_\text{power}
+
+With inlet steam at 40 $/MWh, power at 100 $/MWh and an isentropic turbine at
+0.75 from 90 bar and 450 °C, w is 0.187 at 180 °C, so that steam costs
+1.187 x 40 - 18.7 = 28.8 $/MWh.
+
+- The inlet steam has the price of the hottest given steam main that the
+  turbine can feed, and of several as hot the cheapest, carbon included.
+- A main with a ``maximum_heat_flow`` in a period sets the price of its own
+  level only, since it cannot feed all that the others may draw. One with a
+  limit of 0 is not there.
+- A level never costs more than the cheapest given main that is hot enough:
+  steam can still pass a valve. That is its price where power is worth less
+  than the inlet steam.
+- Its CO2 is the same sum, with ``COSTING_ELE_EMISSION_FACTOR`` for the power.
+- w is that of the default turbine model at the level's own pressure,
+  ``POWER_ETA_MECH`` included, for one more kWh of heat. A level so has one
+  price in a period, whatever its duty. The price uses this model also where a
+  cogeneration call names another one.
+- The no-load loss of the turbine, a fixed amount, is left out. A small site
+  therefore looks better than its cogeneration target shows. From 90 bar and
+  450 °C to 180 °C the default model makes 0.02 kWh of work per kWh of heat at
+  1 MW, 0.14 at 10 MW and 0.19 at 100 MW, and the price takes 0.20. Run a
+  cogeneration target to see the work at the case's duty.
+- Steam that a process raises is worth the same price wherever it replaces
+  bought steam. Steam sold to a neighbour keeps the price it is sold at.
+- Hot water loops, hot oil and the default ``HU`` keep the price they are given.
+  ``POWER_BOILER_EFFICIENCY`` has no part in the price.
+
+The price holds everywhere: in targets, in heat pump searches and in network
+designs. A cogeneration target earns the turbine's power itself, so it bills
+its steam at the inlet's price and the power is counted once.
+
 Below Pinch Logic
 -----------------
 
@@ -63,6 +107,7 @@ Important Configuration Ideas
 The main turbine inputs are the option keys below. They are read at runtime
 from ``zone.config.power`` (for example ``zone.config.power.turb_t_in``):
 
+- ``POWER_TURBINE_WORK_ENABLED``
 - ``POWER_TURB_T_IN``
 - ``POWER_TURB_P_IN``
 - ``POWER_MIN_EFF``

@@ -20,8 +20,15 @@ from ..targeting.context import (
     format_selected_period_suffix,
     prepare_enrichment_run,
     target_matches_requested_period,
+    without_turbine,
 )
-from ..targeting.utilities import accounted_emission_factor
+from ..targeting.utilities import (
+    ACCOUNTED_EMISSION_FACTOR,
+    accounted_emission_factor,
+    compute_utility_cost,
+    compute_utility_emissions,
+    turbine_inlet,
+)
 from ..thermodynamics.water import psat_T
 from .steam_turbine import MultiStageSteamTurbine
 
@@ -101,6 +108,7 @@ def get_power_cogeneration_above_pinch(
     target.turbine_result = _result_with_utility_indices(
         turbine.result, utility_data["source_indices"]
     )
+    _bill_inlet_steam(target, utility_data["source_indices"], idx=idx)
     target.power_value_change, target.power_emissions_change = _power_economics(
         target, total_work, utility_data, idx=idx
     )
@@ -175,7 +183,9 @@ def run_power_cogeneration_service(
             f"{zone.name!r}{format_selected_period_suffix(runtime_args)}."
         )
 
+    base = without_turbine(target)
     target = clone_target_with_zone_settings(target, zone, prefix="POWER_")
+    target._before_turbine = base
     cogeneration_func(target, args=runtime_args)
     zone.add_target(target, invalidate_dependents=False)
     zone._selected_cogeneration_target_type = target_type
@@ -235,6 +245,41 @@ def _prepare_turbine_parameters(config: Configuration) -> dict:
         "mech_eff": float(power.eta_mech),
         "is_high_p_cond_flash": bool(power.high_p_cond_flash_enabled),
     }
+
+
+def _bill_inlet_steam(
+    target: CogenerationTarget, stages: np.ndarray, *, idx: int
+) -> None:
+    """Bill the turbine's steam at the price it enters the turbine at.
+
+    With ``POWER_TURBINE_WORK_ENABLED`` a steam main's price has the worth of
+    its power taken off, and this target earns that power itself."""
+    steam = [list(target.hot_utilities)[int(stage)] for stage in stages]
+    entered = [(u, inlet) for u in steam if (inlet := turbine_inlet(u, idx))]
+    if not entered:
+        return
+    costing = target.config.costing
+
+    def bill() -> tuple[float, float]:
+        cost = compute_utility_cost(
+            target.hot_utilities,
+            period_idx=idx,
+            carbon_price=float(costing.carbon_price),
+        )
+        emitted = compute_utility_emissions(
+            target.hot_utilities,
+            period_idx=idx,
+            annual_op_time=costing.annual_op_time,
+        )
+        return cost, float(emitted.value)
+
+    cost, emitted = bill()
+    for utility, (price, factor) in entered:
+        utility.price = Value(price, "$/MW/h")
+        setattr(utility, ACCOUNTED_EMISSION_FACTOR, (factor,))
+    inlet_cost, inlet_emitted = bill()
+    target.utility_cost += inlet_cost - cost
+    target.utility_emissions += Value(inlet_emitted - emitted, "t/y")
 
 
 def _power_economics(
@@ -302,7 +347,8 @@ def _condensing_temperature(u: Stream, *, idx: int | None) -> float | None:
         (
             float(part.supply_temperature[idx]),
             float(part.target_temperature[idx]),
-            float(part.heat_flow[idx]),
+            # One without segments may have no duty yet: it is all one part.
+            float(part.heat_flow[idx]) if u.segments else 1.0,
         )
         for part in u.segments or (u,)
     ]

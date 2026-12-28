@@ -66,6 +66,40 @@ utility has a heat flow (heat recovery meets the whole demand), or each one
 needs steam hotter than water's critical point or than the inlet pressure
 ``POWER_TURB_P_IN`` can give.
 
+Steam Prices on a Site with a Turbine
+-------------------------------------
+
+A cogeneration target says what a turbine earns on the steam that a target
+buys. To let the turbine also change which steam is bought, switch it on for
+the whole case:
+
+.. code-block:: python
+
+   problem = PinchProblem("pulp_mill.json")
+   problem.update_options({"POWER_TURBINE_WORK_ENABLED": True})
+   site = problem.target.total_site_heat_integration()
+
+Each given steam main then costs its inlet steam less the worth of the power
+made on the way to it, with the ``POWER_`` options and the default turbine
+model. On this mill low pressure steam falls from 30 to 11.4 $/MWh, takes over
+from hot water, and the bill falls from 7,892 to 6,943 $/h. The price leaves
+out the turbine's no-load loss, so a small site looks better than its
+cogeneration target shows: to 180 °C the turbine makes 0.02 kWh per kWh of heat
+at 1 MW, 0.14 at 10 MW and 0.19 at 100 MW, and the price takes 0.20. Check a
+small site with a cogeneration target. That target bills the inlet steam, as it
+earns the power itself. It may name another turbine model; the price keeps the
+default one. The switch is read when the case is loaded, so a single call
+refuses it. The options that the price reads, such as ``POWER_ELE_PRICE`` and
+``POWER_TURB_P_IN``, may be given to one call: its steam is priced at them, and
+the case keeps its own price.
+
+A main with a ``maximum_heat_flow`` in a period prices no level but its own in
+that period: 100 kW of cheap high pressure steam does not make all the low
+pressure steam cheap. A main with a limit of 0 is not there. Hot oil keeps its
+price, also where it gives its heat within 1 K, since steam condenses only
+below 374 °C.
+:doc:`../fundamentals/cogeneration-methods` gives the formula.
+
 Turbine Models
 --------------
 

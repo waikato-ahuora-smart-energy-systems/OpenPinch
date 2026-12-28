@@ -200,8 +200,8 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
         (
             "The order utilities are targeted in: \"price\" uses the cheapest first, "
             "its carbon at COSTING_CARBON_PRICE included, and, at one price, the "
-            "coldest hot and hottest cold utility first, except that a Total Site "
-            "target goes by temperature where that costs the site less; "
+            "coldest hot and hottest cold utility first; a Total Site target lets "
+            "raised steam serve the site before it buys in that order; "
             "\"temperature\" uses the coldest hot and hottest cold first whatever "
             "their price, as a case written by utility placement does."
         ),
@@ -1351,8 +1351,15 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
     "POWER_TURBINE_WORK_ENABLED": FieldText(
         "Turbine work", None,
         (
-            "When on, a turbine inlet pressure above 220 bar is reset to 200 bar on "
-            "loading. No other code reads it."
+            "When on, the case has a steam turbine: each given steam main costs its "
+            "inlet steam less the worth of the power made on the way to it, and no "
+            "more than the cheapest given main that is hot enough. The power is that "
+            "of one more kWh of heat in the default turbine model, also where a "
+            "cogeneration call names another. The turbine's no-load loss is left out, "
+            "so a small site looks better than its cogeneration target shows: to 180 "
+            "degC the model makes 0.02, 0.14 and 0.19 kWh per kWh of heat at 1, 10 and "
+            "100 MW, and the price takes 0.20. An inlet pressure above 220 bar is "
+            "reset to 200 bar on loading."
         ),
     ),
     "POWER_TURB_T_IN": FieldText(

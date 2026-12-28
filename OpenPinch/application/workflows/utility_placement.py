@@ -1182,6 +1182,21 @@ class _ExactTargetReplayAdapter:
         return self._allocate_cached_aggregate(period, placement)
 
 
+def _placed_utilities(problem, target):
+    """The utilities of ``target`` at the duties a placement gave its levels:
+    in a residual case, without the heat its machine rejects to ambient, which
+    is charged to the ambient cooler on top (row S2.4)."""
+    from ...analysis.targeting.residual import allocate_residual_utilities
+    from .residual_utility import residual_basis
+
+    basis = residual_basis(problem)
+    if basis is None or not basis.data.rejected:
+        return target.hot_utilities, target.cold_utilities
+    return allocate_residual_utilities(
+        basis.data, target.hot_utilities, target.cold_utilities, by_price=False
+    )
+
+
 def _finalize_placement_case(problem, result):
     """Publish deterministic allocations for exactly the winning study periods.
 
@@ -1209,9 +1224,10 @@ def _finalize_placement_case(problem, result):
         rows = rows_by_period.setdefault(period.period_id, [])
         target = method(zone=request.zone, period_id=period.period_id)
         idx = problem.period_ids[period.period_id]
+        hot_utilities, cold_utilities = _placed_utilities(problem, target)
         for side, utilities, levels in (
-            (UtilitySide.HOT, target.hot_utilities, period.hot_levels),
-            (UtilitySide.COLD, target.cold_utilities, period.cold_levels),
+            (UtilitySide.HOT, hot_utilities, period.hot_levels),
+            (UtilitySide.COLD, cold_utilities, period.cold_levels),
         ):
             actual = {
                 u.name: float(get_scalar_value(u.heat_flow, period_idx=idx))

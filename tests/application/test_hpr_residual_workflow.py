@@ -251,7 +251,8 @@ def test_indirect_refrigeration_ambient_balance_and_residual_placement():
         data.physical_cold_composite
     )
     assert physical_surplus == pytest.approx(
-        allocated.cold_utility_target - allocated.hot_utility_target, abs=1e-4
+        allocated.cold_utility_target - allocated.hot_utility_target - data.rejected,
+        abs=1e-4,
     )
     optimized = residual.target.utility_placement(
         isothermal=2,

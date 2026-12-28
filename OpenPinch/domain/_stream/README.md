@@ -23,6 +23,7 @@ Private helpers behind `OpenPinch.domain.stream.Stream`: core-state completion a
 ## Side Effects
 - `sync_aggregate` assigns the parent's value attributes and bumps its numeric revision; `replace` mutates the parent and its segments. [segments.py:sync_aggregate] [segments.py:replace]
 - `set_total_heat_flow_at_idx` writes the parent's `_segment_targeting_fractions` cache and toggles `_allow_targeting_segment_duties` for the duration of the update. [segments.py:set_total_heat_flow_at_idx]
+- `Stream.invert` toggles the same flag, so a utility with no duty on its segments in some or all periods can be inverted. [../stream.py:Stream.invert]
 
 ## Verification
 - Run: `uv run --no-sync pytest tests/domain/test_stream_segments.py tests/domain/test_stream.py`

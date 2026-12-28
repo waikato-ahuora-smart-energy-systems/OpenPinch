@@ -299,6 +299,8 @@ def _target_prepared_utility_load_profile_duties(
         pinch_idx=(hot_pinch, cold_pinch),
         is_real_temperatures=False,
         idx=period_idx,
+        # Placed levels serve by temperature.
+        by_price=False,
     )
     if prepared_profile.net_column is None:
         return hot_duties, cold_duties
@@ -312,6 +314,7 @@ def _target_prepared_utility_load_profile_duties(
         hot_duties,
         cold_duties,
         idx=period_idx,
+        by_price=False,
     )
     return hot_duties, cold_duties
 

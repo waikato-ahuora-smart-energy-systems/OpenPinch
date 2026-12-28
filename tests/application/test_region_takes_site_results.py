@@ -11,6 +11,8 @@ stays directly integrated.
 
 from __future__ import annotations
 
+import warnings
+
 import pytest
 
 from OpenPinch import PinchProblem
@@ -120,6 +122,97 @@ def test_a_region_reports_no_less_utility_than_one_flat_site():
     # down to its own LP need and has 50 kW over, which S1 takes. Never less
     # than the flat site.
     assert _utility_targets(top) == pytest.approx((150.0, 400.0), abs=1e-3)
+
+
+def _priced(name, kind, supply, target, price, **limit):
+    return _utility(name, kind, supply, target) | {
+        "price": _quantity(price, "$/MWh"),
+        **limit,
+    }
+
+
+def _two_sites_with_a_limit(kind="Region") -> PinchProblem:
+    """Two sites that each buy 110 kW of LPS, limited to 130, and cool 45 kW."""
+    return PinchProblem(
+        {
+            "streams": [
+                _stream(f"{site}/{zone}", f"{name}{zone}", supply, target, heat)
+                for site, zone in (("S1", "A"), ("S2", "B"))
+                for name, supply, target, heat in (
+                    ("C", 100.0, 140.0, 110.0),
+                    ("H", 60.0, 40.0, 45.0),
+                )
+            ],
+            "utilities": [
+                _priced("HPS", "Hot", 250.0, 249.9, 40.0),
+                _priced(
+                    "LPS",
+                    "Both",
+                    150.0,
+                    149.9,
+                    25.0,
+                    maximum_heat_flow=_quantity(130.0, "kW"),
+                ),
+                _priced("CW", "Cold", 20.0, 25.0, 5.0),
+            ],
+            "zone_tree": {
+                "name": "Top",
+                "type": kind,
+                "children": [
+                    {
+                        "name": site,
+                        "type": "Site",
+                        "children": [{"name": zone, "type": "Process Zone"}],
+                    }
+                    for site, zone in (("S1", "A"), ("S2", "B"))
+                ],
+            },
+        },
+        project_name="Top",
+    )
+
+
+@pytest.mark.parametrize("kind", ["Region", "Community", "Site"])
+def test_a_region_leaves_a_limit_to_each_of_its_sites(kind):
+    # Row S2.2 (C-27), the user's answer of 2026-12-27: maximum_heat_flow is
+    # the limit of one site. The region held it once more on the sites' sum,
+    # 90 kW moved to HPS and 7.30 $/h, and warned that the zones share it.
+    problem = _two_sites_with_a_limit(kind)
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        problem.target.all_heat_integration()
+
+    for row in (TargetType.SA.value, TargetType.II.value):
+        target = problem.master_zone.targets[row]
+        bought = {u.name: float(u.heat_flow[0]) for u in target.hot_utilities}
+        assert bought == pytest.approx({"HPS": 0.0, "LPS": 220.0}, abs=1e-6)
+        assert float(target.utility_cost) == pytest.approx(5.95)
+
+
+def test_a_region_buys_what_each_site_may_have_and_not_a_third_share():
+    # Each site needs 200 kW, 130 of it from the steam at 20 $/MWh. The region
+    # has 260 kW of it: the limit is not there once more for the region, and by
+    # temperature it would buy LP steam at 30 alone.
+    source = _two_sites_with_a_limit().to_problem_json()
+    for stream in source["streams"]:
+        cools = stream["name"].startswith("H")
+        ends = (60.0, 50.0, 20.0) if cools else (80.0, 120.0, 200.0)
+        stream |= _stream(stream["zone"], stream["name"], *ends)
+    limit = _quantity(130.0, "kW")
+    source["utilities"] = [
+        _priced("HPS", "Hot", 250.0, 249.9, 20.0, maximum_heat_flow=limit),
+        _priced("LPS", "Hot", 145.0, 144.9, 30.0),
+        _priced("CW", "Cold", 20.0, 25.0, 5.0),
+    ]
+    region = PinchProblem(source, project_name="Top")
+
+    region.target.all_heat_integration()
+
+    target = region.master_zone.targets[TargetType.II.value]
+    bought = {u.name: float(u.heat_flow) for u in target.hot_utilities}
+    assert bought == pytest.approx({"HPS": 260.0, "LPS": 140.0})
+    assert float(target.utility_cost) == pytest.approx(9.6)
 
 
 def test_the_focused_call_on_a_fresh_region_takes_each_sites_result():

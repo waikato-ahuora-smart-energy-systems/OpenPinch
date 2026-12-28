@@ -9,10 +9,17 @@ from typing import List, Sequence, Tuple
 
 import numpy as np
 
+from ....analysis.power.steam_price import (
+    given_steam_main,
+    steam_level_price,
+    turbine_inlet_steam,
+)
 from ....analysis.targeting.utilities import (
     ACCOUNTED_EMISSION_FACTOR,
     AMBIENT_ORDER,
     AMBIENT_SINK,
+    CHILLER,
+    TURBINE_INLET,
     is_default_utility,
     mark_default_utility,
 )
@@ -118,6 +125,7 @@ def _get_hot_and_cold_utilities(
         config=config,
         defaults=defaults,
     )
+    _price_steam_at_its_power(hot_utilities, config)
     _price_rejection_at_ambient(cold_utilities, config, cooling_need)
     prepared = hot_utilities + cold_utilities
     period_ids = {
@@ -131,6 +139,60 @@ def _get_hot_and_cold_utilities(
         num_periods=len(period_ids),
     )
     return prepared
+
+
+def _price_steam_at_its_power(
+    hot_utilities: StreamCollection, config: Configuration
+) -> None:
+    """With ``POWER_TURBINE_WORK_ENABLED``, price each given steam main at
+    what its steam costs once the power made on the way to it is sold
+    (``steam_level_price``), in each period. A hot water loop, hot oil and
+    the default HU keep their own price."""
+    if not config.power.turbine_work_enabled:
+        return
+    periods = max(1, len(config.problem.period_ids))
+    given = [u for u in hot_utilities if not is_default_utility(u)]
+    costs = {id(u): [_at(u.price, "$/MW/h", n) for n in range(periods)] for u in given}
+    factors = {id(u): [float(u.emission_factor)] * periods for u in given}
+    for n in range(periods):
+        mains = {id(u): main for u in given if (main := given_steam_main(u, n))}
+        # A main with a limit cannot feed all that the other levels may draw,
+        # so it sets no price but its own; one with a limit of 0 is not there.
+        unlimited = {id(u) for u in given if not _capped(u, n)}
+        for u in given:
+            if id(u) not in mains or _cap(u, n) <= 0.0:
+                continue
+            feeding = [mains[key] for key in mains if key in unlimited | {id(u)}]
+            costs[id(u)][n], factors[id(u)][n] = steam_level_price(
+                mains[id(u)].temperature, feeding, config
+            )
+            inlet = turbine_inlet_steam(feeding, config)
+            if inlet is not None:
+                entered = getattr(u, TURBINE_INLET, {})
+                setattr(u, TURBINE_INLET, entered | {n: (inlet.price, inlet.factor)})
+    for u in given:
+        setattr(u, ACCOUNTED_EMISSION_FACTOR, tuple(factors[id(u)]))
+        priced = costs[id(u)]
+        own = [_at(u.price, "$/MW/h", n) for n in range(periods)]
+        if np.allclose(priced, own, rtol=0.0, atol=1e-12):
+            # Its own price stands, segment by segment.
+            continue
+        _reprice(u, priced)
+
+
+def steam_priced_again(
+    hot_utilities: StreamCollection, config: Configuration
+) -> StreamCollection:
+    """A copy of prepared ``hot_utilities`` with its steam priced for
+    ``config``, from the prices given (``_price_steam_at_its_power``)."""
+    priced = hot_utilities.copy(deep=True)
+    for u in priced:
+        setattr(u, TURBINE_INLET, {})
+        given = [(part, input_price(part)) for part in (u, *u.segments)]
+        for part, price in given:
+            part.price = price
+    _price_steam_at_its_power(priced, config)
+    return priced
 
 
 # An ambient cooler (cooling water, air) starts within this (K) above
@@ -188,9 +250,9 @@ def _price_rejection_at_ambient(
     ambient, through the first of the ``ambient_coolers``: cooling water or
     air, never a steam or hot water main. Its price is the ambient price,
     unless there is none or the case needs more cooling than its cap allows,
-    when heat beyond it leaves through the default CU (with none, the
-    cheapest uncapped one near ambient) and that one's price is the ambient
-    price at the margin; both keep their own price. ``cooling_need`` gives
+    when heat beyond it leaves through the cheapest uncapped one near ambient
+    (with none, the default CU) and that one's price is the ambient price at
+    the margin; they keep their own price. ``cooling_need`` gives
     the cooling (kW) the case needs in a period, before the work of any heat
     pump or refrigerator; where it is not known, every cap counts as reached.
     A cap that is not reached changes no other price, and the default CU
@@ -218,18 +280,18 @@ def _price_rejection_at_ambient(
     for u in utilities:
         setattr(u, _AMBIENT_SINK, {})
         setattr(u, AMBIENT_ORDER, {})
+        setattr(u, CHILLER, set())
     for n in range(periods):
         supply = {id(u): at(u.supply_temperature, "degC", n) for u in utilities}
         own = {id(u): at(u.price, "$/MW/h", n) for u in utilities}
         coolers = ambient_coolers(utilities, config, n)
         rejector = coolers[0] if coolers else None
-        # Heat beyond a capped rejector, or with none, leaves through the
-        # default CU: its price is then the ambient price at the margin.
-        # With no default CU, it leaves through the cheapest uncapped one
-        # near ambient (raised by the review of #605).
-        backup = next((u for u in utilities if is_default_utility(u)), None)
-        if backup is None:
-            backup = next((u for u in coolers if not _capped(u, n)), None)
+        # Heat beyond a capped rejector leaves through the cheapest uncapped
+        # one near ambient, whose price is then the ambient price at the
+        # margin; with none, or with no rejector, through the default CU (the
+        # other coolers, then the default; the user, 2026-12-27).
+        default = next((u for u in utilities if is_default_utility(u)), None)
+        backup = next((u for u in coolers if not _capped(u, n)), default)
         capped = rejector is not None and _capped(rejector, n)
         overflows = capped and (
             cooling_need is None or cooling_need(n) > _cap(rejector, n)
@@ -248,6 +310,8 @@ def _price_rejection_at_ambient(
             continue
         # Every cooler costs what it is given at.
         own_priced = {id(marginal), *map(id, coolers)}
+        if overflows and default is not None:
+            own_priced.add(id(default))
         # A default CU that cools no lower than a capped rejector is there
         # only for the heat beyond the cap, at its own price, also where the
         # case is not taken to need that much.
@@ -280,14 +344,8 @@ def _price_rejection_at_ambient(
         cooler = marginal if rejector is None else rejector
         chilled = min(supply[id(cooler)], _COOLING_WATER_START)
         getattr(marginal, _AMBIENT_SINK).update({n: ambient})
-        carbon = float(config.costing.carbon_price)
         for place, u in enumerate(coolers):
-            cost = own[id(u)] + carbon * float(u.emission_factor)
-            # Beside a limited sink none is dearer than what is beyond them all.
-            if _capped(u, n) and (
-                _capped(marginal, n) or cost < ambient + carbon * ambient_factor
-            ):
-                getattr(u, AMBIENT_ORDER).update({n: place})
+            getattr(u, AMBIENT_ORDER).update({n: place})
         if rejector is not None and marginal is not rejector:
             notes.append(
                 f"{rejector.name} rejects heat to ambient but is capped, so heat "
@@ -302,6 +360,9 @@ def _price_rejection_at_ambient(
                 factors[id(u)].append(factor)
             elif supply[id(u)] < max(t_env, chilled):
                 # Refrigeration: its work, then its heat and work rejected.
+                if not is_default_utility(u):
+                    # The default takes what no other cooler can.
+                    getattr(u, CHILLER).add(n)
                 work = own[id(u)] / electricity if electricity > 0.0 else 0.0
                 priced[id(u)].append(own[id(u)] + ambient * (1.0 + work))
                 factors[id(u)].append(factor + ambient_factor * (1.0 + work))
@@ -326,8 +387,15 @@ def _price_rejection_at_ambient(
         if np.allclose(costs, own, rtol=0.0, atol=1e-12):
             # Its own price stands, segment by segment.
             continue
-        setattr(u, _INPUT_PRICE, u.price)
-        u.price = Value(costs if periods > 1 else costs[0], unit="$/MW/h")
+        _reprice(u, costs)
+
+
+def _reprice(utility: Stream, prices: list[float]) -> None:
+    """Charge ``utility`` at ``prices`` ($/MWh, one per period), and keep its
+    own and its segments' prices as given (``input_price``)."""
+    for part in (utility, *utility.segments):
+        setattr(part, _INPUT_PRICE, part.price)
+    utility.price = Value(prices if len(prices) > 1 else prices[0], unit="$/MW/h")
 
 
 _INPUT_PRICE = "_input_price"
@@ -660,6 +728,7 @@ def _complete_utility_data(
                 np.max(np.maximum(t_supply_arr, t_target_arr) + effective_dt_cont_arr)
                 <= cu_t_max + thermal.dt_phase_change
             )
+            and not _is_chiller_beside_a_limited_cooler(utility, utilities, config)
         ):
             add_default_cu = False
     return utilities, add_default_hu, add_default_cu
@@ -671,6 +740,31 @@ def _has_finite_heat_flow_cap(utility: UtilitySchema, config: Configuration) -> 
     if cap is None:
         return False
     return bool(np.isfinite(np.asarray(cap.period_values, dtype=float)).any())
+
+
+def _is_chiller_beside_a_limited_cooler(
+    utility: UtilitySchema, utilities: List[UtilitySchema], config: Configuration
+) -> bool:
+    """Whether the cold ``utility`` starts colder than cooling water does and
+    than another cooler (no steam or hot water main) that has a limit. Heat
+    beyond that limit goes to the default CU, not to a chiller (the user,
+    2026-12-27), so such a chiller does not replace the default."""
+
+    def start(cooler: UtilitySchema) -> float:
+        supply, _target = _utility_temperature_arrays(
+            cooler, config, allow_missing_target=True
+        )
+        return float(np.max(supply.period_values))
+
+    ambient = float(config.environment.temperature)
+    hottest = max(ambient, _COOLING_WATER_START) + _AMBIENT_BAND
+    return start(utility) < min(ambient, _COOLING_WATER_START) and any(
+        other.type in [StreamType.Cold.value, StreamType.Both.value]
+        and other.active
+        and _has_finite_heat_flow_cap(other, config)
+        and start(utility) < start(other) <= hottest
+        for other in utilities
+    )
 
 
 def _add_default_utilities(

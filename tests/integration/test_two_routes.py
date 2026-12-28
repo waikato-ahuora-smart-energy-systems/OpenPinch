@@ -14,6 +14,7 @@ here: the row that mends it adds it.
 from __future__ import annotations
 
 from collections import Counter
+from functools import partial
 
 import numpy as np
 import pytest
@@ -30,15 +31,11 @@ from OpenPinch.analysis.heat_exchanger_networks.solver.dependencies import (
     MissingSynthesisDependencyError,
     MissingSynthesisSolverError,
 )
-from OpenPinch.analysis.heat_pumps import optimisation_adapter
-from OpenPinch.analysis.heat_pumps.targeting import (
-    cascade_vapour_compression,
-    vapour_compression_mvr,
-)
 from OpenPinch.analysis.orc import search as orc_search
 from OpenPinch.analysis.utility_placement.service import optimise_utility_placement
 from OpenPinch.optimisation.errors import NoOptimisationCandidatesError
 from OpenPinch.optimisation.models import OptimisationCandidate, OptimisationResult
+from tests.support.search import give_heat_pump_design
 from tests.support.site_programme import least_site_bill
 
 
@@ -257,15 +254,7 @@ _MACHINES = [
 def given_design(monkeypatch):
     """Put one given design in the place of every heat pump search."""
 
-    def fix(point) -> None:
-        def search(**_kwargs):
-            return (OptimisationCandidate(0.0, point),)
-
-        monkeypatch.setattr(optimisation_adapter, "run_hpr_candidate_search", search)
-        monkeypatch.setattr(cascade_vapour_compression, "CASCADE_KINK_SEARCH", search)
-        monkeypatch.setattr(vapour_compression_mvr, "VC_MVR_KINK_SEARCH", search)
-
-    return fix
+    return partial(give_heat_pump_design, monkeypatch)
 
 
 def _machine_target(call, arguments, streams, utilities):
@@ -332,6 +321,44 @@ def test_a_machines_bill_is_the_process_with_its_streams_and_its_power(
     assert work > 0.0
     assert process + float(machine.hot_utility_target) + work == pytest.approx(
         float(machine.cold_utility_target), abs=1e-5
+    )
+
+
+@pytest.mark.parametrize("returns", [25.0, 30.0, 40.0])
+def test_a_refrigerators_bill_is_the_one_it_was_chosen_on(given_design, returns):
+    # Water that returns warmer than the condenser left the heat to the brine,
+    # 60 $/MWh for 5, where the search had counted water (row S2.4).
+    given_design((0.7, 0.4, 0.95))
+    water = _utility("CW", "Cold", 20.0, returns, 5.0)
+
+    problem, machine = _machine_target(
+        "carnot_refrigeration", _ONE_STAGE, _CHILL, [_STEAM, water, _BRINE]
+    )
+
+    hours = problem.master_zone.config.costing.annual_op_time
+    assert float(machine.utility_cost) == pytest.approx(
+        float(machine.hpr_operating_cost) / hours, rel=1e-6
+    )
+
+
+def test_steam_at_its_power_costs_what_a_cogeneration_target_leaves_of_it():
+    # Row S2.5. One level, and so much of it that the no-load loss of the
+    # turbine, which the price leaves out, does not show.
+    problem = _problem(
+        [_stream("C", 20.0, 150.0, 1e9)],
+        [_utility("Steam", "Hot", 180.0, 179.9, 40.0), _WATER],
+        POWER_TURBINE_WORK_ENABLED=True,
+        POWER_BOILER_EFFICIENCY=1.0,
+    )
+
+    base = problem.target.direct_heat_integration()
+    turbine = problem.target.cogeneration(base_target=base)
+
+    hours = problem.master_zone.config.costing.annual_op_time
+    earned = float(turbine.power_value_change.to("$/y").value) / hours
+    assert float(base.utility_cost) < 0.8 * float(turbine.utility_cost)
+    assert float(base.utility_cost) == pytest.approx(
+        float(turbine.utility_cost) - earned, rel=1e-6
     )
 
 
@@ -419,6 +446,71 @@ def test_a_site_short_of_a_steam_buys_the_least_a_linear_programme_finds(seed):
     assert float(limited.utility_cost) == pytest.approx(least_site_bill(case), rel=1e-6)
 
 
+@pytest.mark.parametrize("seed", range(6))
+@pytest.mark.parametrize(
+    "changes",
+    [
+        pytest.param({"HPS": {"price": 20.0}}, id="a cheaper hotter main"),
+        pytest.param(
+            {"HPS": {"price": 24.0}, "MPS": {"price": 45.0}, "LPS": {"price": 17.0}},
+            id="prices in no order",
+        ),
+        pytest.param(
+            {"LPS": {"maximum_heat_flow": 300.0}, "MPS": {"price": 50.0}},
+            id="a limit below a dear main",
+        ),
+        pytest.param({"Town": {"price": -10.0}}, id="an outlet that pays"),
+        pytest.param(
+            {
+                "HPS": {"price": 60.0},
+                "MPS": {
+                    "type": "Hot",
+                    "t_supply": 240.0,
+                    "t_target": 120.0,
+                    "price": 25.0,
+                },
+                "HW": {
+                    "type": "Hot",
+                    "t_supply": 120.0,
+                    "t_target": 70.0,
+                    "price": 20.0,
+                },
+            },
+            id="hot oil and hot water",
+        ),
+    ],
+)
+def test_a_site_is_settled_at_the_least_its_processes_leave(changes, seed):
+    # Each process recovers what heat it can on its own first, so every seed
+    # is compared. At these prices the site paid up to 32.59 $/h more: a
+    # colder main was bought where a hotter one was cheaper (row S2.1).
+    case = _three_processes(seed)
+    case["utilities"].append(_utility("Town", "Cold", 60.0, 70.0, 3.0))
+    for utility in case["utilities"]:
+        utility.update(changes.get(utility["name"], {}))
+
+    target = _problem(**case).target.total_site_heat_integration()
+
+    least = least_site_bill(case, own_recovery=True)
+    assert float(target.utility_cost) == pytest.approx(least, rel=1e-6, abs=1e-6)
+
+
+@pytest.mark.parametrize("seed", [2, 6, 9])
+def test_a_process_buys_sloping_utilities_at_the_least_cost(seed):
+    # Filling the cheapest first cost up to 22.50 $/h more on these (S2.3).
+    case = _three_processes(seed)
+    case["streams"] = [stream | {"zone": "P0"} for stream in case["streams"][:5]]
+    by_name = {utility["name"]: utility for utility in case["utilities"]}
+    by_name["HPS"].update(price=60.0)
+    by_name["MPS"].update(type="Hot", t_supply=240.0, t_target=120.0, price=25.0)
+    by_name["HW"].update(type="Hot", t_supply=120.0, t_target=70.0, price=20.0)
+
+    target = _problem(**case).target.direct_heat_integration()
+
+    least = least_site_bill(case, own_recovery=True)
+    assert float(target.utility_cost) == pytest.approx(least, rel=1e-6, abs=1e-6)
+
+
 @pytest.mark.parametrize("seed", [1, 4, 17])
 def test_a_sites_bill_lies_between_the_least_and_its_processes_own(seed):
     # Here the least bill needs a process to raise steam above its own pinch.
@@ -433,6 +525,42 @@ def test_a_sites_bill_lies_between_the_least_and_its_processes_own(seed):
     )
     assert least_site_bill(case) <= site + 1e-6
     assert site < own
+
+
+@pytest.mark.parametrize("seed", [1, 4, 6])
+def test_a_region_costs_no_more_than_its_sites(seed):
+    # Each site has its own 300 kW of LPS. The region held that limit once on
+    # both sites together and cost up to 5.70 $/h more than they do (S2.2).
+    case = _three_processes(seed)
+    by_name = {utility["name"]: utility for utility in case["utilities"]}
+    by_name["LPS"].update(price=17.0, maximum_heat_flow=300.0)
+    site_of = {"P0": "S1", "P1": "S2", "P2": "S2"}
+    for stream in case["streams"]:
+        stream["zone"] = f"{site_of[stream['zone']]}/{stream['zone']}"
+    case["zone_tree"] = {
+        "name": "Works",
+        "type": "Region",
+        "children": [
+            {
+                "name": site,
+                "type": "Site",
+                "children": [
+                    {"name": process, "type": "Process Zone"} for process in processes
+                ],
+            }
+            for site, processes in (("S1", ["P0"]), ("S2", ["P1", "P2"]))
+        ],
+    }
+    problem = PinchProblem(case, project_name="Works")
+    problem.target.all_heat_integration()
+
+    region = problem.master_zone.targets
+    sites = sum(
+        float(site.targets["Indirect"].utility_cost)
+        for site in problem.master_zone.subzones.values()
+    )
+    assert float(region["Subzone Aggregate"].utility_cost) == pytest.approx(sites)
+    assert float(region["Indirect"].utility_cost) <= sites + 1e-6
 
 
 @pytest.mark.synthesis

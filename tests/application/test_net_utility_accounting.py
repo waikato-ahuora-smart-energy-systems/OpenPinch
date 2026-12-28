@@ -455,6 +455,35 @@ def test_a_capped_cheapest_rejector_leaves_the_margin_to_an_uncapped_one():
     assert cold["LPS"] == pytest.approx(5.0)
 
 
+def test_an_uncapped_cooler_sets_the_margin_before_the_default_cu():
+    # Cooling water is capped beside air, whose cooling cannot reach the
+    # stream's cold end, so a default CU is there too. Heat beyond the
+    # water's cap leaves through the air (row S2.1: the other coolers, then
+    # the default), so its price is the cooling price at the margin; the
+    # default CU's 100 $/MWh was, for the steam raised and the brine's heat.
+    water = _utility("CW", "Cold", 20.0, 25.0, 5.0)
+    water["maximum_heat_flow"] = _quantity(50.0, "kW")
+    problem = PinchProblem(
+        {
+            "streams": [_stream("H1", 200.0, 20.0, 200.0)],
+            "utilities": [
+                _utility("HPS", "Hot", 250.0, 249.9, 40.0),
+                _utility("LPS", "Cold", 120.0, 120.1, 0.0),
+                water,
+                _utility("Air", "Cold", 25.0, 35.0, 9.0),
+                _utility("Brine", "Cold", -5.0, 0.0, 40.0),
+            ],
+            "options": {"ENV_TEMPERATURE": 15.0, "COSTING_HPR_ELE_PRICE": 100.0},
+        }
+    )
+
+    cold = _prices(problem._require_prepared_root_zone().cold_utilities)
+
+    assert [cold[name] for name in ("CW", "Air", "CU")] == [5.0, 9.0, 100.0]
+    assert cold["LPS"] == pytest.approx(9.0)
+    assert cold["Brine"] == pytest.approx(40.0 + 9.0 * 1.4)
+
+
 def test_a_default_cu_behind_a_given_cold_utility_that_cannot_reach_is_warned():
     """Review finding 73 (G-CORE-12): cooling water at 16 C cannot cool a hot
     stream to 10 C, so a 0 C default CU takes 120 of 800 kW at the default

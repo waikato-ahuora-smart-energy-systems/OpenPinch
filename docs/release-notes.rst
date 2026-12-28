@@ -4,6 +4,95 @@ Pre-Release Notes
 Unreleased
 ----------
 
+Changed results
+
+- A Total Site target settles its site as one: the steam its processes raise
+  serves every use it is hot enough for, and the rest is bought at the cheapest
+  utility that is hot enough. It kept the best of three fixed ways and bought a
+  dearer, colder main where a hotter one was cheaper: 15.00 $/h where 10.00 is
+  right, on 1,000 kW of heating with 500 kW of steam raised beside it. A
+  ``maximum_heat_flow`` moves only the heat beyond it, to the next cheapest
+  utility that can take it, in the Subzone Aggregate too: 6.20 $/h for 6.65
+  with LPS limited to 130 kW. Sites whose hotter mains are the dearer ones do
+  not change; no packaged sample case does.
+- A ``maximum_heat_flow`` is the limit of one site. A Region, Community or
+  outer Site held it once more on all its sites together, moved heat to dearer
+  utilities and warned that the zones share it: two sites that each buy 110 kW
+  of LPS limited to 130 kW cost 7.30 $/h where 5.95 is right. A Region's Total
+  Site target now costs no more than its sites do on their own. Processes that
+  stand beside the sites share one limit between them.
+- A chiller no longer takes over the heat beyond the limit of cooling water or
+  air. It goes to the other coolers, then to the default ``CU``, and the
+  warning says what the chiller would cost: with 1,400 kW to cool, water
+  limited to 700 kW and a brine beside it, 73.50 $/h for 14.98, in process
+  targets as well. This holds for targets; a network design may still use the
+  chiller there.
+- Beyond the limit of the cheapest cooler, the price of cooling at the margin
+  is that of the next cooler without a limit, before the default ``CU``.
+- No steam is bought to be sold by a target. Where an outlet pays more than steam costs
+  the site is served first, and a warning gives its bill and the one with
+  steam bought and the heat sold (-22.50 against -27.50 $/h on one site, which
+  reported the second).
+- Hot oil, hot water, flue gas and other utilities that slope are bought at the
+  least total cost, on a process and on a site, where each process takes them
+  over their whole range and a site buys no more given heat than its processes
+  use. The cheapest was used first,
+  which could leave a dearer one no temperature difference to work with: 32.00
+  $/h where 23.43 is right on one process, and up to 44 % too much on others.
+  A Subzone Aggregate shares a limit between its processes, and a Region
+  settles its sites, in the same way; with ``DIRECT_ASSISTED_HT_ENABLED`` a
+  process whose pocket is cut keeps its own duties, or on a site those by
+  temperature or a mix of the two, and the bill can be lower than any plant
+  reaches. A Region holds its sites'
+  duties as they stand, so its bill is not always the least: a wider limit, or
+  none, can raise it by half where a main slopes, and double it in a small
+  Region. A site can buy more heat than the least it needs and send the rest
+  out, since oil brings its cooler tail with it: its hot and cold utility
+  targets are what it buys and sends out.
+  Utilities at one level do not change, and no packaged sample case does.
+- A Region can be targeted with a utility given as ``segments`` that one of its
+  sites does not use. It raised ``ValueError``.
+- Cooling water still returns at the temperature it was given. A target now
+  warns when that is hotter than any heat on offer, so the water takes none
+  and a dearer cooler does its work: a return of 32.5 C for 32.0 can turn a
+  bill of 5.00 $/h into 78.50. The packaged ``dairy_chilling_multiperiod.json``
+  warns of 58, 85 and 111 kW in its turndown, base and peak periods.
+- A segmented utility with no duty yet is ranked at the price of its segments;
+  it counted as free in a residual utility case.
+- The heat a refrigerator or heat pump rejects to ambient is billed as cooling
+  water or air by its duty, whatever temperature that water returns at. It
+  went by temperature, so it could land on the brine that the machine was to
+  relieve: 41.68 $/h for 114.68 on 1,000 kW of chilling. Where cooling water
+  has no limit and the reject is the condensers' own, the bill is now the one
+  that the machine was chosen on. Beyond the water's ``maximum_heat_flow`` the
+  heat goes to the case's other water or air, the cheapest first and each
+  within its limit, and then to the default ``CU``; a warning names that
+  cooler and its duty.
+- A machine keeps ``HPR_DT_CONT`` to the process in its target and its graphs,
+  as in its search. The heat its condenser gives was counted as if it had no
+  approach, so hot and cold utility were both too low: by 40 kW each at 4 K
+  on one case, and 172.79 $/h for 171.12 with a refrigerator on the packaged
+  chocolate factory.
+- ``hpr_utility_total`` counts the heat a machine rejects to air, as it counts
+  that to cooling water, so the same machine gives the same total whether its
+  heat leaves by air or by water.
+- With ``POWER_TURBINE_WORK_ENABLED``, off by default, steam costs what the
+  turbine's power leaves of it: 28.76 $/MWh at 180 C for inlet steam at 40 and
+  power at 100, with an isentropic turbine at 0.75 from 90 bar and 450 C.
+  Targets, heat pump searches and designs all use that price; a cogeneration
+  target, which earns the power itself, bills the inlet steam, and a heat pump,
+  ORC or Subzone Aggregate made after it does not. On the packaged
+  pulp mill the site's bill falls from 7,892 to 6,943 $/h. A main with a
+  ``maximum_heat_flow`` in a period sets no price but its own. The switch used
+  to price nothing. It cannot be given to a single call; set it with
+  ``update_options``. The options that the price reads can: a call with another
+  ``POWER_ELE_PRICE``, inlet or efficiency pays for its steam at them, and
+  leaves the case its own price.
+- ``total_site_heat_exchanger_network`` prices the joined networks of its
+  processes at the options of the call. They were priced at the case's own, so
+  with ``COSTING_ANNUAL_OP_TIME`` of 4,000 h in the call one of them cost
+  770,754 $/y for 393,574, and could lose to a dearer network.
+
 Heat exchanger networks
 ~~~~~~~~~~~~~~~~~~~~~~~
 

@@ -72,10 +72,58 @@ Compare zonal results by scope before comparing numbers:
 A process's own target uses the cheapest utility first. That is not always
 cheapest for the site: one process may buy a cheap hot utility while another
 cools away steam it could have raised for it. The Total Site target therefore
-also takes the processes' utilities by temperature, which recovers the most
-heat between them, and keeps the balance that costs the site less within its
-``maximum_heat_flow`` limits. Its utility levels can differ from those in the
-process rows.
+settles the site as one:
+
+1. The steam and hot water its processes raise serve every use they are hot
+   enough for.
+2. What is still wanted is bought at the cheapest utility that is hot enough,
+   and what is left over goes out at the cheapest that can take it, carbon
+   included. A cheap hotter main is bought before a dearer colder one.
+3. A ``maximum_heat_flow`` moves only the heat beyond it, to the next cheapest
+   utility that can take it. Beyond the limit of cooling water that is another
+   cooler, then the default ``CU``. A chiller does not take over from a cooler
+   at its limit, and a warning names what each costs. This is a rule of the
+   targets: a heat exchanger network design may still use the chiller there.
+
+Where a main slopes (hot oil, hot water, flue gas) the processes and the mains
+are settled together, since what one process takes from such a main changes what
+is left for the others. Oil bought to heat one process hot brings its cooler
+tail with it, which steam raised elsewhere does not replace. The site may then
+buy more heat than the least it needs, and send the rest out; its hot and cold
+utility targets are what it buys and sends out. The bill is the least under
+four rules, so it is not always the least that a site could reach:
+
+- Each process takes such a main over its whole range, from supply to return. A
+  heat exchanger network that passes hot water from one process on to another
+  can cost less than its target: 4 % less on one site.
+- A site buys no more given heat than its processes use in all, so cheap flue
+  gas is not bought only to be cooled away. Where such a main is much cheaper
+  than the steam beside it, more of it could cost less.
+- What a process leaves to the default ``HU`` or ``CU`` stays there, since no
+  given utility can serve it.
+- With ``DIRECT_ASSISTED_HT_ENABLED``, a process whose pocket is cut keeps the
+  duties of its own target, or those it takes by temperature, or a mix of the
+  two, on each side. Other duties can cost less.
+
+Its utility levels can differ from those in the process rows. A target buys no
+steam to sell it: where an outlet such as district heating pays more than
+steam costs, the site is still served first, and a warning gives its bill
+beside the one with steam bought and the heat sold.
+
+A ``maximum_heat_flow`` is the limit of one site. In a Region, a Community or
+a Site that holds other sites, each of those sites has the limit to itself:
+one site's unused steam does not raise the limit of another, and the
+``Subzone Aggregate`` row is the sum of the sites' results. The Region's Total
+Site target lets the steam one site has left over serve the others and never
+costs more than its sites together. It is the cheapest of a few balances and
+not always the least cost there is, so a wider ``maximum_heat_flow``, or none,
+can raise it. Where a main slopes it can do so by half, and in a small Region
+the bill can double: a site that gives heat at 150 degC beside one heated by
+hot oil cost 20.90 $/h with 800 kW of oil to be had and 33.78 with no limit,
+where 15.61 is possible. Compare such a Region with its processes targeted as
+one site. Processes that stand beside the sites share
+one more limit between them. Its Direct Integration row treats the
+Region as one process, with one limit.
 
 On a case with several periods a target answers for one period, since a pinch
 and a composite curve belong to one; a network design answers for the year.

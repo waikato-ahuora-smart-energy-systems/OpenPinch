@@ -11,7 +11,11 @@ import numpy as np
 from ...analysis.economics import effective_electricity_price
 from ...analysis.numerics import get_period_index
 from ...analysis.targeting.cascade import create_problem_table_with_t_int
-from ...analysis.targeting.utilities import ambient_cooling
+from ...analysis.targeting.utilities import (
+    ambient_cooling,
+    ambient_sink,
+    with_ambient_sink,
+)
 from ...contracts.hpr import HPRSearchBudget
 from ...domain.configuration import Configuration, tol
 from ...domain.enums import (
@@ -21,6 +25,7 @@ from ...domain.enums import (
 )
 from ...domain.hpr import HPRLoadSummary, HPRResidualData, HPRThermalSlice
 from ...domain.problem_table import ProblemTable
+from ...domain.stream import Stream
 from ...domain.stream_collection import StreamCollection
 from ...domain.targets import (
     DirectHeatPumpTarget,
@@ -34,6 +39,7 @@ from ..targeting.cascade import (
     get_process_heat_cascade,
     get_utility_heat_cascade,
 )
+from ..targeting.context import without_turbine
 from ._multiperiod import preparation as _preparation
 from ._multiperiod.aggregation import with_idle_period_utilities
 from ._multiperiod.execution import get_multiperiod_hpr_targets
@@ -270,9 +276,9 @@ def _compute_single_period_hpr_target(
 ):
     idx, period_id = get_period_index(period_ids=zone.period_ids, args=args)
     is_refrigeration = not (is_heat_pumping)
-    base_target = zone.targets[
-        TargetType.DI.value if is_direct else TargetType.II.value
-    ]
+    base_target = without_turbine(
+        zone.targets[TargetType.DI.value if is_direct else TargetType.II.value]
+    )
     pt = deepcopy(base_target.pt)
     if is_direct:
         pt_target = pt
@@ -330,6 +336,7 @@ def _compute_single_period_hpr_target(
         cooling=ambient_cooling(zone.cold_utilities, idx),
         free_level_counts=(args or {}).get("_free_level_counts", ()),
     )
+    rejected = _booked_reject(res, base_target, zone.config, idx)
     pt = _calc_hpr_cascade(
         pt=pt,
         res=res,
@@ -337,6 +344,8 @@ def _compute_single_period_hpr_target(
         is_heat_pumping=is_heat_pumping,
         period_idx=idx,
         is_direct=is_direct,
+        dt_cont=zone.config.hpr.dt_cont,
+        rejected=rejected,
     )
     hpr_results = _get_hpr_target_summary(res, zone, period_id=period_id)
     util_results = _get_hpr_residual_utility_summary(
@@ -345,6 +354,7 @@ def _compute_single_period_hpr_target(
         period_idx=idx,
         is_direct=is_direct,
         is_heat_pumping=is_heat_pumping,
+        rejected=rejected,
     )
     util_results = _with_machine_electricity(
         util_results, hpr_results, config=zone.config
@@ -360,6 +370,7 @@ def _compute_single_period_hpr_target(
         res=res,
         profile=profile,
         selected=target_load,
+        rejected=rejected,
         period_id=period_id,
         period_idx=idx,
         is_direct=is_direct,
@@ -441,6 +452,7 @@ def _compute_multiperiod_heat_pump_or_refrigeration_target(
         res = with_idle_period_utilities(
             res, operating_cost=operating_cost, emissions=emissions
         )
+    rejected = _booked_reject(res, selected_case.base_target, zone.config, idx)
     pt = _calc_hpr_cascade(
         pt=deepcopy(selected_case.base_target.pt),
         res=res,
@@ -448,6 +460,8 @@ def _compute_multiperiod_heat_pump_or_refrigeration_target(
         is_heat_pumping=is_heat_pumping,
         period_idx=idx,
         is_direct=is_direct,
+        dt_cont=zone.config.hpr.dt_cont,
+        rejected=rejected,
     )
     general_results = {
         "zone_name": zone.name,
@@ -472,6 +486,7 @@ def _compute_multiperiod_heat_pump_or_refrigeration_target(
         period_idx=idx,
         is_direct=is_direct,
         is_heat_pumping=is_heat_pumping,
+        rejected=rejected,
     )
     util_results = _with_machine_electricity(
         util_results, hpr_results, config=zone.config
@@ -483,6 +498,7 @@ def _compute_multiperiod_heat_pump_or_refrigeration_target(
         res=res,
         profile=util_results.pop("residual_profile"),
         selected=float(selected_case.solver_case.args.Q_hpr_target),
+        rejected=rejected,
         period_id=selected_period_id,
         period_idx=idx,
         is_direct=is_direct,
@@ -698,12 +714,57 @@ def _align_problem_table_column(
     distances = np.abs(target[:, None] - source_temperatures[None, :])
     source_indices = np.argmin(distances, axis=1)
     closest = distances[np.arange(len(target)), source_indices]
-    if np.any(closest > tol):
+    # Two rows may lie the tolerance itself apart, give or take rounding.
+    if np.any(np.round(closest, 12) > tol):
         raise ValueError(
             "HPR problem-table columns cannot be aligned to the shared "
             "temperature grid."
         )
     return np.asarray(source[column], dtype=float)[source_indices]
+
+
+def _booked_reject(
+    res: HeatPumpTargetOutputs,
+    base_target,
+    config: Configuration,
+    period_idx: int,
+) -> float:
+    """The heat (kW) the condensers reject to air, which is booked by duty on
+    the utility that rejects heat to ambient (V-05); 0 where none does, and it
+    is then left to the cold utilities by temperature."""
+    rejected = float(getattr(res, "Q_amb_cold_condenser", 0.0))
+    if rejected <= tol:
+        return 0.0
+    cold_utilities = with_ambient_sink(base_target.cold_utilities, config, period_idx)
+    return 0.0 if ambient_sink(cold_utilities, period_idx) is None else rejected
+
+
+def _condensers_air(
+    res: HeatPumpTargetOutputs, rejected: float, period_idx: int | None
+) -> StreamCollection:
+    """The air that takes the ``rejected`` heat (kW) of the condensers."""
+    air = StreamCollection()
+    if rejected > 0.0:
+        (whole,) = res.amb_streams.get_cold_streams()
+        idx = period_idx or 0
+        air.add(
+            Stream(
+                name=whole.name,
+                supply_temperature=float(whole.supply_temperature[idx]),
+                target_temperature=float(whole.target_temperature[idx]),
+                heat_flow=rejected,
+                delta_t_contribution=float(whole.delta_t_contribution[idx]),
+            )
+        )
+    return air
+
+
+def _with_approach(streams: StreamCollection, dt_cont: float) -> StreamCollection:
+    """A copy of ``streams`` that keep ``dt_cont`` (K) to a process."""
+    streams = streams.copy(deep=True)
+    for stream in streams:
+        stream.delta_t_contribution = dt_cont
+    return streams
 
 
 def _calc_hpr_cascade(
@@ -713,14 +774,24 @@ def _calc_hpr_cascade(
     is_heat_pumping: bool = True,
     period_idx: int | None = None,
     is_direct: bool = True,
+    dt_cont: float = 0.0,
+    rejected: float = 0.0,
 ) -> ProblemTable:
+    """``pt`` with the machine and its air laid against the process or the
+    utilities. The machine's streams keep ``dt_cont`` (``HPR_DT_CONT``, K) to a
+    process, as in the search; a utility's own levels are its approach. Air
+    takes the ``rejected`` heat (kW) of the condensers, which is booked by
+    duty."""
+    machine_hot, machine_cold = res.hpr_hot_streams, res.hpr_cold_streams
+    if is_direct:
+        machine_hot = _with_approach(machine_hot, dt_cont)
+        machine_cold = _with_approach(machine_cold, dt_cont)
+    air_hot = res.amb_streams.get_hot_streams()
+    air_cold = _condensers_air(res, rejected, period_idx)
     # Add new temperature intervals to the process heat cascade
     pt_hpr_grid = create_problem_table_with_t_int(
         streams=(
-            res.hpr_hot_streams
-            + res.hpr_cold_streams
-            + res.amb_streams.get_hot_streams()
-            + res.amb_streams.get_cold_streams()
+            machine_hot + machine_cold + air_hot + res.amb_streams.get_cold_streams()
         ),
         is_shifted=is_T_vals_shifted,
         period_idx=period_idx,
@@ -730,12 +801,12 @@ def _calc_hpr_cascade(
     # Ambient air addition to the process stream set
     base_col = ProblemTableLabel.H_NET_A if is_direct else ProblemTableLabel.H_NET_UT
     pt[ProblemTableLabel.H_NET_W_AIR] = pt[base_col]
-    # Air as a source of heat is free; heat rejected to air is left to the
-    # cold utilities, which charge rejection to ambient at its price.
-    if len(res.amb_streams.get_hot_streams()) > 0:
+    # Air as a source of heat is free. Process heat rejected to air is left to
+    # the cold utilities, which charge rejection to ambient at its price.
+    if len(air_hot) > 0 or len(air_cold) > 0:
         pt_air = get_process_heat_cascade(
-            hot_streams=res.amb_streams.get_hot_streams(),
-            cold_streams=StreamCollection(),
+            hot_streams=air_hot,
+            cold_streams=air_cold,
             is_shifted=is_T_vals_shifted,
             is_full_analysis=True,
             period_idx=period_idx,
@@ -761,8 +832,8 @@ def _calc_hpr_cascade(
     # Heat pump or refrigeration cascade
     hpr_profile = get_utility_heat_cascade(
         T_int_vals=pt[ProblemTableLabel.T],
-        hot_utilities=res.hpr_hot_streams,
-        cold_utilities=res.hpr_cold_streams,
+        hot_utilities=machine_hot,
+        cold_utilities=machine_cold,
         is_shifted=is_T_vals_shifted,
         period_idx=period_idx,
     )
@@ -805,6 +876,7 @@ def _hpr_numerical_records(
     res,
     profile,
     selected,
+    rejected,
     period_id,
     period_idx,
     is_direct,
@@ -827,9 +899,9 @@ def _hpr_numerical_records(
             if is_heat_pumping
             else base_target.cold_utility_target
         )
-    # Heat rejected to air is the residual's to place, as cold utility.
+    # Process heat rejected to air is the residual's to place, as cold utility.
     hot = hot + res.hpr_hot_streams + res.amb_streams.get_hot_streams()
-    cold = cold + res.hpr_cold_streams
+    cold = cold + res.hpr_cold_streams + _condensers_air(res, rejected, period_idx)
     physical = get_process_heat_cascade(
         hot_streams=hot, cold_streams=cold, is_shifted=False, period_idx=period_idx
     )
@@ -881,5 +953,6 @@ def _hpr_numerical_records(
             physical_hot_composite=tuple(physical[ProblemTableLabel.H_HOT]),
             physical_cold_composite=tuple(physical[ProblemTableLabel.H_COLD]),
             thermal_slices=tuple(slices),
+            rejected=rejected,
         ),
     }

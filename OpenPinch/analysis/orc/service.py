@@ -23,6 +23,7 @@ from ...domain.value import Value
 from ...domain.zone import Zone
 from ..economics import compute_capital_recovery_factor, effective_price
 from ..numerics import get_period_index
+from ..targeting.context import without_turbine
 from ..targeting.direct import compute_direct_integration_targets
 from ..targeting.grand_composite import (
     get_GCC_without_pockets,
@@ -31,10 +32,9 @@ from ..targeting.grand_composite import (
 from ..targeting.utilities import (
     ambient_cooling,
     ambient_sink,
-    book_on_ambient_sink,
+    charge_rejected_heat,
     compute_utility_cost,
     compute_utility_emissions,
-    move_overflow_to_default_cooler,
     retarget_residual_utilities,
     with_ambient_sink,
 )
@@ -188,7 +188,7 @@ def compute_direct_orc_target(
     ``OrcTargetingError`` when the surplus is too cold or no ORC pays.
     """
     idx, period_id = get_period_index(period_ids=zone.period_ids, args=args)
-    base_target = zone.targets[TargetType.DI.value]
+    base_target = without_turbine(zone.targets[TargetType.DI.value])
     pt = deepcopy(base_target.pt)
     source = orc_heat_source_from_gcc(
         np.asarray(pt[ProblemTableLabel.T], dtype=float),
@@ -683,21 +683,14 @@ def _residual_utility_summary(
         by_price=base_target.config.direct.utility_order == "price",
         carbon_price=float(costing.carbon_price),
     )
-    if by_duty:
-        book_on_ambient_sink(cold_utilities, design.Q_out_total, period_idx=period_idx)
-    cold_utilities, overflow = move_overflow_to_default_cooler(
-        cold_utilities, base_target.config, period_idx
+    cold_utilities = charge_rejected_heat(
+        cold_utilities,
+        design.Q_out_total if by_duty else 0.0,
+        base_target.config,
+        period_idx=period_idx,
+        machine="the ORC",
+        remedy="lower ORC_LOAD_FRACTION",
     )
-    if overflow > 0.0:
-        warnings.warn(
-            f"The case's ambient coolers are at their maximum_heat_flow, so "
-            f"{overflow:.6g} kW of the cooling left with the ORC is charged to the "
-            "default cold utility CU at COSTING_UTILITY_PRICE "
-            f"({base_target.config.costing.utility_price:g} $/MWh); raise a limit "
-            "or lower ORC_LOAD_FRACTION.",
-            UserWarning,
-            stacklevel=3,
-        )
     hot_pinch, cold_pinch = net_pt.pinch_temperatures(col_H=ProblemTableLabel.H_NET)
     utility_cost = compute_utility_cost(
         hot_utilities,

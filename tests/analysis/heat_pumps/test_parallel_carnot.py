@@ -287,7 +287,8 @@ def test_compute_parallel_carnot_utility_total_includes_residual_cold_utility():
     )
 
     assert res.Q_ext > 0.0
-    assert np.isclose(res.utility_tot, res.w_net + res.Q_ext)
+    # Heat to air is cooling the case buys, as heat to cooling water is.
+    assert np.isclose(res.utility_tot, res.w_net + res.Q_ext + res.Q_amb_cold)
 
 
 def test_parse_parallel_carnot_state_variables_decodes_temperatures_and_duty():

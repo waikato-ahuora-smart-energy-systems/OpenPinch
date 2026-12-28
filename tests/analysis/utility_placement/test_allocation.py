@@ -8,6 +8,7 @@ import pytest
 
 from OpenPinch.analysis.utility_placement.allocation import (
     AllocationAdapterResult,
+    ExistingTargetingAllocationAdapter,
     allocate_placement_period,
 )
 from OpenPinch.analysis.utility_placement.context import (
@@ -231,6 +232,41 @@ def test_existing_targeting_caps_named_levels_then_allocates_fallback() -> None:
     assert result.cold_levels[-1].is_fallback
     assert result.allocated_hot_duty == pytest.approx(period.residual_hot_duty)
     assert result.allocated_cold_duty == pytest.approx(period.residual_cold_duty)
+
+
+def test_sloping_levels_serve_by_temperature_as_the_placed_case_does() -> None:
+    # The case a placement returns goes by temperature, so its trials must too:
+    # the coldest level first, though more of the hot one would serve it all.
+    hot_snapshot = {
+        "shifted_temperatures": (205.0, 185.0, 105.0, 65.0),
+        "real_temperatures": (210.0, 190.0, 110.0, 70.0),
+        "hot_load_profile": (1000.0, 700.0, 700.0, 0.0),
+        "cold_load_profile": (0.0, 0.0, 0.0, 0.0),
+        "real_hot_composite": (0.0, 0.0, 0.0, 0.0),
+        "real_cold_composite": (1000.0, 700.0, 700.0, 0.0),
+        "hot_pinch_index": 3,
+        "cold_pinch_index": 3,
+    }
+    snapshot = _period().snapshot.model_copy(update=hot_snapshot)
+    period = _period().model_copy(
+        update={
+            "snapshot": snapshot,
+            "residual_hot_duty": 1000.0,
+            "residual_cold_duty": 0.0,
+        }
+    )
+    placement = _placement().model_copy(
+        update={
+            "hot": (
+                _level("oil", UtilitySide.HOT, 255.0, 95.0, 0),
+                _level("water", UtilitySide.HOT, 115.0, 65.0, 1),
+            )
+        }
+    )
+
+    allocated = ExistingTargetingAllocationAdapter().allocate(period, placement)
+
+    assert allocated.hot_duties == pytest.approx((0.0, 700.0))
 
 
 def test_zero_maximum_disables_only_its_named_utility() -> None:

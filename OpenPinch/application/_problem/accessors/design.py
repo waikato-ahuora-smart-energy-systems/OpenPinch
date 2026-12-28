@@ -8,7 +8,9 @@ from functools import partial
 from typing import TYPE_CHECKING, Any, Mapping, overload
 
 from ..arguments import (
+    restore_zone_settings,
     split_runtime_and_configuration_options,
+    stored_zone_settings,
     temporary_zone_configuration,
 )
 from ..output.design_view import HeatExchangerNetworkDesignView
@@ -127,13 +129,12 @@ class DesignAccessor(
     ) -> HeatExchangerNetworkDesignView:
         from ....analysis.heat_exchanger_networks.results.record import running
         from ....domain.enums import StreamLoc
-        from ..targeting.execution import walk_zone_tree
         from ..targeting.provenance import make_provenance
         from ..targeting.state import commit_problem, snapshot_problem
 
         isolated = snapshot_problem(self._problem)
         root = isolated._build_execution_master_zone()
-        stored_configs = {zone.address: zone.config for zone in walk_zone_tree(root)}
+        stored = stored_zone_settings(root)
         with temporary_zone_configuration(root, configuration):
             # The call's own costing, which its emissions are reported at.
             costing = root.config.costing
@@ -159,9 +160,8 @@ class DesignAccessor(
             if electricity is not None:
                 with_component_electricity(result, **electricity)
         # A specialized service may prepare thermal targets transactionally and
-        # replace the tree. Restore stored configuration on the committed tree too.
-        for zone in walk_zone_tree(isolated._master_zone):
-            zone.config = stored_configs[zone.address]
+        # replace the tree. Restore the stored settings on the committed tree too.
+        restore_zone_settings(isolated._master_zone, stored)
         if hasattr(result, "provenance"):
             period_ids = (
                 (runtime["period_id"],)

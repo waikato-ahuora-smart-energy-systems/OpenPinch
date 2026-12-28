@@ -676,8 +676,6 @@ REFERENCE_ONLY_OPTIONS = frozenset(
         "HENS_LOG_LEVEL",
         "HENS_OUTPUT_FOLDER",
         "HENS_OUTPUT_FORMATS",
-        # Only caps a turbine inlet pressure above 220 bar on loading.
-        "POWER_TURBINE_WORK_ENABLED",
         # Brayton cycles only, which are under development.
         "HPR_ETA_EXP",
     }
