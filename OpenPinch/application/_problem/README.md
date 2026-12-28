@@ -12,7 +12,7 @@ at this level, `arguments.py`, resolves public workflow arguments against option
 - `LOAD_TIME_OPTION_KEYS` (`arguments.py`): options consumed when the zone tree is built.
 - `resolve_effective_arguments` (`arguments.py`): resolve values from `named`, `options`, `config` then `default`, tagged by source.
 - `split_runtime_and_configuration_options` (`arguments.py`): separate execution context from flat configuration options.
-- `temporary_zone_configuration` (`arguments.py`): context manager applying validated overrides to a zone tree.
+- `temporary_zone_configuration` (`arguments.py`): context manager applying validated overrides to a zone tree. `stored_zone_settings(root)` and `restore_zone_settings(root, stored)` keep and give back each zone's configuration and hot utilities by address, for a design whose targets replace its tree inside that block.
 - Subdirectories:
   - [accessors](./accessors/README.md): the `target`, `design`, `plot` and `components` accessors on `PinchProblem`.
   - [input](./input/README.md): source loading, validation and zone-tree construction.
@@ -26,10 +26,11 @@ at this level, `arguments.py`, resolves public workflow arguments against option
 - Resolved values and provenance are read-only mappings. [arguments.py:EffectiveArguments]
 - An option that selects a descriptive workflow method cannot be passed through `options`. [arguments.py:split_runtime_and_configuration_options]
 - Load-time options cannot be overridden per call; use `update_options(...)` or a workspace scenario. `COSTING_CARBON_PRICE` and `COSTING_UTILITY_EMISSION_FACTOR` are load-time options: the utilities' factors are filled in, and the ambient rejector ranked on its carbon, when the utilities are prepared. So is `POWER_TURBINE_WORK_ENABLED`, which prices their steam. [arguments.py:temporary_zone_configuration, LOAD_TIME_OPTION_KEYS]
-- Zone configurations are restored after the override scope, including on error. [arguments.py:temporary_zone_configuration]
+- With `POWER_TURBINE_WORK_ENABLED` in the case, an override in `STEAM_PRICE_OPTION_KEYS` prices the steam of that scope again, on copies of the hot utilities. `POWER_MIN_EFF` does not when the scope names the isentropic model, whose efficiency it then is: the price keeps the case's turbine model. [arguments.py:temporary_zone_configuration]
+- Zone configurations and hot utilities are restored after the override scope, including on error. [arguments.py:temporary_zone_configuration]
 
 ## Side Effects
-- `temporary_zone_configuration` replaces `zone.config` on every zone of the tree for the duration of the block. [arguments.py:temporary_zone_configuration]
+- `temporary_zone_configuration` replaces `zone.config`, and where it prices steam again `zone.hot_utilities`, on every zone of the tree it is given for the duration of the block. `PinchProblem.master_zone` is a copy, so a step that reads the problem itself needs the prepared root. [arguments.py:temporary_zone_configuration]
 
 ## Verification
 - Run: `uv run --no-sync pytest tests/application/test_effective_arguments_properties.py`

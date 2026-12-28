@@ -11,9 +11,11 @@ from typing import Any, Mapping
 
 from ...domain.configuration_fields import (
     CONFIG_FIELD_SPECS,
+    STEAM_PRICE_OPTION_KEYS,
     USER_CONFIG_FIELD_SPECS,
     validate_internal_configuration_options,
 )
+from ...domain.enums import TurbineModel
 
 
 class _MissingArgument:
@@ -131,9 +133,37 @@ def split_runtime_and_configuration_options(
     return runtime, configuration
 
 
+def _zones(root) -> list:
+    """``root`` and every zone below it, in stable pre-order."""
+    zones, stack = [], [root]
+    while stack:
+        zone = stack.pop()
+        zones.append(zone)
+        stack.extend(reversed(list(zone.subzones.values())))
+    return zones
+
+
+def stored_zone_settings(root) -> dict[str, tuple]:
+    """What ``temporary_zone_configuration`` changes on each zone of ``root``,
+    by address, for ``restore_zone_settings``."""
+    return {zone.address: (zone.config, zone.hot_utilities) for zone in _zones(root)}
+
+
+def restore_zone_settings(root, stored: Mapping[str, tuple]) -> None:
+    """Put ``stored`` settings on the zones of ``root``: a call can leave a
+    new tree, which holds the settings that it ran with."""
+    for zone in _zones(root):
+        zone.config, zone.hot_utilities = stored[zone.address]
+
+
 @contextmanager
 def temporary_zone_configuration(root, overrides: Mapping[str, Any] | None):
-    """Apply validated numerical overrides to one zone tree for one invocation."""
+    """Apply validated numerical overrides to one zone tree for one invocation.
+
+    In a case with a turbine (``POWER_TURBINE_WORK_ENABLED``) an override that
+    the price of steam reads prices the zones' steam again, on copies."""
+    from .input.utilities import steam_priced_again
+
     validated = validate_internal_configuration_options(dict(overrides or {}))
     load_time = sorted(key for key in validated if key in LOAD_TIME_OPTION_KEYS)
     if load_time:
@@ -146,22 +176,27 @@ def temporary_zone_configuration(root, overrides: Mapping[str, Any] | None):
         yield
         return
 
-    zones = []
-    stack = [root]
-    while stack:
-        zone = stack.pop()
-        zones.append(zone)
-        stack.extend(reversed(list(zone.subzones.values())))
-    original = [zone.config for zone in zones]
+    zones = _zones(root)
+    # Steam is priced with the case's turbine model: not with the one that a
+    # cogeneration call names, nor with the efficiency given to that one.
+    steam = {k: v for k, v in validated.items() if k in STEAM_PRICE_OPTION_KEYS}
+    if validated.get("POWER_TURB_MODEL") == TurbineModel.ISENTROPIC.value:
+        steam.pop("POWER_MIN_EFF", None)
+    original = [(zone.config, zone.hot_utilities) for zone in zones]
     try:
         for zone in zones:
+            if steam and zone.config.power.turbine_work_enabled:
+                priced_for = deepcopy(zone.config)
+                priced_for.update_values(**steam)
+                zone.hot_utilities = steam_priced_again(zone.hot_utilities, priced_for)
             effective = deepcopy(zone.config)
             effective.update_values(**deepcopy(validated))
             zone.config = effective
         yield
     finally:
-        for zone, config in zip(zones, original, strict=True):
+        for zone, (config, hot_utilities) in zip(zones, original, strict=True):
             zone.config = config
+            zone.hot_utilities = hot_utilities
 
 
 __all__ = [
@@ -170,6 +205,8 @@ __all__ = [
     "LOAD_TIME_OPTION_KEYS",
     "MISSING",
     "resolve_effective_arguments",
+    "restore_zone_settings",
     "split_runtime_and_configuration_options",
+    "stored_zone_settings",
     "temporary_zone_configuration",
 ]

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 
+from ...domain.configuration_fields import STEAM_PRICE_OPTION_KEYS
 from ...domain.enums import TargetType, ZoneType
 from ...domain.targets import IndirectIntegrationTarget, UtilitySummaryTarget
 from ...domain.zone import Zone
@@ -32,10 +33,12 @@ def target_matches_requested_period(
         previous = getattr(getattr(target, "config", None), "_values", {})
         current = config._values
         prefixes = ("THERMAL_", "DIRECT_", "INPUT_UNIT_", "OUTPUT_UNIT_", "COSTING_")
+        # With a turbine its settings price the steam that the target chose.
+        turbine = STEAM_PRICE_OPTION_KEYS if config.power.turbine_work_enabled else ()
         if any(
             previous.get(key) != value
             for key, value in current.items()
-            if key.startswith(prefixes)
+            if key.startswith(prefixes) or key in turbine
         ):
             return False
 

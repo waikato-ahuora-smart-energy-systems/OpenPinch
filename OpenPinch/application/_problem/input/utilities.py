@@ -175,6 +175,21 @@ def _price_steam_at_its_power(
         _reprice(u, priced)
 
 
+def steam_priced_again(
+    hot_utilities: StreamCollection, config: Configuration
+) -> StreamCollection:
+    """A copy of prepared ``hot_utilities`` with its steam priced for
+    ``config``, from the prices given (``_price_steam_at_its_power``)."""
+    priced = hot_utilities.copy(deep=True)
+    for u in priced:
+        setattr(u, TURBINE_INLET, {})
+        given = [(part, input_price(part)) for part in (u, *u.segments)]
+        for part, price in given:
+            part.price = price
+    _price_steam_at_its_power(priced, config)
+    return priced
+
+
 # An ambient cooler (cooling water, air) starts within this (K) above
 # ENV_TEMPERATURE, counted from _COOLING_WATER_START (degC) in colder weather;
 # a hotter cold utility is a steam or hot water main.

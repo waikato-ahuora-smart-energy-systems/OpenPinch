@@ -2,11 +2,23 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 
 from OpenPinch import PinchProblem
+from OpenPinch.analysis.heat_exchanger_networks import service as network_services
+from OpenPinch.analysis.heat_exchanger_networks import site as site_networks
+from OpenPinch.analysis.heat_exchanger_networks.retrofit import (
+    heat_pump_targets,
+    search,
+)
+from OpenPinch.analysis.heat_exchanger_networks.site import levels as site_levels
 from OpenPinch.analysis.power.steam_price import SteamMain, steam_level_price
+from OpenPinch.application._problem.accessors import design, target
+from OpenPinch.application.workflows import heat_pump_design
 from OpenPinch.application.workflows.residual_utility import create_hpr_residual_case
+from OpenPinch.domain.enums import TargetType
 
 
 def _stream(name, supply, target, heat, zone="P"):
@@ -86,6 +98,195 @@ def test_steam_has_one_price_whatever_the_case_draws_of_it(heat):
     drawn = next(u for u in target.hot_utilities if u.name == "Steam")
     assert float(drawn.heat_flow.value) == pytest.approx(heat)
     assert float(drawn.price.value) == pytest.approx(28.129, abs=1e-3)
+
+
+def _bill(problem, **call):
+    target = problem.target.direct_heat_integration(**call)
+    return float(target.utility_cost), float(target.utility_emissions.value)
+
+
+@pytest.mark.parametrize(
+    "option",
+    [
+        {"POWER_ELE_PRICE": 0.0},
+        {"POWER_TURB_P_IN": 60.0},
+        {"POWER_TURB_T_IN": 500.0},
+        {"POWER_MIN_EFF": 0.95},
+        {"POWER_ETA_MECH": 0.8},
+        {"COSTING_ELE_EMISSION_FACTOR": 0.6},
+    ],
+)
+def test_an_option_of_one_call_prices_the_steam_of_that_call_only(option):
+    # Superheated high pressure steam, whose segments have prices of their own.
+    parts = [
+        {"t_supply": 300.0, "t_target": 250.0, "heat_flow": 5.0, "price": 44.0},
+        {"t_supply": 250.0, "t_target": 249.9, "heat_flow": 95.0, "price": 40.0},
+    ]
+    high = {"name": "HP", "type": "Hot", "dt_cont": 5.0, "htc": 1.0}
+    mains = [
+        main | {"emission_factor": 0.2} for main in (high | {"segments": parts}, _LP)
+    ]
+    case = [_stream("C", 20.0, 240.0, 40000.0)], [*mains, _WATER]
+    problem = _case(*case, COSTING_CARBON_PRICE=50.0)
+    before = _bill(problem)
+
+    called = _bill(problem, options=option)
+
+    set_in_the_case = _bill(_case(*case, COSTING_CARBON_PRICE=50.0, **option))
+    assert called == pytest.approx(set_in_the_case)
+    assert called != pytest.approx(before)
+    # A second call of a case differs from its first in the last digit.
+    assert _bill(problem) == pytest.approx(before, rel=1e-12)
+
+
+_ANOTHER_TURBINE = [{"POWER_ELE_PRICE": 0.0}, {"POWER_TURB_P_IN": 60.0}]
+
+
+@pytest.mark.parametrize("option", _ANOTHER_TURBINE)
+def test_a_later_call_does_not_stand_on_steam_priced_for_another_turbine(option):
+    # Exergy stands on the heat target it finds, unless its settings differ.
+    case = [_stream("C", 20.0, 240.0, 40000.0)], [_HP, _LP, _WATER]
+    problem = _case(*case)
+    problem.target.all_heat_integration(options=option)
+
+    exergy = problem.target.exergy()
+
+    expected = _case(*case).target.exergy()
+    assert float(exergy.utility_cost) == pytest.approx(float(expected.utility_cost))
+
+
+@pytest.mark.parametrize("option", _ANOTHER_TURBINE)
+def test_a_process_priced_for_another_turbine_ends_its_sites_target(option):
+    # A site's target stands on its processes', while their settings are its own.
+    streams = [
+        _stream("C", 20.0, 170.0, 1000.0, zone="A"),
+        _stream("H", 230.0, 200.0, 500.0, zone="B"),
+    ]
+    problem = _case(streams, [_HP, _LP, _WATER])
+    problem.target.total_site_heat_integration()
+
+    problem.target.direct_heat_integration(zone="A")
+    assert TargetType.II.value in problem.master_zone.targets
+    problem.target.direct_heat_integration(zone="A", options=option)
+
+    assert TargetType.II.value not in problem.master_zone.targets
+
+
+def _solves_its_targets(problem, *_args, **_kwargs):
+    # A design's search, as far as the case is concerned: a target in it
+    # leaves the case a new tree of zones.
+    problem.target.direct_heat_integration()
+    return SimpleNamespace(frontier=(), model_copy=dict)
+
+
+def test_a_design_leaves_the_case_its_own_price_of_steam(monkeypatch):
+    monkeypatch.setattr(
+        network_services,
+        "heat_exchanger_network_pinch_design_method_service",
+        _solves_its_targets,
+    )
+    problem = _case([_stream("C", 20.0, 240.0, 40000.0)], [_HP, _LP, _WATER])
+    own = _prices(problem)
+
+    problem.design.pinch_design(options={"POWER_ELE_PRICE": 0.0})
+
+    assert _prices(problem) == own
+
+
+@pytest.mark.parametrize(
+    "module, service, method",
+    [
+        (heat_pump_targets, "retrofit_heat_pumps", "retrofit_heat_pumps"),
+        (search, "run_retrofit_search", "retrofit"),
+    ],
+)
+def test_a_retrofit_leaves_the_case_its_own_price_of_steam(
+    monkeypatch, module, service, method
+):
+    monkeypatch.setattr(module, service, _solves_its_targets)
+    problem = _case([_stream("C", 20.0, 240.0, 40000.0)], [_HP, _LP, _WATER])
+    own = _prices(problem)
+
+    existing = {"exchangers": []}
+    getattr(problem.design, method)(existing, options={"POWER_ELE_PRICE": 0.0})
+
+    assert _prices(problem) == own
+
+
+@pytest.mark.parametrize(
+    "option", [*_ANOTHER_TURBINE, {"COSTING_ANNUAL_OP_TIME": 4000.0}]
+)
+def test_a_sites_joined_networks_are_priced_at_the_calls_own_options(
+    monkeypatch, option
+):
+    # The prices that the site balance of the processes' networks is given.
+    network = SimpleNamespace(summary_metrics={"dt_cont_multiplier": 1.0})
+    monkeypatch.setattr(
+        site_networks, "joined_process_networks", lambda *_args, **_kwargs: [network]
+    )
+    given = []
+
+    def system(arrays, **_kwargs):
+        given.append(list(arrays.arrays["hu_cost_period"][0]))
+
+    def unbalanced(*_args):
+        raise ValueError("no balance is asked for here")
+
+    monkeypatch.setattr(site_levels, "site_utility_system", system)
+    monkeypatch.setattr(site_levels, "priced_by_site_balance", unbalanced)
+    streams = [_stream("C", 20.0, 240.0, 4000.0), _stream("H", 120.0, 50.0, 1000.0)]
+    case = streams, [_HP, _LP, _WATER]
+
+    for problem, call in ((_case(*case), option), (_case(*case, **option), {})):
+        problem.design._joined_outcomes({}, {}, [], call, skip_unbalanced=True)
+
+    called, set_in_the_case = given
+    assert called == pytest.approx(set_in_the_case)
+
+
+@pytest.mark.parametrize("option", _ANOTHER_TURBINE)
+def test_a_designs_heat_pump_saves_steam_at_the_price_of_the_call(monkeypatch, option):
+    # The heat pump is targeted at the price of the steam it saves, over that
+    # of its electricity. No network is made here, and no machine sought.
+    ratios = []
+
+    def targeted(*_args, options, **_kwargs):
+        ratios.append(options["COSTING_HPR_PRICE_RATIO_HEAT_TO_ELE"])
+
+    def nothing(*_args, **_kwargs):
+        return None
+
+    accessor = target.TargetAccessor
+    monkeypatch.setattr(accessor, "heat_pump_and_refrigeration", targeted)
+    monkeypatch.setattr(design.DesignAccessor, "heat_exchanger_network", nothing)
+    monkeypatch.setattr(heat_pump_design, "heat_pump_design_view", nothing)
+    streams = [_stream("C", 20.0, 240.0, 4000.0), _stream("H", 120.0, 50.0, 1000.0)]
+    case = streams, [_HP, _LP, _WATER]
+
+    for problem, call in ((_case(*case), option), (_case(*case, **option), {})):
+        with pytest.warns(UserWarning, match="No heat pump target"):
+            heat_pump_design.design_with_heat_pump(
+                problem,
+                {"load": {"fraction": 0.5}},
+                cost_per_kw=1.0,
+                multipliers=[1.0],
+                arguments={"options": call},
+            )
+
+    called, set_in_the_case = ratios
+    assert called == pytest.approx(set_in_the_case)
+
+
+def test_the_efficiency_of_a_model_that_a_call_names_does_not_price_steam():
+    # The default model prices low pressure steam at 28.12 $/MWh, dearer than
+    # the loop. At an efficiency of 0.95 the steam would cost 25.01.
+    loop = _utility("Loop", "Hot", 95.0, 75.0, 27.0)
+    problem = _case([_stream("C", 20.0, 60.0, 1000.0)], [_LP, loop, _WATER])
+
+    target = problem.target.isentropic_cogeneration(efficiency=0.95)
+
+    drawn = {u.name: float(u.heat_flow.value) for u in target.hot_utilities}
+    assert drawn["Loop"] == pytest.approx(1000.0)
 
 
 def test_hot_oil_keeps_the_price_of_each_of_its_segments():

@@ -63,7 +63,13 @@ Changed results
   target, which earns the power itself, bills the inlet steam. On the packaged
   pulp mill the site's bill falls from 7,892 to 6,943 $/h. The switch used to
   price nothing. It cannot be given to a single call; set it with
-  ``update_options``.
+  ``update_options``. The options that the price reads can: a call with another
+  ``POWER_ELE_PRICE``, inlet or efficiency pays for its steam at them, and
+  leaves the case its own price.
+- ``total_site_heat_exchanger_network`` prices the joined networks of its
+  processes at the options of the call. They were priced at the case's own, so
+  with ``COSTING_ANNUAL_OP_TIME`` of 4,000 h in the call one of them cost
+  770,754 $/y for 393,574, and could lose to a dearer network.
 
 0.13.1 (2026-12-28)
 -------------------

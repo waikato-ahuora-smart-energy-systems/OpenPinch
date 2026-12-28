@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .analysis import AnalysisProvenance
 from .configuration import Configuration
+from .configuration_fields import STEAM_PRICE_OPTION_KEYS
 from .emission_accounting import accounted_emission_factor
 from .enums import GraphType, IntegrationType, TargetMethod, TargetType, ZoneType
 from .hpr import HPRLoadSummary, HPRResidualData
@@ -75,11 +76,15 @@ _EXERGY_VALUES = (
 
 def base_settings(config: Configuration) -> dict[str, Any]:
     """The settings a base target and what stands on it share, prices among
-    them: all but those only a machine, a turbine or a network reads."""
+    them: all but those only a machine, a turbine or a network reads. In a case
+    with a turbine the ones that price its steam are shared too."""
+    shared = {"POWER_ELE_PRICE"}
+    if config.power.turbine_work_enabled:
+        shared |= STEAM_PRICE_OPTION_KEYS
     return {
         key: value
         for key, value in config._values.items()
-        if key == "POWER_ELE_PRICE" or not key.startswith(_OWN_SETTINGS)
+        if key in shared or not key.startswith(_OWN_SETTINGS)
     }
 
 

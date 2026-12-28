@@ -445,7 +445,8 @@ class _SiteDesign:
             problem_to_solver_arrays,
         )
 
-        root = self._problem.master_zone
+        # The problem's own zones, not a copy: the arrays are read off them.
+        root = self._problem._require_prepared_root_zone()
         outcomes = []
         for network in joined_process_networks(priced, level_held=held):
             with temporary_zone_configuration(root, configuration):

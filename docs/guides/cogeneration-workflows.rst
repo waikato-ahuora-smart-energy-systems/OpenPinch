@@ -89,7 +89,10 @@ at 1 MW, 0.14 at 10 MW and 0.19 at 100 MW, and the price takes 0.20. Check a
 small site with a cogeneration target. That target bills the inlet steam, as it
 earns the power itself. It may name another turbine model; the price keeps the
 default one. The switch is read when the case is loaded, so a single call
-refuses it. :doc:`../fundamentals/cogeneration-methods` gives the formula.
+refuses it. The options that the price reads, such as ``POWER_ELE_PRICE`` and
+``POWER_TURB_P_IN``, may be given to one call: its steam is priced at them, and
+the case keeps its own price.
+:doc:`../fundamentals/cogeneration-methods` gives the formula.
 
 Turbine Models
 --------------
