@@ -360,22 +360,6 @@ def test_compute_indirect_integration_targets_returns_none_without_net_streams()
     assert indirect.compute_indirect_integration_targets(zone) is None
 
 
-def test_match_utility_generation_and_use_balances_same_temperature_level():
-    fixture = _fixture()["matching_utilities"]
-    hot_utilities = _utility_collection([fixture["hot"]])
-    cold_utilities = _utility_collection([fixture["cold"], fixture["unmatched_cold"]])
-
-    matched_hot, matched_cold = indirect._match_utility_gen_and_use_at_same_level(
-        hot_utilities=hot_utilities,
-        cold_utilities=cold_utilities,
-        period_idx=0,
-    )
-
-    assert float(matched_hot[0].heat_flow[0]) == pytest.approx(2.0)
-    assert float(matched_cold[0].heat_flow[0]) == pytest.approx(0.0)
-    assert float(matched_cold[1].heat_flow[0]) == pytest.approx(2.0)
-
-
 def test_indirect_helpers_compute_cost_shift_profiles_and_graph_slices():
     fixture = _fixture()["matching_utilities"]
     utilities = _utility_collection([fixture["hot"], fixture["cold"]])

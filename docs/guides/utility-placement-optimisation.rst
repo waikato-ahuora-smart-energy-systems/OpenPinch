@@ -137,11 +137,17 @@ detached case and runs the ordinary direct target method. Total Site and other
 aggregate scopes instead replay cached child-zone profiles without touching the
 problem. After the optimization, the real direct, Total Site, or indirect target
 method runs on the returned case and must reproduce the optimizer duties, or
-placement raises. That exact target determines named duties, same-level Total
-Site utility matching, target totals, and fallback duty. A requested candidate level
-may therefore have zero duty; there is no implicit minimum-duty constraint.
-Retargeting replaces prior utility duties, including writing exact zero for
-capped, unused, and zero-load levels.
+placement raises. That exact target determines named duties, how far the steam
+raised on a site is used there, target totals, and fallback duty. A requested
+candidate level may therefore have zero duty; there is no implicit minimum-duty
+constraint. Retargeting replaces prior utility duties, including writing exact
+zero for capped, unused, and zero-load levels.
+
+On a site each set of levels is tried by the balance of the Total Site target.
+Steam raised on a level serves every use it is hot enough for, on that level and
+let down to colder ones, and a duty limit holds once for the whole site. With
+levels at 185 and 110 degC, a process that raises 1,000 kW on the upper one,
+400 kW used there and 1,500 kW needed on the lower one, the site buys 900 kW.
 
 The return value is an already solved detached :class:`OpenPinch.PinchProblem`.
 The baseline remains unchanged. Inspect the cached result immediately:

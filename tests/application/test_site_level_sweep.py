@@ -150,14 +150,44 @@ def _site_levels(case):
     return site_utility_system(problem_to_solver_arrays(case, 10.0)).levels.levels
 
 
-def test_a_count_cools_on_the_cases_own_utility_where_placement_fell_back():
-    """With two levels, placement puts both near 140 C and cools the rest
-    on its fallback CU at -30 C, priced as cooling water. The placed case
-    cools on the case's own cooling water instead: no -30 C cooler at the
+def _place(monkeypatch, problem, levels, fallbacks=()):
+    """Stub placement: each of ``levels`` a pair within 0.01 K, beside each of
+    ``fallbacks``, its own ``HU`` or ``CU``, (name, side, supply)."""
+    from OpenPinch.application._problem.accessors import target
+    from tests.application.test_site_heat_exchanger_network import _utility
+
+    source = problem.to_problem_json()
+    source["utilities"] = [
+        *(
+            _utility(f"{side}_iso_{level}", kind, t, t + step, 60.0)
+            for level, t in enumerate(levels, 1)
+            for side, kind, step in (("hot", "Hot", -0.01), ("cold", "Cold", 0.01))
+        ),
+        *(
+            _utility(name, kind, t, t + (0.01 if kind == "Cold" else -0.01), 60.0)
+            for name, kind, t in fallbacks
+        ),
+    ]
+    placed = PinchProblem(source)
+    monkeypatch.setattr(
+        target.TargetAccessor, "utility_placement", lambda self, **_: placed
+    )
+    monkeypatch.setattr(
+        site_levels,
+        "_fallback_utilities",
+        lambda _placed: {(name, kind): ((None, t),) for name, kind, t in fallbacks},
+    )
+
+
+def test_a_count_cools_on_the_cases_own_utility_where_placement_fell_back(monkeypatch):
+    """Placement put two levels near 140 C and cooled the rest on its
+    fallback CU at -30 C, priced as cooling water. The placed case cools on
+    the case's own cooling water instead: no -30 C cooler at the
     cooling-water price."""
     problem = _site()
+    _place(monkeypatch, problem, (140.0, 100.0), [("CU", "Cold", -30.0)])
 
-    case = site_levels.placed_case(problem, 2, placement=SHORT_PLACEMENT)
+    case = site_levels.placed_case(problem, 2)
 
     utilities = case.to_problem_json()["utilities"]
     assert {u["name"] for u in utilities}.isdisjoint({"HU", "CU"})
@@ -604,12 +634,13 @@ def test_an_ambient_sink_named_as_a_placed_level_is_refused(monkeypatch):
         site_levels.placed_case(problem, 2)
 
 
-def test_a_count_heats_on_the_cases_own_utility_where_placement_fell_back():
-    """With three levels, placement heats above them on its fallback HU
-    at 300 C; the placed case takes the case's hottest utility, HPS."""
+def test_a_count_heats_on_the_cases_own_utility_where_placement_fell_back(monkeypatch):
+    """Placement heated above its levels on its fallback HU at 300 C; the
+    placed case takes the case's hottest utility, HPS."""
     problem = _site()
+    _place(monkeypatch, problem, (140.0, 100.0), [("HU", "Hot", 300.0)])
 
-    case = site_levels.placed_case(problem, 3, placement=SHORT_PLACEMENT)
+    case = site_levels.placed_case(problem, 2)
 
     utilities = case.to_problem_json()["utilities"]
     assert {u["name"] for u in utilities}.isdisjoint({"HU", "CU"})
@@ -617,19 +648,21 @@ def test_a_count_heats_on_the_cases_own_utility_where_placement_fell_back():
     assert steam in utilities
 
 
-@pytest.mark.parametrize("count", [2, 3])
-def test_placed_levels_closer_than_the_minimum_gap_are_one_level(count):
-    """Placement puts the unit site's levels within 0.3 K of each other
-    near 140 C (or 120 C): one main in effect. The case keeps one of them,
-    so the site's levels lie at least the minimum gap apart. Beside it the
-    case keeps its own cooling water (it rejects to ambient) and any
-    stand-in for a fallback."""
-    case = site_levels.placed_case(_site(), count, placement=SHORT_PLACEMENT)
+@pytest.mark.parametrize("supplies", [(140.0, 139.7), (140.0, 139.7, 139.4)])
+def test_placed_levels_closer_than_the_minimum_gap_are_one_level(monkeypatch, supplies):
+    """Levels within 0.6 K of each other near 140 C are one main in effect.
+    The case keeps one of them, so the site's levels lie at least the minimum
+    gap apart. Beside it the case keeps its own cooling water (it rejects to
+    ambient)."""
+    problem = _site()
+    _place(monkeypatch, problem, supplies)
+
+    case = site_levels.placed_case(problem, len(supplies))
 
     levels = _site_levels(case)
     temperatures = sorted(level.t_high[0] for level in levels)
 
-    placed = [level for level in levels if level.name.startswith(("iso_", "sens"))]
+    placed = [level for level in levels if level.name.startswith("iso_")]
     assert len(placed) == 1
     assert all(
         above - below >= site_levels.MINIMUM_LEVEL_GAP

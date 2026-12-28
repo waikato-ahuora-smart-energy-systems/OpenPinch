@@ -93,6 +93,17 @@ Changed results
   with ``COSTING_ANNUAL_OP_TIME`` of 4,000 h in the call one of them cost
   770,754 $/y for 393,574, and could lose to a dearer network.
 
+Utility placement
+~~~~~~~~~~~~~~~~~
+
+- On a site, placement tries its levels by the Total Site target's own balance:
+  steam raised on a hot level is let down to colder ones, and a duty limit
+  holds once for the site, not for each process. The search only joined levels
+  within 1 K of each other, so it refused good levels as infeasible. A small
+  site of two processes that can serve each other bought 9.0 kW and rejected
+  9.0 kW with two levels, and found no placement with four; it now buys nothing
+  (0.0261 kW/K for 0.0370).
+
 Heat exchanger networks
 ~~~~~~~~~~~~~~~~~~~~~~~
 

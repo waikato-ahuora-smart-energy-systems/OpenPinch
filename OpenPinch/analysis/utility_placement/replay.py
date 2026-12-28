@@ -31,8 +31,8 @@ from ..targeting.direct import (
 )
 from ..targeting.indirect import (
     _build_site_utility_profile,
-    _match_utility_gen_and_use_at_same_level,
     _shift_site_process_profiles,
+    _target_site_utilities,
 )
 from .allocation import AllocationAdapterResult, _build_stream, _fallback_stream
 from .context import PlacementPeriodInput, PlacementTargetSnapshot
@@ -252,6 +252,10 @@ def allocate_from_aggregate_profiles(
         0.0,
         idx=period_idx,
     )
+    # A limit is the whole site's: the processes are served without it, and the
+    # site's balance holds it.
+    for utility in (*hot_base, *cold_base):
+        utility._maximum_heat_flow = None
     hot_totals = [0.0] * len(aggregate_hot)
     cold_totals = [0.0] * len(aggregate_cold)
 
@@ -336,10 +340,10 @@ def allocate_from_aggregate_profiles(
             ),
         )
 
-    matched_hot, matched_cold = _match_utility_gen_and_use_at_same_level(
-        hot_utilities=aggregate_hot,
-        cold_utilities=aggregate_cold,
-        period_idx=period_idx,
+    # As the site's own target settles it: raised steam serves every use that it
+    # is hot enough for, and only the rest is bought or sent out.
+    matched_hot, matched_cold = _target_site_utilities(
+        aggregate_hot, aggregate_cold, period_idx
     )
     snapshot = PlacementTargetSnapshot(
         shifted_temperatures=tuple(float(value) for value in temperatures),
