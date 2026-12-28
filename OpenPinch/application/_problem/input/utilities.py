@@ -339,14 +339,8 @@ def _price_rejection_at_ambient(
         cooler = marginal if rejector is None else rejector
         chilled = min(supply[id(cooler)], _COOLING_WATER_START)
         getattr(marginal, _AMBIENT_SINK).update({n: ambient})
-        carbon = float(config.costing.carbon_price)
         for place, u in enumerate(coolers):
-            cost = own[id(u)] + carbon * float(u.emission_factor)
-            # Beside a limited sink none is dearer than what is beyond them all.
-            if _capped(u, n) and (
-                _capped(marginal, n) or cost < ambient + carbon * ambient_factor
-            ):
-                getattr(u, AMBIENT_ORDER).update({n: place})
+            getattr(u, AMBIENT_ORDER).update({n: place})
         if rejector is not None and marginal is not rejector:
             notes.append(
                 f"{rejector.name} rejects heat to ambient but is capped, so heat "
@@ -361,7 +355,9 @@ def _price_rejection_at_ambient(
                 factors[id(u)].append(factor)
             elif supply[id(u)] < max(t_env, chilled):
                 # Refrigeration: its work, then its heat and work rejected.
-                getattr(u, CHILLER).add(n)
+                if not is_default_utility(u):
+                    # The default takes what no other cooler can.
+                    getattr(u, CHILLER).add(n)
                 work = own[id(u)] / electricity if electricity > 0.0 else 0.0
                 priced[id(u)].append(own[id(u)] + ambient * (1.0 + work))
                 factors[id(u)].append(factor + ambient_factor * (1.0 + work))

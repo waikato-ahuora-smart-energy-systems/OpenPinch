@@ -723,6 +723,36 @@ def test_a_chiller_does_not_take_over_from_cooling_water_at_its_limit():
         assert float(target.utility_cost) == pytest.approx(73.5)
 
 
+def test_the_default_cooler_is_not_held_back_as_a_chiller():
+    # Air is too warm for the 40 degC heat and the water has room for 400 kW,
+    # so the default CU takes 600. It starts below ambient, as the 12 degC heat
+    # wants, and was held as a chiller to the 0 kW it has beside water without
+    # a limit: 600 kW stayed unmet, at 14.96 $/h.
+    problem = PinchProblem(
+        {
+            "streams": [
+                _stream("A", "H1", 40, 39, 1000),
+                _stream("A", "H2", 12, 11.9, 200),
+            ],
+            "utilities": [
+                _utility("Air", "Cold", 25, 60, 3.0),
+                _utility(
+                    "CW", "Cold", 20, 25, 5.0, maximum_heat_flow=_value(400.0, "kW")
+                ),
+                _utility("CHW", "Cold", 0, 1, 60.0),
+            ],
+        },
+        project_name="Site",
+    )
+
+    target = problem.target.direct_heat_integration()
+
+    duties = _duties(target.cold_utilities)
+    assert (duties["CW"], duties["CU"], duties["CHW"]) == pytest.approx(
+        (400.0, 600.0, 200.0)
+    )
+
+
 def test_the_default_cooler_is_warned_of_beside_the_chiller_it_stands_in_for():
     # As above: the warning says why the brine does not serve the 190 kW and
     # what it would cost, its work and the heat and work it rejects at the
@@ -747,7 +777,7 @@ def test_the_default_cooler_is_warned_of_beside_the_chiller_it_stands_in_for():
         UserWarning,
         match=r"CU carries 190 kW at 100 \$/MWh.*CW is at its maximum_heat_flow, "
         r"700 kW; Brine is refrigeration at 180 \$/MWh, which does not take over "
-        r"from a cooler at its limit",
+        r"from a cooler at its limit in a target \(a network design may\)",
     ):
         problem.target.direct_heat_integration()
 

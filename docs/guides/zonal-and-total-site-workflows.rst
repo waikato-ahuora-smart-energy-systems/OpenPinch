@@ -82,7 +82,8 @@ settles the site as one:
 3. A ``maximum_heat_flow`` moves only the heat beyond it, to the next cheapest
    utility that can take it. Beyond the limit of cooling water that is another
    cooler, then the default ``CU``. A chiller does not take over from a cooler
-   at its limit, and a warning names what each costs.
+   at its limit, and a warning names what each costs. This is a rule of the
+   targets: a heat exchanger network design may still use the chiller there.
 
 Where a main slopes (hot oil, hot water, flue gas) the processes and the mains
 are settled together at the least cost, since what one process takes from such
@@ -93,8 +94,8 @@ its hot and cold utility targets are what it buys and sends out. What a process
 leaves to the default ``HU`` or ``CU`` stays there, since no given utility can
 serve it.
 
-Its utility levels can differ from those in the process rows. No steam is
-bought to be sold: where an outlet such as district heating pays more than
+Its utility levels can differ from those in the process rows. A target buys no
+steam to sell it: where an outlet such as district heating pays more than
 steam costs, the site is still served first, and a warning gives its bill
 beside the one with steam bought and the heat sold.
 

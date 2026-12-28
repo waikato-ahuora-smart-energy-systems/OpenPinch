@@ -1457,6 +1457,21 @@ def test_a_target_says_when_its_cooling_water_returns_too_warm():
         assert "1000 kW" in each and "CHW at 78.5 $/MWh" in each
 
 
+def test_limited_cooling_water_that_returns_too_warm_is_warned_of_too():
+    # As above with room for 800 kW: that is what a lower return would move
+    # from the chilled water, at 240 $/MWh beside water that has a limit. The
+    # limited water was not looked at.
+    source = _one_process(
+        [(42.4, 42.3, 1000.0)],
+        [("CW", "Cold", 20.0, 32.5, 5.0), ("CHW", "Cold", 5.0, 10.0, 70.0)],
+    ).to_problem_json()
+    source["utilities"][0]["maximum_heat_flow"] = {"value": 800.0, "unit": "kW"}
+    problem = PinchProblem(source, project_name="Site")
+
+    with pytest.warns(UserWarning, match=r"CW .* takes no heat.* 800 kW that .* CHW"):
+        problem.target.direct_heat_integration()
+
+
 def test_a_cached_profile_serves_sloping_levels_by_temperature():
     # Site placement replays its trials on it, and the case it returns goes by
     # temperature (DIRECT_UTILITY_ORDER), so 32.00 $/h stands there.

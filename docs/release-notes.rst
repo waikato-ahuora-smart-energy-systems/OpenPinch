@@ -25,10 +25,11 @@ Changed results
   air. It goes to the other coolers, then to the default ``CU``, and the
   warning says what the chiller would cost: with 1,400 kW to cool, water
   limited to 700 kW and a brine beside it, 73.50 $/h for 14.98, in process
-  targets as well.
+  targets as well. This holds for targets; a network design may still use the
+  chiller there.
 - Beyond the limit of the cheapest cooler, the price of cooling at the margin
   is that of the next cooler without a limit, before the default ``CU``.
-- No steam is bought to be sold. Where an outlet pays more than steam costs
+- No steam is bought to be sold by a target. Where an outlet pays more than steam costs
   the site is served first, and a warning gives its bill and the one with
   steam bought and the heat sold (-22.50 against -27.50 $/h on one site, which
   reported the second).
@@ -47,22 +48,26 @@ Changed results
   warns when that is hotter than any heat on offer, so the water takes none
   and a dearer cooler does its work: a return of 32.5 C for 32.0 can turn a
   bill of 5.00 $/h into 78.50. The packaged ``dairy_chilling_multiperiod.json``
-  warns of 58 kW in its ``turndown`` period.
+  warns of 58, 85 and 111 kW in its turndown, base and peak periods.
 - A segmented utility with no duty yet is ranked at the price of its segments;
   it counted as free in a residual utility case.
 - The heat a refrigerator or heat pump rejects to ambient is billed as cooling
   water or air by its duty, whatever temperature that water returns at. It
   went by temperature, so it could land on the brine that the machine was to
-  relieve: 41.68 $/h for 114.68 on 1,000 kW of chilling. The bill is now the
-  one that the machine was chosen on.
+  relieve: 41.68 $/h for 114.68 on 1,000 kW of chilling. Where cooling water
+  has no limit and the reject is the condensers' own, the bill is now the one
+  that the machine was chosen on. Beyond the water's ``maximum_heat_flow`` the
+  heat goes to the case's other water or air, the cheapest first and each
+  within its limit, and then to the default ``CU``; a warning names that
+  cooler and its duty.
 - A machine keeps ``HPR_DT_CONT`` to the process in its target and its graphs,
   as in its search. The heat its condenser gives was counted as if it had no
   approach, so hot and cold utility were both too low: by 40 kW each at 4 K
   on one case, and 172.79 $/h for 171.12 with a refrigerator on the packaged
   chocolate factory.
 - ``hpr_utility_total`` counts the heat a machine rejects to air, as it counts
-  that to cooling water, so it no longer depends on
-  ``HPR_AMBIENT_AIR_ENABLED``.
+  that to cooling water, so the same machine gives the same total whether its
+  heat leaves by air or by water.
 - With ``POWER_TURBINE_WORK_ENABLED``, off by default, steam costs what the
   turbine's power leaves of it: 28.76 $/MWh at 180 C for inlet steam at 40 and
   power at 100, with an isentropic turbine at 0.75 from 90 bar and 450 C.

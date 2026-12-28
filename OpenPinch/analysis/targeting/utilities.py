@@ -293,7 +293,7 @@ def warn_on_cooling_water_without_duty(targets) -> None:
         given = [u for u in target.cold_utilities if not is_default_utility(u)]
         price = {id(u): _price_at(u, idx, carbon_price) for u in given}
         for water in given:
-            if idx not in (getattr(water, AMBIENT_SINK, None) or {}):
+            if idx not in (getattr(water, AMBIENT_ORDER, None) or {}):
                 continue
             dearer = [
                 u
@@ -311,7 +311,9 @@ def warn_on_cooling_water_without_duty(targets) -> None:
                     getattr(water, f"{scale}minimum_temperature"),
                 )
             )
-            missed = min(at_supply, sum(_duty(u, idx) for u in dearer))
+            missed = min(
+                at_supply, sum(_duty(u, idx) for u in dearer), _limit(water, idx)
+            )
             if at_return > _UNMET_DEMAND_ABS_TOL or missed <= _UNMET_DEMAND_ABS_TOL:
                 continue
             others = ", ".join(f"{u.name} at {price[id(u)]:g} $/MWh" for u in dearer)
@@ -337,7 +339,8 @@ def _why_not_more(utility, idx: int, given) -> str:
     if idx in getattr(utility, CHILLER, ()) and any(map(at_limit, given)):
         return (
             f"{utility.name} is refrigeration at {_price_at(utility, idx):g} $/MWh, "
-            "which does not take over from a cooler at its limit"
+            "which does not take over from a cooler at its limit in a target "
+            "(a network design may)"
         )
     return f"{utility.name}'s temperatures do not fit the rest of the demand"
 
@@ -1117,9 +1120,10 @@ def _duty(utility, period_idx: int) -> float:
 # rejecting heat to ambient.
 AMBIENT_SINK = "_ambient_sink"
 
-# An ambient cooler with a limit that is cheaper than the sink, or any where the
-# sink has a limit too, holds its place in price order by period index here:
-# heat goes there first, up to the limit.
+# Each given cooler that can reject heat to ambient holds its place in price
+# order by period index here: heat that a machine rejects goes to the first
+# with room under its limit. A machine can reject more than the case's own need,
+# which the sink is taken by, so those without a limit have a place too.
 AMBIENT_ORDER = "_ambient_order"
 
 # Refrigeration holds here the indices of the periods it is priced as such in.
@@ -1164,24 +1168,37 @@ def move_overflow_to_default_cooler(
 ):
     """``cold_utilities`` with what the ``ambient_sink`` carries above its
     ``maximum_heat_flow`` on a default ``CU`` at ``COSTING_UTILITY_PRICE``,
-    and that duty (kW); as they are, and 0, where it keeps to its limit."""
+    that duty (kW) and that cooler: theirs, unless it is priced as
+    refrigeration, or else a new one. As they are, 0 and ``None``, where the
+    sink keeps to its limit."""
     sink = ambient_sink(cold_utilities, period_idx)
-    if sink is None or sink.maximum_heat_flow is None:
-        return cold_utilities, 0.0
-    limit = StreamCollection._value_at_idx(sink._maximum_heat_flow, period_idx)
-    over = _duty(sink, period_idx) - float(limit)
-    if over <= max(_UNMET_DEMAND_ABS_TOL, 1e-6 * float(limit)):
-        return cold_utilities, 0.0
-    duties = {utility.name: _duty(utility, period_idx) for utility in cold_utilities}
-    duties[sink.name] = float(limit)
-    completed = _with_default_cooler(cold_utilities, config, period_idx)
+    limit = np.inf if sink is None else _limit(sink, period_idx)
+    if not np.isfinite(limit):
+        return cold_utilities, 0.0, None
+    over = _duty(sink, period_idx) - limit
+    if over <= max(_UNMET_DEMAND_ABS_TOL, 1e-6 * limit):
+        return cold_utilities, 0.0, None
+    if _plain_default(cold_utilities, config, period_idx) is None:
+        cold_utilities = _with_default_cooler(cold_utilities, config, period_idx)
+    default = _plain_default(cold_utilities, config, period_idx)
+    moved = {sink.name: -over, default.name: over}
     _apply_utility_duties(
-        completed,
-        # The one name that is new is the default cooler's.
-        tuple(duties.get(utility.name, over) for utility in completed),
+        cold_utilities,
+        tuple(_duty(u, period_idx) + moved.get(u.name, 0.0) for u in cold_utilities),
         idx=period_idx,
     )
-    return completed, over
+    return cold_utilities, over, default
+
+
+def _plain_default(utilities, config: Configuration, period_idx: int):
+    """The default utility of ``utilities`` that costs ``COSTING_UTILITY_PRICE``
+    in the period, or ``None``: rejection pricing may have priced it as
+    refrigeration."""
+    price = float(config.costing.utility_price)
+    for utility in filter(is_default_utility, utilities):
+        if np.isclose(_price_at(utility, period_idx), price):
+            return utility
+    return None
 
 
 def _with_default_cooler(cold_utilities, config: Configuration, period_idx: int):
@@ -1228,18 +1245,17 @@ def ambient_cooling(cold_utilities, period_idx: int) -> tuple[float, float] | No
 def book_on_ambient_sink(cold_utilities, duty: float, *, period_idx: int) -> None:
     """Add ``duty`` (kW) of rejected heat to the ambient coolers, whatever
     their temperatures, so their prices and emission factors count it: to
-    those with a limit and cheaper than the ``ambient_sink`` as far as they
-    have room, in price order, and the rest to the sink."""
+    each as far as it has room, in price order (``AMBIENT_ORDER``), and what
+    is beyond all their limits to the ``ambient_sink``."""
     booked = {id(utility): _duty(utility, period_idx) for utility in cold_utilities}
     left = float(duty)
-    limited = {
+    coolers = {
         order[period_idx]: utility
         for utility in cold_utilities
         if period_idx in (order := getattr(utility, AMBIENT_ORDER, None) or {})
     }
-    for _, utility in sorted(limited.items()):
-        limit = StreamCollection._value_at_idx(utility._maximum_heat_flow, period_idx)
-        room = max(float(limit) - booked[id(utility)], 0.0)
+    for _, utility in sorted(coolers.items()):
+        room = max(_limit(utility, period_idx) - booked[id(utility)], 0.0)
         booked[id(utility)] += min(room, left)
         left -= min(room, left)
     booked[id(ambient_sink(cold_utilities, period_idx))] += left
@@ -1257,17 +1273,17 @@ def charge_rejected_heat(
 ):
     """``cold_utilities`` with ``duty`` (kW) that ``machine`` rejects to ambient
     booked on the ambient coolers, and what they cannot take within their
-    ``maximum_heat_flow`` on a default ``CU``, with a warning."""
+    ``maximum_heat_flow`` on the default ``CU``, with a warning."""
     if duty > 0.0:
         book_on_ambient_sink(cold_utilities, duty, period_idx=period_idx)
-    cold_utilities, overflow = move_overflow_to_default_cooler(
+    cold_utilities, overflow, default = move_overflow_to_default_cooler(
         cold_utilities, config, period_idx
     )
-    if overflow > 0.0:
+    if default is not None:
         warnings.warn(
             f"The case's ambient coolers are at their maximum_heat_flow, so "
             f"{overflow:.6g} kW of the cooling left with {machine} is charged to the "
-            "default cold utility CU at COSTING_UTILITY_PRICE "
+            f"default cold utility {default.name} at COSTING_UTILITY_PRICE "
             f"({config.costing.utility_price:g} $/MWh); raise a limit or {remedy}.",
             UserWarning,
             stacklevel=4,

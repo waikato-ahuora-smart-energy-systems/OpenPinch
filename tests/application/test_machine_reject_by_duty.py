@@ -12,6 +12,7 @@ from __future__ import annotations
 import pytest
 
 from OpenPinch import PinchProblem
+from OpenPinch.analysis.targeting.utilities import charge_rejected_heat
 from OpenPinch.domain.enums import ProblemTableLabel
 
 pytestmark = pytest.mark.carnot_lift_unlimited
@@ -81,6 +82,66 @@ def test_the_condensers_reject_is_cooling_water_whatever_its_return():
     assert duties["Brine"] == pytest.approx(0.0, abs=1e-3)
     by_hand = (500.0 * 40 + reject * 5 + target.hpr_work * 100) / 1000
     assert target.utility_cost == pytest.approx(by_hand, abs=1e-4)
+
+
+def test_a_reject_beyond_the_waters_limit_goes_to_the_next_cooler():
+    # The process has 1,000 kW to cool and water room for 1,050, so the water
+    # sets the cooling price. The machine rejects 135.57 more, which went to a
+    # default CU at 100 $/MWh, past a second water at 9 without a limit.
+    source = _problem(_stream("Hot load", 60, 90, 500)).to_problem_json()
+    source["utilities"][1]["maximum_heat_flow"] = {"value": 1050, "unit": "kW"}
+    source["utilities"].append(_utility("CW2", "Cold", 22, 32, 9))
+    problem = PinchProblem(source=source, project_name="chiller")
+
+    target = problem.target.carnot_refrigeration(**_SHORT)
+
+    duties = _duties(target)
+    beyond = 1000.0 + target.hpr_work - 1050.0
+    assert (duties["CW"], duties["CW2"]) == pytest.approx((1050.0, beyond), abs=1e-3)
+    by_hand = 500.0 * 40 + 1050.0 * 5 + beyond * 9 + target.hpr_work * 100
+    assert target.utility_cost == pytest.approx(by_hand / 1000, abs=1e-4)
+
+
+def test_a_reject_beyond_every_limit_goes_to_the_default_cooler_of_the_case():
+    # A case with limited water has a default CU for the heat beyond it. A
+    # second one, CU_1, was made for the 150 kW of a machine.
+    zone = PinchProblem(
+        source={
+            "streams": [_stream("Waste heat", 80, 50, 1000)],
+            "utilities": [
+                _utility("CW", "Cold", 20, 30, 5)
+                | {"maximum_heat_flow": {"value": 1050, "unit": "kW"}},
+            ],
+        },
+        project_name="Plant",
+    )._require_prepared_root_zone()
+
+    with pytest.warns(UserWarning, match=r"150 kW .* default cold utility CU at"):
+        booked = charge_rejected_heat(
+            zone.cold_utilities,
+            1200.0,
+            zone.config,
+            period_idx=0,
+            machine="the machine",
+            remedy="lower HPR_LOAD_FRACTION",
+        )
+
+    duties = {utility.name: float(utility.heat_flow[0]) for utility in booked}
+    assert duties == pytest.approx({"CW": 1050.0, "CU": 150.0})
+
+
+def test_the_warning_names_the_default_cooler_that_takes_the_reject():
+    # The default CU of this case is priced as refrigeration, for its 1,000 kW
+    # of heat below the water. Beyond the water the reject goes to a cooler at
+    # ambient, CU_1, which the warning called CU.
+    source = _problem(_stream("Hot load", 60, 90, 500)).to_problem_json()
+    source["utilities"][1]["maximum_heat_flow"] = {"value": 1050, "unit": "kW"}
+    problem = PinchProblem(source=source, project_name="chiller")
+
+    with pytest.warns(UserWarning, match=r"135.57 kW .* default cold utility CU_1 at"):
+        target = problem.target.carnot_refrigeration(**_SHORT)
+
+    assert _duties(target)["CU_1"] == pytest.approx(135.57, abs=1e-2)
 
 
 def test_each_period_of_a_shared_machine_books_its_own_reject():

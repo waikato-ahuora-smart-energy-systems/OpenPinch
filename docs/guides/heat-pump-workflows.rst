@@ -175,6 +175,10 @@ Four fields of a target say where this heat goes, in kW:
 - ``hpr_utility_total``: the machine's work, the external utility and the heat
   rejected to air. It is the same whether that heat leaves by air or by water.
 
+For a heat pump at a partial load the last two leave out the utility for the
+heating outside the load asked for. ``hot_utility_target`` and
+``cold_utility_target`` hold all of it.
+
 Every ``HPR_*`` and ``COSTING_HPR_*`` option is listed in
 :doc:`../api/configuration-options`.
 
