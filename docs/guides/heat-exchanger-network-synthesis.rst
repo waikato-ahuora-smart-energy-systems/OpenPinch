@@ -171,6 +171,8 @@ cooler. The evolution model prices every heater and cooler it allows as a
 unit whatever its duty, so only that move drops one: on the four-stream
 example it takes a 160 kW cooler off Raw Milk, 0.27 % cheaper (154,436
 against 154,854). A unit taken out stays out in that branch's later steps.
+Where the smallest one has to stay, the step takes the next smallest it has
+not tried. Heaters and coolers between stages are not taken out.
 
 On a case with a segmented stream, the stage-wise model evolution works
 on cannot always keep a pinch design's splits on a segment, so an evolved

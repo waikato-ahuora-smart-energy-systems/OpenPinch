@@ -4,6 +4,17 @@ Pre-Release Notes
 Unreleased
 ----------
 
+Heat exchanger networks
+~~~~~~~~~~~~~~~~~~~~~~~
+
+- Network evolution takes a larger heater or cooler out where the smallest one
+  has to stay. It tried only the smallest, so a small duty that nothing but a
+  utility can serve kept every larger redundant unit in the network. Changed
+  results: the four-stream sample with its cooling water listed twice costs
+  154,436 $/y, as with it listed once (156,756 before), and with a 50 kW
+  stream that only steam can heat 164,367 (164,785 before). Designs take up to
+  twice the processor time.
+
 0.13.1 (2026-12-28)
 -------------------
 
