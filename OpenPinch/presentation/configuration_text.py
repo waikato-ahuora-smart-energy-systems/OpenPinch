@@ -1351,8 +1351,11 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
     "POWER_TURBINE_WORK_ENABLED": FieldText(
         "Turbine work", None,
         (
-            "When on, a turbine inlet pressure above 220 bar is reset to 200 bar on "
-            "loading. No other code reads it."
+            "When on, the case has a steam turbine: each given steam main costs its "
+            "inlet steam less the worth of the power made on the way to it, and no "
+            "more than the cheapest given main that is hot enough. The power is that "
+            "of one more kWh; the turbine's no-load loss is left out. An inlet "
+            "pressure above 220 bar is reset to 200 bar on loading."
         ),
     ),
     "POWER_TURB_T_IN": FieldText(

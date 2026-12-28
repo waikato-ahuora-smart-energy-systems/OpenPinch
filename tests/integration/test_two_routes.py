@@ -352,6 +352,27 @@ def test_a_refrigerators_bill_is_the_one_it_was_chosen_on(given_design, returns)
     )
 
 
+def test_steam_at_its_power_costs_what_a_cogeneration_target_leaves_of_it():
+    # Row S2.5. One level, and so much of it that the no-load loss of the
+    # turbine, which the price leaves out, does not show.
+    problem = _problem(
+        [_stream("C", 20.0, 150.0, 1e9)],
+        [_utility("Steam", "Hot", 180.0, 179.9, 40.0), _WATER],
+        POWER_TURBINE_WORK_ENABLED=True,
+        POWER_BOILER_EFFICIENCY=1.0,
+    )
+
+    base = problem.target.direct_heat_integration()
+    turbine = problem.target.cogeneration(base_target=base)
+
+    hours = problem.master_zone.config.costing.annual_op_time
+    earned = float(turbine.power_value_change.to("$/y").value) / hours
+    assert float(base.utility_cost) < 0.8 * float(turbine.utility_cost)
+    assert float(base.utility_cost) == pytest.approx(
+        float(turbine.utility_cost) - earned, rel=1e-6
+    )
+
+
 def test_every_other_targets_heat_in_leaves_as_heat_or_power(monkeypatch):
     def no_search(*_args, **_kwargs):
         raise NoOptimisationCandidatesError("the ORC keeps its starting designs")

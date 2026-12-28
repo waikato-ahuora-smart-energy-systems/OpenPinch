@@ -9,11 +9,17 @@ from typing import List, Sequence, Tuple
 
 import numpy as np
 
+from ....analysis.power.steam_price import (
+    given_steam_main,
+    steam_level_price,
+    turbine_inlet_steam,
+)
 from ....analysis.targeting.utilities import (
     ACCOUNTED_EMISSION_FACTOR,
     AMBIENT_ORDER,
     AMBIENT_SINK,
     CHILLER,
+    TURBINE_INLET,
     is_default_utility,
     mark_default_utility,
 )
@@ -119,6 +125,7 @@ def _get_hot_and_cold_utilities(
         config=config,
         defaults=defaults,
     )
+    _price_steam_at_its_power(hot_utilities, config)
     _price_rejection_at_ambient(cold_utilities, config, cooling_need)
     prepared = hot_utilities + cold_utilities
     period_ids = {
@@ -132,6 +139,40 @@ def _get_hot_and_cold_utilities(
         num_periods=len(period_ids),
     )
     return prepared
+
+
+def _price_steam_at_its_power(
+    hot_utilities: StreamCollection, config: Configuration
+) -> None:
+    """With ``POWER_TURBINE_WORK_ENABLED``, price each given steam main at
+    what its steam costs once the power made on the way to it is sold
+    (``steam_level_price``), in each period. A hot water loop, hot oil and
+    the default HU keep their own price."""
+    if not config.power.turbine_work_enabled:
+        return
+    periods = max(1, len(config.problem.period_ids))
+    given = [u for u in hot_utilities if not is_default_utility(u)]
+    costs = {id(u): [_at(u.price, "$/MW/h", n) for n in range(periods)] for u in given}
+    factors = {id(u): [float(u.emission_factor)] * periods for u in given}
+    for n in range(periods):
+        mains = {id(u): main for u in given if (main := given_steam_main(u, n))}
+        for key, main in mains.items():
+            costs[key][n], factors[key][n] = steam_level_price(
+                main.temperature, list(mains.values()), config
+            )
+        inlet = turbine_inlet_steam(list(mains.values()), config)
+        for u in given:
+            if inlet is not None and id(u) in mains:
+                entered = getattr(u, TURBINE_INLET, {})
+                setattr(u, TURBINE_INLET, entered | {n: (inlet.price, inlet.factor)})
+    for u in given:
+        setattr(u, ACCOUNTED_EMISSION_FACTOR, tuple(factors[id(u)]))
+        priced = costs[id(u)]
+        own = [_at(u.price, "$/MW/h", n) for n in range(periods)]
+        if np.allclose(priced, own, rtol=0.0, atol=1e-12):
+            # Its own price stands, segment by segment.
+            continue
+        _reprice(u, priced)
 
 
 # An ambient cooler (cooling water, air) starts within this (K) above
@@ -330,8 +371,15 @@ def _price_rejection_at_ambient(
         if np.allclose(costs, own, rtol=0.0, atol=1e-12):
             # Its own price stands, segment by segment.
             continue
-        setattr(u, _INPUT_PRICE, u.price)
-        u.price = Value(costs if periods > 1 else costs[0], unit="$/MW/h")
+        _reprice(u, costs)
+
+
+def _reprice(utility: Stream, prices: list[float]) -> None:
+    """Charge ``utility`` at ``prices`` ($/MWh, one per period), and keep its
+    own and its segments' prices as given (``input_price``)."""
+    for part in (utility, *utility.segments):
+        setattr(part, _INPUT_PRICE, part.price)
+    utility.price = Value(prices if len(prices) > 1 else prices[0], unit="$/MW/h")
 
 
 _INPUT_PRICE = "_input_price"

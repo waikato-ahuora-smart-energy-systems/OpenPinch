@@ -1108,6 +1108,17 @@ AMBIENT_ORDER = "_ambient_order"
 # Refrigeration holds here the indices of the periods it is priced as such in.
 CHILLER = "_chiller"
 
+# A steam main priced at what its turbine's power leaves of it holds the price
+# and emission factor of the turbine's inlet steam by period index here.
+TURBINE_INLET = "_turbine_inlet"
+
+
+def turbine_inlet(utility, period_idx: int) -> tuple[float, float] | None:
+    """The price ($/MWh) and emission factor (kg CO2/kWh) of the steam that
+    enters the turbine whose power is taken off ``utility``'s price in one
+    period, or ``None`` where none is (``TURBINE_INLET``)."""
+    return getattr(utility, TURBINE_INLET, {}).get(period_idx)
+
 
 def ambient_sink(cold_utilities, period_idx: int):
     """The utility of ``cold_utilities`` that rejection pricing took as

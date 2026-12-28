@@ -56,6 +56,14 @@ Changed results
 - ``hpr_utility_total`` counts the heat a machine rejects to air, as it counts
   that to cooling water, so it no longer depends on
   ``HPR_AMBIENT_AIR_ENABLED``.
+- With ``POWER_TURBINE_WORK_ENABLED``, off by default, steam costs what the
+  turbine's power leaves of it: 28.76 $/MWh at 180 C for inlet steam at 40 and
+  power at 100, with an isentropic turbine at 0.75 from 90 bar and 450 C.
+  Targets, heat pump searches and designs all use that price; a cogeneration
+  target, which earns the power itself, bills the inlet steam. On the packaged
+  pulp mill the site's bill falls from 7,892 to 6,943 $/h. The switch used to
+  price nothing. It cannot be given to a single call; set it with
+  ``update_options``.
 
 0.13.1 (2026-12-28)
 -------------------

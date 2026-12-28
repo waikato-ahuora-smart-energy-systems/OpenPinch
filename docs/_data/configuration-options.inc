@@ -294,7 +294,7 @@ Power and Cogeneration
    :header: "Option", "Type", "Default", "Unit", "Limits", "Description"
    :widths: 22, 8, 12, 8, 10, 40
 
-   "``POWER_TURBINE_WORK_ENABLED``","boolean","``False``","","","When on, a turbine inlet pressure above 220 bar is reset to 200 bar on loading. No other code reads it."
+   "``POWER_TURBINE_WORK_ENABLED``","boolean","``False``","","","When on, the case has a steam turbine: each given steam main costs its inlet steam less the worth of the power made on the way to it, and no more than the cheapest given main that is hot enough. The power is that of one more kWh; the turbine's no-load loss is left out. An inlet pressure above 220 bar is reset to 200 bar on loading."
    "``POWER_TURB_T_IN``","number","``450.0``","degC","","Steam temperature at the turbine inlet for above-pinch cogeneration."
    "``POWER_TURB_P_IN``","number","``90.0``","bar","> 0","Steam pressure at the turbine inlet for above-pinch cogeneration."
    "``POWER_MIN_EFF``","number","``0.1``","","> 0","Lowest isentropic efficiency a turbine stage is given when its model predicts less. A fraction above 0: a value above 1 (a percentage) is taken as 1 with a warning."

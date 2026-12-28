@@ -99,7 +99,7 @@ def create_hpr_residual_case(problem, *, base_target, project_name=None):
                         "heat_flow": {"value": fraction, "unit": "kW"},
                         "dt_cont": scalar(part.effective_delta_t_contribution),
                         "htc": scalar(part.heat_transfer_coefficient),
-                        "price": scalar(part.price),
+                        "price": scalar(input_price(part)),
                         "p_supply": scalar(part.supply_pressure),
                         "p_target": scalar(part.target_pressure),
                         "h_supply": scalar(part.supply_enthalpy),
