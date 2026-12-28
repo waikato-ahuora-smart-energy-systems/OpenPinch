@@ -1647,13 +1647,39 @@ def _problem_with_an_idle_segmented_oil() -> PinchProblem:
     )
 
 
-def test_an_idle_segmented_utility_keeps_its_price_film_and_shape():
-    # They are weighted by the segments' duties, which are all zero here: at
-    # 0 $/kW it would have been free, and its area at a film of 0 unknown.
+def test_a_segmented_utility_the_target_leaves_unused_is_left_out():
+    # A design could use a part of its range where the target, which returns
+    # it at its outlet, could not (answer S11.3 of 2026-12-27: whole range).
     problem = _problem_with_an_idle_segmented_oil()
     problem.target.direct_heat_integration()
 
     arrays = problem_to_solver_arrays(problem, 10.0)
+
+    assert list(arrays.axis_maps["hot_utilities"]) == ["Hot Utility.HPS"]
+
+
+def test_a_segmented_utility_no_period_uses_is_left_out_of_a_design_over_all():
+    # A target of one period leaves the other's duties as they were given, so
+    # the oil's own say nothing of the periods not targeted last.
+    source = _problem_with_an_idle_segmented_oil().to_problem_json()
+    source["options"] = {"PROBLEM_PERIOD_IDS": ["a", "b"]}
+    source["streams"][1]["heat_flow"] = {"values": [2280.0, 2300.0], "unit": "kW"}
+    problem = PinchProblem(source, project_name="P")
+    problem.target.direct_heat_integration(period_id="a")
+
+    arrays = problem_to_solver_arrays(problem, 10.0)
+
+    assert list(arrays.axis_maps["hot_utilities"]) == ["Hot Utility.HPS"]
+
+
+def test_an_idle_segmented_utility_keeps_its_price_film_and_shape():
+    # They are weighted by the segments' duties, which are all zero here: at
+    # 0 $/kW it would have been free, and its area at a film of 0 unknown.
+    # A network at hand that runs on the oil keeps it (``keep``).
+    problem = _problem_with_an_idle_segmented_oil()
+    problem.target.direct_heat_integration()
+
+    arrays = problem_to_solver_arrays(problem, 10.0, keep={"OIL"})
 
     oil = arrays.axis_maps["hot_utilities"]["Hot Utility.OIL"]
     steam = arrays.axis_maps["hot_utilities"]["Hot Utility.HPS"]
@@ -1666,6 +1692,56 @@ def test_an_idle_segmented_utility_keeps_its_price_film_and_shape():
     assert profile.duties[0] == pytest.approx(profile.duties[1])
     # Wide enough for all the heat C1 takes: it bounds no heater.
     assert profile.total_duty == pytest.approx(2280.0)
+
+
+def test_a_segmented_utility_idle_in_one_period_keeps_its_price_there():
+    # Oil that returns at 150 degC cannot heat C1, which enters at 170, so
+    # it serves C2 alone, and C2 hardly runs in the second period.
+    def stream(name, supply, target, flowrate):
+        return {
+            "zone": "P",
+            "name": name,
+            "t_supply": supply,
+            "t_target": target,
+            "heat_capacity_flowrate": flowrate,
+            "dt_cont": 5.0,
+            "htc": 1.0,
+        }
+
+    def utility(name, kind, price, **rest):
+        return {"name": name, "type": kind, "dt_cont": 5.0, "price": price} | rest
+
+    oil = [
+        {"t_supply": supply, "t_target": supply - 40.0, "heat_flow": 500.0}
+        for supply in (230.0, 190.0)
+    ]
+    flowrate = {"values": [10.0, 1e-9], "unit": "kW/delta_degC"}
+    problem = PinchProblem(
+        {
+            "streams": [
+                stream("H1", 60.0, 40.0, 0.5),
+                stream("C1", 170.0, 195.0, 16.0),
+                stream("C2", 60.0, 100.0, flowrate),
+            ],
+            "utilities": [
+                utility("ST", "Hot", 55.0, htc=1.0, t_supply=250.0, t_target=249.9),
+                utility("OIL", "Hot", 22.0, htc=1.0, segments=oil),
+                utility("CW", "Cold", 5.0, htc=1.0, t_supply=15.0, t_target=20.0),
+            ],
+            "options": {"PROBLEM_PERIOD_IDS": ["a", "b"]},
+        },
+        project_name="P",
+    )
+    problem.target.direct_heat_integration(period_id="b")
+
+    arrays = problem_to_solver_arrays(problem, 10.0)
+
+    index = arrays.axis_maps["hot_utilities"]["Hot Utility.OIL"]
+    duties = problem.master_zone.hot_utilities["Hot Utility.OIL"].heat_flow.value
+    assert duties[0] > 100.0 and duties[1] == pytest.approx(0.0, abs=1e-6)
+    prices = arrays.arrays["hu_cost_period"][:, index]
+    assert prices[0] > 0.0
+    assert prices[1] == pytest.approx(prices[0])
 
 
 @pytest.mark.synthesis

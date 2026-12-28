@@ -274,6 +274,11 @@ finished by the cheapest utility that reaches its target. In
   from the default; and several streams that each need some may together need
   more than the whole process. A rating and a retrofit keep the default units
   the network has and do not hold their duty.
+- A utility in segments that the target puts no duty on in any period is left
+  out of a design, unless the network worked on uses it. A design may take a
+  part of the range of a utility in segments, returning it warmer than its
+  outlet (a cold one colder), which its target does not; one that the target
+  uses can therefore still cost a design less than its target.
 - A stream that its only utility cannot finish, steam at 205 degC and a target
   of 200 at a 10 K approach, say, takes the utility before its last match and
   ends on a hotter stream. A pinch design tries that where it finds no network

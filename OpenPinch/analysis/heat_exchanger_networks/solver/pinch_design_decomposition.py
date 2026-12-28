@@ -268,6 +268,15 @@ def _calculate_openpinch_targets(
     # pinch of the same zone without the heat pump's streams.
     process = _without_streams(zone, heat_pump_stream_keys(problem))
     period_ids = ordered_mapping_keys(zone.period_ids or {"0": 0})
+    for utility in (*zone.hot_utilities, *zone.cold_utilities):
+        for period_idx in range(len(period_ids)):
+            if (
+                utility.has_segments
+                and _value(utility.heat_flow, "kW", period_idx=period_idx) <= tol
+            ):
+                # Its price is weighted by its segments' duties: one an
+                # earlier target left unused would be free here.
+                utility._set_segmented_total_heat_flow_at_idx(1.0, idx=period_idx)
     targets = []
     for period_idx, period_id in enumerate(period_ids):
         target = compute_direct_integration_targets(
