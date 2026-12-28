@@ -92,6 +92,12 @@ default one. The switch is read when the case is loaded, so a single call
 refuses it. The options that the price reads, such as ``POWER_ELE_PRICE`` and
 ``POWER_TURB_P_IN``, may be given to one call: its steam is priced at them, and
 the case keeps its own price.
+
+A main with a ``maximum_heat_flow`` in a period prices no level but its own in
+that period: 100 kW of cheap high pressure steam does not make all the low
+pressure steam cheap. A main with a limit of 0 is not there. Hot oil keeps its
+price, also where it gives its heat within 1 K, since steam condenses only
+below 374 °C.
 :doc:`../fundamentals/cogeneration-methods` gives the formula.
 
 Turbine Models

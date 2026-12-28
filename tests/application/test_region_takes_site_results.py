@@ -190,6 +190,31 @@ def test_a_region_leaves_a_limit_to_each_of_its_sites(kind):
         assert float(target.utility_cost) == pytest.approx(5.95)
 
 
+def test_a_region_buys_what_each_site_may_have_and_not_a_third_share():
+    # Each site needs 200 kW, 130 of it from the steam at 20 $/MWh. The region
+    # has 260 kW of it: the limit is not there once more for the region, and by
+    # temperature it would buy LP steam at 30 alone.
+    source = _two_sites_with_a_limit().to_problem_json()
+    for stream in source["streams"]:
+        cools = stream["name"].startswith("H")
+        ends = (60.0, 50.0, 20.0) if cools else (80.0, 120.0, 200.0)
+        stream |= _stream(stream["zone"], stream["name"], *ends)
+    limit = _quantity(130.0, "kW")
+    source["utilities"] = [
+        _priced("HPS", "Hot", 250.0, 249.9, 20.0, maximum_heat_flow=limit),
+        _priced("LPS", "Hot", 145.0, 144.9, 30.0),
+        _priced("CW", "Cold", 20.0, 25.0, 5.0),
+    ]
+    region = PinchProblem(source, project_name="Top")
+
+    region.target.all_heat_integration()
+
+    target = region.master_zone.targets[TargetType.II.value]
+    bought = {u.name: float(u.heat_flow) for u in target.hot_utilities}
+    assert bought == pytest.approx({"HPS": 260.0, "LPS": 140.0})
+    assert float(target.utility_cost) == pytest.approx(9.6)
+
+
 def test_the_focused_call_on_a_fresh_region_takes_each_sites_result():
     # indirect_heat_integration() prepares only each child's Direct target,
     # so with no child Site target the region fell back to the pooled

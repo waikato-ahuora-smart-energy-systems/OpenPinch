@@ -1472,6 +1472,28 @@ def test_limited_cooling_water_that_returns_too_warm_is_warned_of_too():
         problem.target.direct_heat_integration()
 
 
+def test_heat_that_a_cheaper_cooler_takes_is_not_missed_by_the_water():
+    # Air takes the 100 kW at 42 degC and chilled water the 1,000 kW at 12,
+    # which water from 20 degC cannot. A return of 34 degC costs nothing, but
+    # 100 kW was said to go to the chilled water.
+    source = _one_process(
+        [(42.0, 41.9, 100.0), (12.0, 11.9, 1000.0)],
+        [
+            ("Air", "Cold", 25.0, 30.0, 1.0),
+            ("CW", "Cold", 20.0, 34.0, 5.0),
+            ("CHW", "Cold", 0.0, 1.0, 50.0),
+        ],
+    ).to_problem_json()
+    source["utilities"][0]["maximum_heat_flow"] = {"value": 150.0, "unit": "kW"}
+    problem = PinchProblem(source, project_name="Site")
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        problem.target.direct_heat_integration()
+
+    assert not [str(w.message) for w in caught if "takes no heat" in str(w.message)]
+
+
 def test_a_cached_profile_serves_sloping_levels_by_temperature():
     # Site placement replays its trials on it, and the case it returns goes by
     # temperature (DIRECT_UTILITY_ORDER), so 32.00 $/h stands there.

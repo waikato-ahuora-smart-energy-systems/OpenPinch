@@ -311,9 +311,10 @@ def warn_on_cooling_water_without_duty(targets) -> None:
                     getattr(water, f"{scale}minimum_temperature"),
                 )
             )
-            missed = min(
-                at_supply, sum(_duty(u, idx) for u in dearer), _limit(water, idx)
-            )
+            # What the other coolers take of it does not go to a dearer one.
+            to_dearer = sum(_duty(u, idx) for u in dearer)
+            to_others = sum(_duty(u, idx) for u in target.cold_utilities) - to_dearer
+            missed = min(at_supply - to_others, to_dearer, _limit(water, idx))
             if at_return > _UNMET_DEMAND_ABS_TOL or missed <= _UNMET_DEMAND_ABS_TOL:
                 continue
             others = ", ".join(f"{u.name} at {price[id(u)]:g} $/MWh" for u in dearer)

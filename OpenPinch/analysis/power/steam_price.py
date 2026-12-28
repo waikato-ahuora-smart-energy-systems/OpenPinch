@@ -5,7 +5,7 @@ from __future__ import annotations
 from functools import lru_cache
 from typing import NamedTuple
 
-from ...domain.configuration import Configuration
+from ...domain.configuration import T_CRIT, Configuration
 from ...domain.stream import Stream
 from .service import _condensing_temperature, _prepare_turbine_parameters
 from .steam_turbine import MultiStageSteamTurbine
@@ -33,9 +33,10 @@ class SteamMain(NamedTuple):
 
 def given_steam_main(utility: Stream, period_idx: int) -> SteamMain | None:
     """``utility`` as steam to buy in one period, or ``None`` for a hot water
-    loop: it gives most of its heat within 1 K."""
+    loop or hot oil: it gives most of its heat within 1 K, and in water's
+    saturation range, where steam condenses."""
     temperature = _condensing_temperature(utility, idx=period_idx)
-    if temperature is None:
+    if temperature is None or not 0.01 < temperature < T_CRIT:
         return None
     return SteamMain(
         temperature, float(utility.price[period_idx]), float(utility.emission_factor)
@@ -83,12 +84,18 @@ def turbine_inlet_steam(
     mains: list[SteamMain], config: Configuration
 ) -> SteamMain | None:
     """The one of ``mains`` whose price the turbine's inlet steam has: the
-    hottest that the turbine can feed, or ``None`` where it can feed none."""
+    hottest that the turbine can feed, the cheapest with its carbon of several
+    as hot, or ``None`` where it can feed none."""
     turbine = _turbine(config)
+    carbon = float(config.costing.carbon_price)
     fed = [
         main for main in mains if _work_per_heat(main.temperature, turbine) is not None
     ]
-    return max(fed, default=None)
+    return max(
+        fed,
+        key=lambda main: (main.temperature, -main.price - carbon * main.factor),
+        default=None,
+    )
 
 
 def _turbine(config: Configuration) -> tuple:

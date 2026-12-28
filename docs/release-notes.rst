@@ -73,8 +73,9 @@ Changed results
   power at 100, with an isentropic turbine at 0.75 from 90 bar and 450 C.
   Targets, heat pump searches and designs all use that price; a cogeneration
   target, which earns the power itself, bills the inlet steam. On the packaged
-  pulp mill the site's bill falls from 7,892 to 6,943 $/h. The switch used to
-  price nothing. It cannot be given to a single call; set it with
+  pulp mill the site's bill falls from 7,892 to 6,943 $/h. A main with a
+  ``maximum_heat_flow`` in a period sets no price but its own. The switch used
+  to price nothing. It cannot be given to a single call; set it with
   ``update_options``. The options that the price reads can: a call with another
   ``POWER_ELE_PRICE``, inlet or efficiency pays for its steam at them, and
   leaves the case its own price.

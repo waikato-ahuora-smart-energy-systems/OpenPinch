@@ -85,6 +85,44 @@ def test_only_steam_is_priced_at_its_power_and_only_with_a_turbine(enabled):
     assert (low[0] < high[0] < 40.0) is enabled
 
 
+def _limited(utility, *limits):
+    return utility | {"maximum_heat_flow": {"values": list(limits), "unit": "kW"}}
+
+
+def test_a_main_with_a_limit_prices_no_other_level():
+    # HP at 20 $/MWh may give 100 kW by day, and is not there by night. Power
+    # at 15 pays for no turbine. LP cost 20 $/MWh too, as if 100 kW of HP could
+    # feed all of it, and each period 20.00 $/h.
+    problem = _case(
+        [_stream("C", 20.0, 150.0, 1000.0)],
+        [_limited(_HP | {"price": 20.0}, 100.0, 0.0), _LP, _WATER],
+        POWER_ELE_PRICE=15.0,
+        PROBLEM_PERIOD_IDS=["day", "night"],
+    )
+
+    bills = [
+        float(problem.target.direct_heat_integration(period_id=period).utility_cost)
+        for period in ("day", "night")
+    ]
+
+    assert bills == pytest.approx([0.1 * 20.0 + 0.9 * 40.0, 40.0])
+
+
+def test_oil_hotter_than_steam_can_condense_is_no_steam_main():
+    # The oil gives its heat within 1 K at 389.5 degC, above water's critical
+    # point, so no valve lets it down to the steam mains at 40 $/MWh. They cost
+    # what the oil does, 25. Power at 30 pays for no turbine.
+    oil = _utility("Oil", "Hot", 390.0, 389.5, 25.0)
+
+    problem = _case(
+        [_stream("C", 20.0, 300.0, 10000.0)],
+        [oil, _HP, _LP, _WATER],
+        POWER_ELE_PRICE=30.0,
+    )
+
+    assert _prices(problem) == {"Oil": 25.0, "HP": 40.0, "LP": 40.0}
+
+
 @pytest.mark.parametrize("heat", [1e3, 1e4, 1e5])
 def test_steam_has_one_price_whatever_the_case_draws_of_it(heat):
     # The default model, Medina-Flores, makes 0.021, 0.144 and 0.192 kWh of
@@ -98,6 +136,35 @@ def test_steam_has_one_price_whatever_the_case_draws_of_it(heat):
     drawn = next(u for u in target.hot_utilities if u.name == "Steam")
     assert float(drawn.heat_flow.value) == pytest.approx(heat)
     assert float(drawn.price.value) == pytest.approx(28.129, abs=1e-3)
+
+
+def test_each_period_pays_and_emits_what_its_steam_does():
+    # A kWh of heat at 180 degC leaves 0.19785 kWh of power, and 0.8 of it with
+    # a mechanical efficiency of 0.8: w = 0.15828. Steam at 40 and 60 $/MWh and
+    # 0.2 kg/kWh then costs 1 + w of itself less w of power at 100 and 0.4.
+    # 1,000 kW emit 200 - 200 w kg/h, at 50 $/t, over 1,000 h/y.
+    steam = _utility("Steam", "Hot", 180.5, 180.0, None, emission_factor=0.2)
+    steam["price"] = {"values": [40.0, 60.0], "unit": "$/MWh"}
+    problem = _case(
+        [_stream("C", 20.0, 150.0, 1000.0)],
+        [steam, _WATER],
+        POWER_ETA_MECH=0.8,
+        COSTING_CARBON_PRICE=50.0,
+        COSTING_ELE_EMISSION_FACTOR=0.4,
+        COSTING_ANNUAL_OP_TIME=1000.0,
+        PROBLEM_PERIOD_IDS=["day", "night"],
+    )
+
+    day, night = _bill(problem, period_id="day"), _bill(problem, period_id="night")
+
+    power = 0.15828
+    emitted = 200.0 - 200.0 * power
+    assert day == pytest.approx(
+        (40.0 - 60.0 * power + 0.05 * emitted, emitted), abs=2e-3
+    )
+    assert night == pytest.approx(
+        (60.0 - 40.0 * power + 0.05 * emitted, emitted), abs=2e-3
+    )
 
 
 def _bill(problem, **call):

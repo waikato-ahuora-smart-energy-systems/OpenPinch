@@ -156,13 +156,18 @@ def _price_steam_at_its_power(
     factors = {id(u): [float(u.emission_factor)] * periods for u in given}
     for n in range(periods):
         mains = {id(u): main for u in given if (main := given_steam_main(u, n))}
-        for key, main in mains.items():
-            costs[key][n], factors[key][n] = steam_level_price(
-                main.temperature, list(mains.values()), config
-            )
-        inlet = turbine_inlet_steam(list(mains.values()), config)
+        # A main with a limit cannot feed all that the other levels may draw,
+        # so it sets no price but its own; one with a limit of 0 is not there.
+        unlimited = {id(u) for u in given if not _capped(u, n)}
         for u in given:
-            if inlet is not None and id(u) in mains:
+            if id(u) not in mains or _cap(u, n) <= 0.0:
+                continue
+            feeding = [mains[key] for key in mains if key in unlimited | {id(u)}]
+            costs[id(u)][n], factors[id(u)][n] = steam_level_price(
+                mains[id(u)].temperature, feeding, config
+            )
+            inlet = turbine_inlet_steam(feeding, config)
+            if inlet is not None:
                 entered = getattr(u, TURBINE_INLET, {})
                 setattr(u, TURBINE_INLET, entered | {n: (inlet.price, inlet.factor)})
     for u in given:

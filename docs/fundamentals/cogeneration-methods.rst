@@ -65,7 +65,10 @@ With inlet steam at 40 $/MWh, power at 100 $/MWh and an isentropic turbine at
 1.187 x 40 - 18.7 = 28.8 $/MWh.
 
 - The inlet steam has the price of the hottest given steam main that the
-  turbine can feed.
+  turbine can feed, and of several as hot the cheapest, carbon included.
+- A main with a ``maximum_heat_flow`` in a period sets the price of its own
+  level only, since it cannot feed all that the others may draw. One with a
+  limit of 0 is not there.
 - A level never costs more than the cheapest given main that is hot enough:
   steam can still pass a valve. That is its price where power is worth less
   than the inlet steam.

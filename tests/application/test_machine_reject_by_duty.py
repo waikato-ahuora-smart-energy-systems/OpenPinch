@@ -191,6 +191,18 @@ def test_a_condenser_is_drawn_where_it_warms_the_process():
     assert top == pytest.approx(condenser - 4.0, abs=1e-4)
 
 
+def test_an_evaporator_is_drawn_where_it_cools_the_process():
+    # As above on the cold side: at its own level plus HPR_DT_CONT.
+    problem = _problem(_stream("Feed water", 20, 160, 1400), HPR_DT_CONT=4.0)
+
+    target = problem.target.carnot_refrigeration(**_SHORT)
+
+    heat = target.pt[ProblemTableLabel.H_COLD_RFRG]
+    top = float(target.pt[ProblemTableLabel.T][heat == heat.max()].min())
+    evaporator = float(target.hpr_details.T_evap[0])
+    assert top == pytest.approx(evaporator + 4.0, abs=1e-4)
+
+
 def test_the_residual_case_bills_what_the_target_does():
     problem = _problem(_stream("Feed water", 20, 160, 1400))
     target = problem.target.carnot_refrigeration(**_SHORT)

@@ -66,6 +66,20 @@ def test_a_levels_carbon_follows_its_steam_and_its_power(carbon, answer):
     assert steam_level_price(180.0, mains, config) == pytest.approx(answer, abs=1e-4)
 
 
+@pytest.mark.parametrize("carbon", [0.0, 200.0])
+def test_of_two_mains_as_hot_the_turbine_takes_the_cheaper(carbon):
+    # The clean one costs 60 $/MWh, the other 40 and 0.2 kg/kWh: 80 with carbon
+    # at 200 $/t. The dearer one set the price, so a main that nobody needs
+    # made every level dearer.
+    fired, clean = SteamMain(250.0, 40.0, 0.2), SteamMain(250.0, 60.0, 0.0)
+    config = _config(COSTING_CARBON_PRICE=carbon)
+
+    found = steam_level_price(180.0, [fired, clean], config)
+
+    cheaper = clean if carbon else fired
+    assert found == steam_level_price(180.0, [cheaper], config)
+
+
 @pytest.mark.parametrize(
     ("mains", "temperature", "price"),
     [
