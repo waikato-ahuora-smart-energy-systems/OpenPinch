@@ -777,7 +777,7 @@ def test_the_default_cooler_is_warned_of_beside_the_chiller_it_stands_in_for():
         UserWarning,
         match=r"CU carries 190 kW at 100 \$/MWh.*CW is at its maximum_heat_flow, "
         r"700 kW; Brine is refrigeration at 180 \$/MWh, which does not take over "
-        r"from a cooler at its limit in a target \(a network design may\)",
+        r"from a cooler at its limit\)",
     ):
         problem.target.direct_heat_integration()
 

@@ -84,6 +84,12 @@ def site_utility_system(
     values = solver_arrays.arrays
     weights = tuple(float(w) for w in values["period_weights"])
     periods = len(weights)
+    chills = values.get("cu_chiller_period")
+    held = {
+        identity: tuple(n for n in range(periods) if chills[n][u])
+        for u, identity in enumerate(solver_arrays.utility_identities["cold_utilities"])
+        if chills is not None
+    }
     capacities = capacities or {}
 
     def side(short, axis, prefix, price_key):
@@ -166,6 +172,7 @@ def site_utility_system(
                 t_low=low,
                 dump_price=entry["price"],
                 dump_capacity=cap(entry),
+                held_periods=held.get(entry["identity"], ()),
             )
         )
         cold_members.append((entry["identity"], label))

@@ -135,6 +135,24 @@ def test_the_balance_of_fixed_loads_needs_no_model_of_ones_own():
     _closes(balance)
 
 
+def test_no_heat_is_let_down_to_a_chiller_that_is_held():
+    """The water takes 10 of 30 kW. The brine is held beside it, so the rest
+    goes to the dearer CU, by hand 10 x 5 + 20 x 100 = 2,050."""
+    water = _level("CW", "cold", 25.0, 20.0, dump=5.0)
+    levels = _levels(
+        CW=water.model_copy(update={"dump_capacity": (10.0,)}),
+        CU=_level("CU", "cold", 15.0, 10.0, dump=100.0),
+        BR=_level("BR", "cold", 5.0, 0.0, dump=15.0).model_copy(
+            update={"held_periods": (0,)}
+        ),
+    )
+
+    balance = _balance(levels, {}, {"CW": (30.0,)})
+
+    assert balance.level("BR").dump == pytest.approx(0.0, abs=1e-7)
+    assert balance.operating_cost == pytest.approx(2050.0, abs=1e-4)
+
+
 def test_a_network_is_priced_by_the_site_balance_of_its_own_duties():
     """A heater draws 30 kW of LPS and a cooler raises 10: the site buys
     the other 20 at 30 $, and that is the network's utility cost."""

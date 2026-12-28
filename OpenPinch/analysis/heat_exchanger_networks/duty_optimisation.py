@@ -669,6 +669,7 @@ class FixedStructureDutyExecutor:
 
         from .models.fixed_structure import FixedStructureModel
         from .solver.arrays import (
+            chiller_duties_of,
             default_duties_of,
             named_streams,
             nominal_approach_temperature,
@@ -712,6 +713,7 @@ class FixedStructureDutyExecutor:
                     ),
                     keep=named_streams(request.network),
                     taken=default_duties_of(problem, request.network),
+                    chilled=chiller_duties_of(problem, request.network),
                 ),
                 slice_labels(user_exchangers),
             )

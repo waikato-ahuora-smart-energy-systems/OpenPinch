@@ -50,13 +50,15 @@ class SiteBalancePeriod:
 
 def letdowns(levels: SiteUtilityLevels, n: int) -> list[tuple[int, int]]:
     """Each pair ``(h, l)`` where level h lies wholly above level l in
-    period ``n``."""
+    period ``n``, and l is not held there."""
     items = levels.levels
     return [
         (h, low)
         for h, upper in enumerate(items)
         for low, lower in enumerate(items)
-        if h != low and upper.t_low[n] >= lower.t_high[n]
+        if h != low
+        and upper.t_low[n] >= lower.t_high[n]
+        and n not in lower.held_periods
     ]
 
 

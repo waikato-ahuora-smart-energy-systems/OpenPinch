@@ -8,6 +8,7 @@ import math
 from collections.abc import Mapping
 from typing import Any
 
+from .._base import chillers as _chillers
 from .._base import default_utilities as _defaults
 from .._base import utility_caps as _caps
 from ..thermal_profiles import smooth_clip
@@ -96,6 +97,7 @@ def build_fixed_structure_equations(owner) -> None:
     _utility_limits(owner)
     if owner.minimisation_goal not in {"rating", "retrofit"}:
         _default_utility_limits(owner)
+        _chiller_limits(owner)
     if owner.minimisation_goal in {"total area", "total cost"}:
         _common_areas(owner)
     elif owner.minimisation_goal == "rating":
@@ -154,6 +156,35 @@ def _default_utility_limits(owner) -> None:
             ]
             if duties:
                 owner._at_least(most + LEVEL_BAND * max(1.0, most), _sum(duties))
+
+
+def _chiller_limits(owner) -> None:
+    """Hold a chiller beside a cooler with a limit to the heat of its stream
+    that no other cooler reaches, or what the network already gives it.
+
+    The structure is fixed, so a stream with no cooler free of limits keeps
+    the chiller: it has no other way out.
+    """
+    units = [(e, m) for e, m in enumerate(owner.spec.utilities) if m.side == COOLER]
+    for streams, chillers, n, most in _chillers.limits_on_streams(
+        owner, sorted({m.stream for _e, m in units})
+    ):
+        ways_out = {
+            m.stream
+            for m in (*owner.spec.utilities, *owner.spec.removed_utilities)
+            if m.side == COOLER
+            and m.utility not in chillers
+            and not math.isfinite(owner.Q_cu_max_period[n][m.utility])
+        }
+        duties = [
+            owner.q_u[n][e]
+            for e, m in units
+            if m.stream in ways_out.intersection(streams)
+            and m.utility in chillers
+            and not stream_off(owner, n, m)
+        ]
+        if duties:
+            owner._at_least(most + LEVEL_BAND * max(1.0, most), _sum(duties))
 
 
 def _period_variables(owner, n: int, start: Mapping[str, Any]) -> None:

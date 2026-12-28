@@ -25,8 +25,7 @@ Changed results
   air. It goes to the other coolers, then to the default ``CU``, and the
   warning says what the chiller would cost: with 1,400 kW to cool, water
   limited to 700 kW and a brine beside it, 73.50 $/h for 14.98, in process
-  targets as well. This holds for targets; a network design may still use the
-  chiller there.
+  targets as well. Network designs keep to it too (below).
 - Beyond the limit of the cheapest cooler, the price of cooling at the margin
   is that of the next cooler without a limit, before the default ``CU``.
 - No steam is bought to be sold by a target. Where an outlet pays more than steam costs
@@ -254,6 +253,17 @@ Heat exchanger networks
   streams 21 are cheaper, by up to 26 %, none is dearer, and 10 still lose some
   of their evolutions (44 before). The warning and the error now give the
   solver's reason. Streams without bends keep their figures.
+- **Changed results: a design does not use a chiller beyond the limit of a
+  cooler.** Where cooling water or air has a ``maximum_heat_flow``, the heat
+  beyond it goes to the other coolers and then to the default ``CU``, as in a
+  target, and the warning gives the chiller's price. The chiller keeps the heat
+  that no other cooler is cold enough for. With water limited to 300 kW, air
+  and a brine at hand, 900 kW from 45 to 31 degC cost 540,330 $/y of utilities,
+  as the target says, where the brine took 600 kW of them for 168,573. Down to
+  10 degC the brine still takes the 514 kW below the water's reach. Pinch
+  designs, evolution, the fit to every period, duty optimisation and sites keep
+  to it; a plant at hand may go on with the chiller duty it has, and a rating
+  or a retrofit leaves it as it is.
 - A stream in ``segments``, or given as a ``profile``, may be off in a period
   of several: give every segment no heat there. Such input was refused, and a
   stream in one line that was off in a period stopped every design over all

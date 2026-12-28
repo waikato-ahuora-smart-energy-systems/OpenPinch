@@ -480,6 +480,7 @@ class LocalSynthesisExecutor:
             taken=None
             if parent_problem is not None or task.method in _PINCH_DESIGN_METHODS
             else task.settings.get("default_utilities", {}),
+            chilled=task.settings.get("chillers"),
             keep={
                 *task.settings.get("default_utilities", ()),
                 *(

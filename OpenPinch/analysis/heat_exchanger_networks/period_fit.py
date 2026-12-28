@@ -384,10 +384,13 @@ def with_stream_end_utilities(
 
     def limited(side: str) -> np.ndarray:
         """Whether each utility's limit is, in some period, below all the heat
-        of the streams it could serve."""
+        of the streams it could serve, or a chiller is held beside such a one."""
         streams = values[f"{'cold' if side == 'hot' else 'hot'}_segment_duty_period"]
         limits = values["Q_hu_max_period" if side == "hot" else "Q_cu_max_period"]
-        return (limits < streams.sum(axis=(1, 2))[:, None]).any(axis=0)
+        held = (limits < streams.sum(axis=(1, 2))[:, None]).any(axis=0)
+        if side == "cold" and "cu_chiller_period" in values:
+            held |= values["cu_chiller_period"].any(axis=0)
+        return held
 
     recovery, heaters, coolers = [], [], []
     for exchanger in network.exchangers:

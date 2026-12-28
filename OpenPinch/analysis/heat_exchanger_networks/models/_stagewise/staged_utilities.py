@@ -16,6 +16,7 @@ from __future__ import annotations
 
 from .._base import approach as _approach
 from .._base import area as _area
+from .._base import chillers as _chillers
 from .._base import default_utilities as _defaults
 from .._base import values as _values
 from . import free_streams as _free
@@ -184,10 +185,12 @@ def _allowed(owner, side: str) -> list:
         ]
     without = _defaults.streams_without_defaults(owner, side)
     defaults = _defaults.held_defaults(owner, side)
+    idle = _chillers.idle_chillers(owner) if side == "cold" else ()
     flags = [
         [
             _defaults.staged_unit_fits(owner, side, s, u)
             and not (s in without and u in defaults)
+            and (s, u) not in idle
             for u in range(utilities)
         ]
         for s in range(streams)

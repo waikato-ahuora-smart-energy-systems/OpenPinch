@@ -340,8 +340,7 @@ def _why_not_more(utility, idx: int, given) -> str:
     if idx in getattr(utility, CHILLER, ()) and any(map(at_limit, given)):
         return (
             f"{utility.name} is refrigeration at {_price_at(utility, idx):g} $/MWh, "
-            "which does not take over from a cooler at its limit in a target "
-            "(a network design may)"
+            "which does not take over from a cooler at its limit"
         )
     return f"{utility.name}'s temperatures do not fit the rest of the demand"
 

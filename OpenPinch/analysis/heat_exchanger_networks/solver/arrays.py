@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any
@@ -18,6 +18,7 @@ from ....domain.zone import Zone
 from ...economics import compute_capital_recovery_factor
 from ...targeting.utilities import (
     _UNMET_DEMAND_ABS_TOL,
+    CHILLER,
     _outside_air_duty,
     accounted_emission_factor,
     is_default_utility,
@@ -160,6 +161,7 @@ def problem_to_solver_arrays(
     target_approach: float | None = None,
     keep: Collection[str] = (),
     taken: Mapping[str, Mapping[str, Sequence[float]]] | None = None,
+    chilled: Mapping[str, Mapping[str, Sequence[float]]] | None = None,
 ) -> PreparedSolverArrays:
     """Build the private solver-array data from a prepared ``PinchProblem``.
 
@@ -170,7 +172,8 @@ def problem_to_solver_arrays(
     whatever the target says: a network at hand runs on them, as a site's may
     on one that only a process of it needs. ``taken`` holds the duty (kW) per
     period that the network at hand takes from a default on each stream, by
-    the default's key and the stream's; it may keep them.
+    the default's key and the stream's; it may keep them. ``chilled`` holds the
+    same for its chillers.
 
     The adapter intentionally accepts only a live ``PinchProblem`` so raw fixture
     rows, raw ``TargetInput`` dictionaries, heat exchanger network schemas, cached
@@ -239,9 +242,10 @@ def problem_to_solver_arrays(
             if taken is not None:
                 # A network at hand: its streams are held one by one.
                 arrays["default_per_stream"] = np.ones(1, dtype=int)
+            given = [u for _key, u, _record in items if not is_default_utility(u)]
             arrays[f"default_{'heater' if hot else 'cooler'}_period"] = (
-                _heat_for_defaults(
-                    items,
+                _heat_beyond_reach(
+                    lambda _n, _s, given=given: given,
                     cold_items if hot else hot_items,
                     num_periods,
                     approach=dTmin if target_approach is None else target_approach,
@@ -287,6 +291,22 @@ def problem_to_solver_arrays(
             cold=[key for key, _, _ in cold_items],
             hot_utilities=[key for key, _, _ in hot_utility_items],
             cold_utilities=[key for key, _, _ in cold_utility_items],
+        )
+    )
+    arrays.update(
+        _chiller_arrays(
+            problem,
+            cold_utility_items,
+            hot_items,
+            num_periods,
+            # Cold enough at the case's own contributions is cold enough: a
+            # larger multiplier does not hand the heat to the chiller.
+            approach=min(
+                dTmin if target_approach is None else target_approach,
+                nominal_approach_temperature(config, 1.0),
+            ),
+            forbidden=arrays.get("forbidden_cu"),
+            taken=chilled or {},
         )
     )
 
@@ -1142,12 +1162,25 @@ def default_duties_of(
 ) -> dict[str, dict[str, tuple[float, ...]]]:
     """The duty (kW) per period each default utility of ``problem`` gives each
     stream of ``network``, by the utility's name and the stream's."""
+    return _duties_of(problem, network, is_default_utility)
+
+
+def chiller_duties_of(
+    problem: PreparedProblem, network
+) -> dict[str, dict[str, tuple[float, ...]]]:
+    """``default_duties_of`` for the chillers of ``problem``."""
+    return _duties_of(problem, network, lambda u: bool(getattr(u, CHILLER, ())))
+
+
+def _duties_of(
+    problem: PreparedProblem, network, wanted: Callable[[Stream], bool]
+) -> dict[str, dict[str, tuple[float, ...]]]:
     zone = problem.master_zone
-    defaults = {
+    names = {
         key
         for utilities in (zone.hot_utilities, zone.cold_utilities)
         for key, utility in utilities.items()
-        if is_default_utility(utility)
+        if wanted(utility)
     }
     duties: dict[str, dict[str, tuple[float, ...]]] = {}
     for e in network.exchangers:
@@ -1155,7 +1188,7 @@ def default_duties_of(
             (e.source_stream, e.sink_stream),
             (e.sink_stream, e.source_stream),
         ):
-            if utility in defaults:
+            if utility in names:
                 own = tuple(float(state.duty) for state in e.period_states)
                 before = duties.setdefault(utility, {}).get(stream, (0.0,) * len(own))
                 duties[utility][stream] = tuple(a + b for a, b in zip(before, own))
@@ -1238,8 +1271,83 @@ def _backup_limits(
     return limits
 
 
-def _heat_for_defaults(
+def _chiller_arrays(
+    problem: PreparedProblem,
     utilities: list[_PreparedItem],
+    streams: list[_PreparedItem],
+    periods: int,
+    *,
+    approach: float,
+    forbidden: np.ndarray | None,
+    taken: Mapping[str, Mapping[str, Sequence[float]]],
+) -> dict[str, np.ndarray]:
+    """The chillers that stand beside a cooler with a limit, and the most heat
+    (kW) each hot stream may give them, by period; nothing without any.
+
+    A chiller does not take over from a cooler at its limit (the user,
+    2026-12-27): it takes what no other given cooler reaches on the stream, or
+    what a network at hand already gives it (``taken``). Where the target
+    leaves the chillers more than that comes to, a cooler's outlet is in the
+    way, and the streams share the target's duty (``chiller_rest_period``).
+    """
+
+    from .pinch_design_decomposition import _calculate_openpinch_targets
+
+    chills = np.zeros((periods, len(utilities)), dtype=int)
+    for n in range(periods):
+        row = [n in getattr(u, CHILLER, ()) for _key, u, _record in utilities]
+        if any(
+            _has_binding_cap(problem, u, periods=(n,))
+            for (_key, u, _record), chiller in zip(utilities, row, strict=True)
+            if not chiller
+        ):
+            chills[n] = row
+    if not chills.any():
+        return {}
+
+    def others(n: int, s: int) -> list[Stream]:
+        return [
+            stream
+            for u, (_key, stream, _record) in enumerate(utilities)
+            if not chills[n, u]
+            and not is_default_utility(stream)
+            and not (forbidden is not None and forbidden[u][s])
+        ]
+
+    heat = _heat_beyond_reach(
+        others,
+        streams,
+        periods,
+        approach=approach,
+        zone=problem.master_zone,
+        taken=taken,
+        sign=-1.0,
+        by_outlet=False,
+    )
+    keys = [key for key, _u, _record in utilities]
+    rest = np.full(periods, np.inf)
+    for target in _calculate_openpinch_targets(
+        problem,
+        dTmin=approach,
+        hot_utilities=tuple(
+            key for key, _u in problem.master_zone.hot_utilities.items()
+        ),
+        cold_utilities=tuple(keys),
+    ):
+        n = target.period_idx
+        duty = float(np.dot(chills[n], target.cold_utility_level_targets))
+        if duty > heat[n].sum() + _UNMET_DEMAND_ABS_TOL:
+            rest[n] = duty
+    heat[~chills.any(axis=1)] = np.inf
+    return {
+        "cu_chiller_period": chills,
+        "chiller_heat_period": heat,
+        "chiller_rest_period": rest,
+    }
+
+
+def _heat_beyond_reach(
+    given: Callable[[int, int], Sequence[Stream]],
     streams: list[_PreparedItem],
     periods: int,
     *,
@@ -1247,16 +1355,18 @@ def _heat_for_defaults(
     zone: Zone,
     taken: Mapping[str, Mapping[str, Sequence[float]]],
     sign: float,
+    by_outlet: bool = True,
 ) -> np.ndarray:
-    """``[period][stream]``: the heat (kW) of each process stream that no
-    given utility serves at ``approach``, or what a default already gives it
-    (``taken``) where that is more.
+    """``[period][stream]``: the heat (kW) of each process stream that none of
+    the utilities ``given`` for it (period, stream index) serves at
+    ``approach``, or what a network at hand already gives the utilities held
+    to it (``taken``) where that is more.
 
     A given utility serves a stream up to its supply temperature less the
     pair's approach, and not at all where its outlet does not clear the
-    stream's supply. ``sign`` is 1 for hot utilities on cold streams and -1
-    for cold ones on hot streams, so that heat is hard to reach at the high
-    end of either.
+    stream's supply (unless ``by_outlet`` is off). ``sign`` is 1 for hot
+    utilities on cold streams and -1 for cold ones on hot streams, so that
+    heat is hard to reach at the high end of either.
     """
 
     def contribution(stream, parent, n):
@@ -1271,7 +1381,6 @@ def _heat_for_defaults(
     def level(value, n):
         return sign * _value(value, "K", period_idx=n)
 
-    given = [u for _key, u, _record in utilities if not is_default_utility(u)]
     heat = np.zeros((periods, len(streams)))
     for s, (key, stream, _record) in enumerate(streams):
         for n in range(periods):
@@ -1280,13 +1389,14 @@ def _heat_for_defaults(
                 if duty <= tol:
                     continue
                 reach = -np.inf
-                for utility in given:
+                for utility in given(n, s):
                     least = pair_minimum_approach(
                         contribution(piece, stream, n),
                         contribution(utility, utility, n),
                     )
                     outlet = sign * _utility_solver_target(utility, zone, period_idx=n)
-                    if outlet - level(stream.supply_temperature, n) >= least - tol:
+                    clears = outlet - level(stream.supply_temperature, n) >= least - tol
+                    if clears or not by_outlet:
                         supply = level(utility.supply_temperature, n)
                         reach = max(reach, supply - least)
                 start = level(piece.supply_temperature, n)
@@ -1328,15 +1438,18 @@ def _ordered_utility_items(
     ]
 
 
-def _has_binding_cap(problem: PreparedProblem, utility: Stream) -> bool:
-    """Whether a utility's ``maximum_heat_flow`` is, in some period, below
-    all the heat of the streams it could serve. A larger one holds nothing."""
+def _has_binding_cap(
+    problem: PreparedProblem, utility: Stream, periods: Iterable[int] | None = None
+) -> bool:
+    """Whether a utility's ``maximum_heat_flow`` is, in some period (of
+    ``periods``), below all the heat of the streams it could serve. A larger
+    one holds nothing."""
     if getattr(utility, "maximum_heat_flow", None) is None:
         return False
     zone = problem.master_zone
     hot = utility.stream_type == StreamType.Hot.value
     streams = zone.cold_streams if hot else zone.hot_streams
-    for n in range(len(zone.period_ids or {"0": 0})):
+    for n in periods or range(len(zone.period_ids or {"0": 0})):
         cap = _optional_value(utility.maximum_heat_flow, "kW", period_idx=n)
         heat = sum(
             _value(stream.heat_flow, "kW", period_idx=n)

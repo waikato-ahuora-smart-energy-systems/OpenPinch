@@ -24,7 +24,9 @@ class SiteUtilityLevel(BaseModel):
     (``None`` for no bound), ``dump_capacity`` that rejected; on a both level
     each stands by itself. ``t_high`` and ``t_low`` span the level's
     temperatures per period; in a period heat is let down from one level to
-    another only when the first lies wholly above the second.
+    another only when the first lies wholly above the second, and to none in
+    its ``held_periods`` (indices): a chiller beside a cooler with a limit takes
+    only what the processes give it.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -37,6 +39,7 @@ class SiteUtilityLevel(BaseModel):
     dump_price: tuple[float, ...] | None = None
     import_capacity: tuple[float | None, ...] | None = None
     dump_capacity: tuple[float | None, ...] | None = None
+    held_periods: tuple[int, ...] = ()
 
     @model_validator(mode="after")
     def _check(self) -> SiteUtilityLevel:

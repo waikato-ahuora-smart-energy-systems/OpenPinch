@@ -5,6 +5,7 @@ from __future__ import annotations
 import numpy as np
 
 from .._base import approach as _approach
+from .._base import chillers as _chillers
 from .._base import default_utilities as _defaults
 from .._base import piecewise as _piecewise
 from . import free_streams as _free
@@ -176,6 +177,8 @@ def set_preprocessing(owner) -> None:
                 if forbidden[i][j]:
                     owner.z_feasible[i][j] = [0] * owner.S
     owner.z_hu_feasible, owner.z_cu_feasible = _defaults.match_feasibility(owner)
+    for s, u in _chillers.idle_chillers(owner):
+        owner.z_cu_feasible[s][u] = 0
     _free.refuse_unsupported(owner)
 
 
