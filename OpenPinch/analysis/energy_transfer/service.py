@@ -37,6 +37,7 @@ def run_energy_transfer_analysis_service(
             refresh_args=runtime_args,
             compare_args=compare_args,
             refresh_services=refresh_services,
+            named=explicit_target_type is not None,
         )
         if target is None:
             if explicit_target_type is not None:

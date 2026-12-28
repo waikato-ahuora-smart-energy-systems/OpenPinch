@@ -296,6 +296,35 @@ def idle_period_weight(zone: Zone, period_cases) -> float:
     )
 
 
+def idle_period_utilities(
+    zone: Zone, period_cases, *, is_direct: bool, args: dict | None = None
+) -> tuple[float, float]:
+    """What the periods without a prepared case pay for their utilities
+    ($/y) and emit with them (t/y), each at its share of the schedule: their
+    base targets' cost and emissions."""
+    prepared = {str(case.period_id) for case in period_cases}
+    weights = _canonical_period_weights(zone)
+    hourly = emissions = 0.0
+    with _preserved_zone_targets(zone):
+        for period_id, period_idx in _canonical_period_items(zone):
+            if period_id in prepared:
+                continue
+            base_target = _compute_hpr_base_target_for_period(
+                zone=zone,
+                period_args=_period_args(
+                    args, period_id=period_id, period_idx=period_idx
+                ),
+                is_direct=is_direct,
+            )
+            hourly += weights[period_id] * float(base_target.utility_cost)
+            emissions += weights[period_id] * float(
+                base_target.utility_emissions.to("t/y").value
+            )
+    hours = float(zone.config.costing.annual_op_time)
+    year = sum(weights.values())
+    return hourly * hours / year, emissions / year
+
+
 def _canonical_period_weights(zone: Zone) -> dict[str, float]:
     items = _canonical_period_items(zone)
     flat_weights = resolve_period_weights(

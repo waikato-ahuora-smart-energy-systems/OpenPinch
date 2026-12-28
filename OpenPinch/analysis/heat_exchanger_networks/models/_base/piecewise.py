@@ -18,6 +18,20 @@ def _register_piecewise_mapping(model, mapping) -> None:
         model._piecewise_active_mappings.append(mapping)
 
 
+def _a_utility_pays(model) -> bool:
+    """Whether a utility, or a segment of one, has a negative price, so a
+    cost can be negative."""
+    arrays = getattr(getattr(model, "solver_arrays", None), "arrays", {})
+    prices = [
+        *(getattr(model, name, ()) for name in ("hu_cost_period", "cu_cost_period")),
+        *(
+            arrays.get(f"{side}_utility_segment_price_period", ())
+            for side in ("hot", "cold")
+        ),
+    ]
+    return any(bool(np.any(np.asarray(values) < 0.0)) for values in prices)
+
+
 def _utility_cost_expression(
     model,
     side: str,
@@ -51,10 +65,11 @@ def _utility_cost_expression(
         lb=0.0,
         ub=profile.total_duty,
     )
+    # A credit's cumulative cost falls, so its least need not be the first.
     cost = model.m.Var(
         value=0.0,
-        lb=0.0,
-        ub=float(profile.cumulative_costs[-1]),
+        lb=float(min(profile.cumulative_costs)),
+        ub=float(max(profile.cumulative_costs)),
     )
     model.m.Equation(coordinate == heat_duty)
     _register_piecewise_mapping(

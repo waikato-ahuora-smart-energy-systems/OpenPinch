@@ -50,7 +50,9 @@ def test_a_multiperiod_case_renders(tmp_path):
 
     app = tmp_path / "app.py"
     app.write_text(
-        _APP.replace("basic_pinch.json", "crude_preheat_train_multiperiod.json")
+        _APP.replace(
+            "basic_pinch.json", "crude_preheat_train_multiperiod.json"
+        ).replace("integration()", 'integration(period_id="turndown")')
     )
     test = AppTest.from_file(str(app), default_timeout=300)
 

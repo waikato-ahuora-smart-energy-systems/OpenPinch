@@ -7,7 +7,7 @@ from typing import Any, Tuple
 
 import numpy as np
 
-from ..domain.configuration import tol
+from ..domain.configuration import heat_resolution
 from ..domain.enums import PenaltyForm
 from ..domain.value_coercion import coerce_period_index
 
@@ -100,9 +100,13 @@ def delta_with_zero_at_start(x: np.ndarray) -> np.ndarray:
 
 
 def delta_vals(x: np.ndarray, descending_vals: bool = True) -> np.ndarray:
-    """Compute difference between successive entries in a column."""
+    """Compute difference between successive entries in a column.
+
+    A difference within ``heat_resolution`` of the column is rounding: 1e-6,
+    or a millionth of its largest entry where that is less.
+    """
     deltas = x[:-1] - x[1:] if descending_vals else x[1:] - x[:-1]
-    deltas[np.abs(deltas) <= tol] = 0.0
+    deltas[np.abs(deltas) <= heat_resolution(x)] = 0.0
     return deltas
 
 

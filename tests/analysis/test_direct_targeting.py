@@ -692,6 +692,75 @@ def test_direct_target_reports_utility_cost_of_its_utilities() -> None:
     assert target.utility_cost == pytest.approx(32.5, rel=1e-6)
 
 
+def test_utilities_reach_every_temperature_with_assisted_and_vertical_on() -> None:
+    # Hot streams less cold streams, summed down the shifted temperatures: the
+    # net was taken against the vertical curve, which left LP steam with heat
+    # that MP has to give above 115 degC, 25 kW short.
+    streams = [
+        ("C1", 80.0, 210.0, 2400.0),
+        ("H1", 110.0, 70.0, 700.0),
+        ("C2", 40.0, 250.0, 1800.0),
+        ("H2", 190.0, 100.0, 1200.0),
+    ]
+    utilities = [
+        ("Oil", "Hot", 420.0, 419.0, 45.0),
+        ("HP", "Hot", 230.0, 229.9, 30.0),
+        ("MP", "Hot", 170.0, 169.9, 22.0),
+        ("LP", "Hot", 120.0, 119.9, 12.0),
+        ("CW", "Cold", 18.0, 19.0, 2.0),
+    ]
+    target = PinchProblem(
+        {
+            "streams": [
+                {
+                    "zone": "P",
+                    "name": name,
+                    "t_supply": {"value": supply, "unit": "degC"},
+                    "t_target": {"value": end, "unit": "degC"},
+                    "heat_flow": {"value": duty, "unit": "kW"},
+                    "dt_cont": {"value": 5.0, "unit": "K"},
+                }
+                for name, supply, end, duty in streams
+            ],
+            "utilities": [
+                {
+                    "name": name,
+                    "type": side,
+                    "t_supply": {"value": supply, "unit": "degC"},
+                    "t_target": {"value": end, "unit": "degC"},
+                    "dt_cont": {"value": 5.0, "unit": "K"},
+                    "price": {"value": price, "unit": "$/MWh"},
+                }
+                for name, side, supply, end, price in utilities
+            ],
+            "options": {
+                "DIRECT_ASSISTED_HT_ENABLED": True,
+                "DIRECT_VERTICAL_GCC_ENABLED": True,
+            },
+        }
+    ).target.direct_heat_integration()
+
+    duties = {
+        u.name: float(u.heat_flow.value)
+        for u in (*target.hot_utilities, *target.cold_utilities)
+    }
+    everything = streams + [
+        (name, supply, end, duties[name]) for name, _, supply, end, _ in utilities
+    ]
+
+    def net_heat_above(level: float) -> float:
+        total = 0.0
+        for _, supply, end, duty in everything:
+            shift = -5.0 if supply > end else 5.0
+            low, high = sorted((supply + shift, end + shift))
+            given_off = np.clip((high - level) / (high - low), 0.0, 1.0) * duty
+            total += given_off if supply > end else -given_off
+        return total
+
+    levels = [t + s for _, *ends, _ in everything for t in ends for s in (-5.0, 5.0)]
+    assert min(map(net_heat_above, levels)) == pytest.approx(0.0, abs=1e-6)
+
+
 def test_area_target_total_cost_adds_annual_utility_cost_to_capital() -> None:
     """Yee and Grossmann: no discounting over one year, 1000 h operation."""
     problem = PinchProblem(

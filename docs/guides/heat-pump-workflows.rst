@@ -29,8 +29,9 @@ One Gateway for Every Cycle
        search=HprSearchLimits(restarts=1),  # evaluations=... for the others
    )
 
-- ``load`` takes exactly one of ``fraction``, ``duty`` (kW) or
-  ``period_loads`` (kW by period).
+- ``load`` takes exactly one of ``fraction``, ``duty`` or ``period_loads`` (by
+  period). A bare duty is in the case's ``INPUT_UNIT_HEAT_FLOW`` (kW by
+  default); ``{"value": 0.4, "unit": "MW"}`` carries its own unit.
 - ``cycle_options`` are the cycle's own: efficiencies for Carnot cycles;
   refrigerants, compressor model and simulation backend for vapour
   compression; MVR fluids, stages and motor efficiency for an MVR cascade.
@@ -108,7 +109,8 @@ than its selected ceiling if utilities are cheaper. Inspect
 ``heat_pump.hpr_load`` for available, selected and achieved service, cycle duties,
 work and separate ambient exchanges (kW). Zero selected load returns no HPR target.
 Use ``load_duty`` for an absolute duty or ``period_loads`` for per-period duties
-instead of ``load_fraction``; these selectors are mutually exclusive. As
+instead of ``load_fraction``; these selectors are mutually exclusive. Typed in a
+call, a duty is in the case's ``INPUT_UNIT_HEAT_FLOW`` or carries its unit. As
 options they are ``HPR_LOAD_MODE`` (``"fraction"``, ``"duty"`` or
 ``"period_values"``) with ``HPR_LOAD_FRACTION``, ``HPR_LOAD_DUTY`` (kW) or
 ``HPR_LOAD_PERIOD_VALUES`` (kW for each period name). A duty above what the
@@ -412,8 +414,8 @@ knowing when a result looks odd:
   and the operation of a machine shared by periods, from a Carnot-model
   placement. Turn it off only to test whether a result depends on its start.
 - ``HPR_RHO_PENALTY`` (10) weighs a broken constraint against the duty in the
-  search. Raise it if a returned design misses its duty slightly; a high
-  value makes the search harder.
+  search. The default already holds the duty to within about 0.01 kW, so
+  there is seldom a reason to raise it; a high value makes the search harder.
 
 TESPy Targeting and a Target-Owned Map
 --------------------------------------
@@ -494,7 +496,10 @@ duty; otherwise that duty is the fixed reference capacity. Likewise a request
 without ``motor_efficiency`` takes the target's (``HPR_ETA_MOTOR`` for a
 CoolProp vapour compression target), so the map's ``electric_power`` at the
 design point equals the target's electric work; a TESPy target maps shaft
-power (1.0). The returned schema
+power (1.0). A map is refused whole when one point cannot be simulated or
+breaks a limit the target was held to: ``HprMapGenerationError`` names the
+first such point and the limit, and its ``diagnostics`` attribute lists them
+all. The returned schema
 contains active operating points only. OpenUtility or another MILP package can
 consume ``plain_json_data`` without importing OpenPinch.
 
@@ -533,8 +538,9 @@ design:
    weighted = periods.summary_frame(include_weighted_average=True)
 
 For one installed design optimized across every period, enable the shared-design
-mode on a scalar target call. ``period_id`` identifies the reporting period; it
-does not reduce the optimization to that period:
+mode on a scalar target call. ``period_id`` identifies the reporting period (the
+first by default, without a warning); it does not reduce the optimization to
+that period:
 
 .. code-block:: python
 
@@ -568,8 +574,9 @@ condenser, one evaporator, three periods and 50 evaluations a target takes about
 operation within those sizes. A running compressor moves at least
 ``HPR_TURNDOWN_DUTY`` of its installed volume flow and keeps at least
 ``HPR_TURNDOWN_PRESSURE_RATIO`` of its design pressure ratio (both 0.25 by
-default); a period with no such operation runs without the machine, on its
-utilities. The machine's capital is charged once, in the year's figures
+default); a period with no such operation, or in which running costs more than
+it saves, runs without the machine, on its utilities. Under payback the machine
+runs in every period that can run it. The machine's capital is charged once, in the year's figures
 (``weighted_output``), and a machine no period can run is no heat pump. A
 shared Carnot machine is operated the same way, level by level, each period
 running within its sizes or idling. It is sized from the peak of the periods'
@@ -610,6 +617,17 @@ Process MVR
 
 Adding, activating, or deactivating a component invalidates target results.
 Run the desired target method again before reading summaries or plots.
+
+While the component is active its compressor's electricity, at
+``COSTING_HPR_ELE_PRICE`` with the carbon price on its CO2, is in the
+``utility_cost`` of every target of the zones it serves, and its CO2 in their
+``utility_emissions``. The target above costs 8.24 $/h: 3.02 for its utilities
+and 5.22 for 52.2 kW. ``process_component_work_target`` is that work;
+``work_target`` is only what a turbine makes. A network designed, rated or
+retrofitted on the problem holds the electricity in its utility cost and total,
+and records it as ``process_component_work`` and
+``process_component_electricity_cost``. The compressor's capital is not priced:
+an area target or a network warns that its total leaves it out.
 
 See notebooks 08 through 11 in :doc:`../examples/notebook-series`.
 

@@ -48,3 +48,16 @@ def test_the_networks_total_rises_by_the_heat_pumps_annual_cost():
     assert priced.capital_cost == 126_000.0
     assert _check_cost_consistency(priced) == []
     assert designed.total_annual_cost == 168_600.0
+
+
+def test_the_networks_objective_rises_with_the_total_it_is():
+    # A designed network's objective is its total annual cost. It stayed
+    # behind, so by it a network with a machine read cheaper than one without
+    # (join review J19).
+    designed = HeatExchangerNetwork(
+        objective_value=168_600.0, total_annual_cost=168_600.0
+    )
+
+    priced = network_with_heat_pumps(designed, (HEAT_PUMP,))
+
+    assert priced.objective_value == priced.total_annual_cost

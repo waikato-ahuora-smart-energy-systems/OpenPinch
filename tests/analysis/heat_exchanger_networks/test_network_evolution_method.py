@@ -24,7 +24,31 @@ from OpenPinch.domain.enums import HeatExchangerKind, StreamID
 from OpenPinch.domain.heat_exchanger import HeatExchanger
 from OpenPinch.domain.heat_exchanger_network import HeatExchangerNetwork
 from OpenPinch.domain.heat_exchanger_period_state import HeatExchangerPeriodState
+from tests.analysis.heat_exchanger_networks.heat_pump_levels_case import (
+    solvers_available,
+)
 from tests.support.paths import FIXTURES_ROOT
+
+
+@pytest.mark.synthesis
+@pytest.mark.solver
+@pytest.mark.skipif(not solvers_available(), reason="needs ipopt and pyomo")
+def test_two_equal_halves_are_designed_as_well_as_one_period() -> None:
+    # Evolution refused the 5-unit network over the area a removed cooler kept
+    # from its parent, and returned 154,853.86 $/y with 6 units.
+    name = "Four-stream-Yee-and-Grossmann-1990-1.json"
+    case = PinchProblem(name).to_problem_json()
+    case["options"] = {
+        **(case.get("options") or {}),
+        "PROBLEM_PERIOD_IDS": ["a", "b"],
+        "PROBLEM_PERIOD_WEIGHTS": [0.5, 0.5],
+    }
+
+    view = PinchProblem(case).design.heat_exchanger_network(design_basis="all")
+
+    assert view.selected_network.total_annual_cost == pytest.approx(
+        154_435.90, rel=1e-5
+    )
 
 
 def test_network_evolution_method_builds_retrofit_seeded_tasks() -> None:

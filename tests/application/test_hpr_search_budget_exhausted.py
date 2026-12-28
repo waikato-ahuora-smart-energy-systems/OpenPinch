@@ -57,12 +57,17 @@ def test_a_designed_and_operated_search_stopped_by_its_budget_says_so():
     with pytest.warns(UserWarning, match="evaluation budget"):
         target = problem.target.vapour_compression_heat_pump(
             period_id="base",
-            options={"HPR_MULTIPERIOD_OPTIMIZATION_ENABLED": True},
+            options={
+                "HPR_MULTIPERIOD_OPTIMIZATION_ENABLED": True,
+                "HPR_SIZE_SEARCH_EVALUATIONS": 0,
+            },
             refrigerants=["water"],
             load_fraction=0.25,
             condensers=1,
             evaporators=1,
-            maximum_evaluations=10,
+            # At 10 evaluations a small change of the case leaves no period a
+            # heat pump.
+            maximum_evaluations=50,
         )
 
     assert target.hpr_details.search_budget_exhausted is True
@@ -97,10 +102,10 @@ def test_an_operation_that_ran_out_before_fitting_says_so(monkeypatch):
 
 def test_an_operation_search_stopped_by_its_budget_says_so(monkeypatch):
     # Each period's operation of the installed machine is a search of its
-    # own. At 10 evaluations no search here runs out, so only the operations
-    # are made to report it.
+    # own. Only the operations report a budget that ran out here: the periods'
+    # own designs, whose searches may run out too, are made not to.
     from OpenPinch.analysis.heat_pumps import optimisation_adapter
-    from OpenPinch.analysis.heat_pumps._multiperiod import operation
+    from OpenPinch.analysis.heat_pumps._multiperiod import design_and_operate, operation
     from OpenPinch.contracts.hpr import HPRFailureCategory
 
     search = operation.run_hpr_candidate_search
@@ -117,17 +122,21 @@ def test_an_operation_search_stopped_by_its_budget_says_so(monkeypatch):
         )
 
     monkeypatch.setattr(operation, "run_hpr_candidate_search", exhausted)
+    monkeypatch.setattr(design_and_operate, "search_exhausted", lambda _found: False)
     problem = PinchProblem("crude_preheat_train_multiperiod.json", project_name="x")
 
     with pytest.warns(UserWarning, match="evaluation budget"):
         target = problem.target.vapour_compression_heat_pump(
             period_id="base",
-            options={"HPR_MULTIPERIOD_OPTIMIZATION_ENABLED": True},
+            options={
+                "HPR_MULTIPERIOD_OPTIMIZATION_ENABLED": True,
+                "HPR_SIZE_SEARCH_EVALUATIONS": 0,
+            },
             refrigerants=["water"],
             load_fraction=0.25,
             condensers=1,
             evaporators=1,
-            maximum_evaluations=10,
+            maximum_evaluations=50,
         )
 
     assert target.hpr_details.search_budget_exhausted is True

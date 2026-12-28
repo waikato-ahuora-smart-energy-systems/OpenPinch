@@ -67,6 +67,7 @@ def _get_multiperiod_post_process(owner) -> None:
     )
     owner.n_units = owner.n_recovery_units + owner.n_hu_units + owner.n_cu_units
 
+    _set_solved_approaches(owner, q_r)
     # An inactive match has no log-mean, so its approaches are not read: on
     # a large network nearly every slot is inactive.
     owner.LMTD_r_by_period = [
@@ -146,6 +147,47 @@ def _get_multiperiod_post_process(owner) -> None:
 
     owner.TAC_model = owner.solver_run.objective_value
     owner.TAC = owner.capital_cost_value + owner.weighted_operating_cost_value
+
+
+def _set_solved_approaches(owner, q_r) -> None:
+    """Raise a running match's approaches to its solved temperatures' own.
+
+    The model only bounds an approach by the temperature difference at that
+    end, so the solver may leave it smaller where area is free or where
+    another period sets the shared area. Areas, dQ/dA and the extracted
+    network then read the true differences. One a solver tolerance above its
+    difference is kept.
+    """
+
+    hot_mids = getattr(owner, "T_h_mid_by_period", owner.T_h_by_period)
+    cold_mids = getattr(owner, "T_c_mid_by_period", owner.T_c_by_period)
+    for n in range(owner.N_periods):
+        for i in range(owner.I):
+            for j in range(owner.J):
+                for k in range(owner.S):
+                    if q_r[n][i][j][k] <= owner.tol:
+                        continue
+                    if owner.non_isothermal_model:
+                        hot_outlet = owner.T_h_out_x_by_period[n][i][j][k]
+                        cold_outlet = owner.T_c_out_y_by_period[n][j][i][k]
+                    else:
+                        hot_outlet = hot_mids[n][i][k + 1]
+                        cold_outlet = cold_mids[n][j][k]
+                    for theta, hot, cold in (
+                        (
+                            owner.theta_1_by_period[n][i][j],
+                            owner.T_h_by_period[n][i][k],
+                            cold_outlet,
+                        ),
+                        (
+                            owner.theta_2_by_period[n][i][j],
+                            hot_outlet,
+                            owner.T_c_by_period[n][j][k + 1],
+                        ),
+                    ):
+                        difference = _value(hot) - _value(cold)
+                        if _value(theta[k]) < difference:
+                            theta[k].set_value(difference, skip_validation=True)
 
 
 def period_weighted_dqda(owner, q_r) -> list[list[list[float]]]:

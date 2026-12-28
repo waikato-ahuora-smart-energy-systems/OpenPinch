@@ -336,7 +336,8 @@ def test_workspace_supports_advanced_workflows_on_real_cases():
 
     target = case.target.carnot_heat_pump(
         load_fraction=0.25,
-        maximum_restarts=1,
+        maximum_restarts=0,
+        maximum_evaluations=50,
         condensers=1,
         evaporators=1,
     )

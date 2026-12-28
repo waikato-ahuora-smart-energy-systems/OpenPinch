@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import difflib
 import functools
 import math
 import re
@@ -78,14 +79,33 @@ def validate_coolprop_fluid_name(value: str) -> None:
         raise ValueError(f"Invalid CoolProp fluid_name {value!r}: {exc}") from exc
 
 
+def near_fluid_hint(value: str) -> str:
+    """The question whether CoolProp's fluids with names or aliases nearest to
+    ``value`` were meant, best first; ``""`` when none is near."""
+    import CoolProp.CoolProp as coolprop
+
+    fluid_of = {
+        alias.upper(): name
+        for name in coolprop.get_global_param_string("fluids_list").split(",")
+        for alias in (
+            name,
+            *coolprop.get_fluid_param_string(name, "aliases").split(","),
+        )
+    }
+    near = difflib.get_close_matches(value.upper(), fluid_of, n=6, cutoff=0.75)
+    names = list(dict.fromkeys(fluid_of[alias] for alias in near))[:3]
+    return f" Did you mean {' or '.join(names)}?" if names else ""
+
+
 @functools.cache
-def coolprop_fluid_spelling(value: str) -> str:
+def coolprop_fluid_spelling(value: str, *, strict: bool = True) -> str:
     """Return ``value`` upper-cased, or as given when CoolProp rejects that.
 
     Upper-casing lets lower-case input such as ``r134a`` resolve, but CoolProp
     has no upper-case key for every fluid: it accepts ``R1233zd(E)`` and not
-    ``R1233ZD(E)``. A spec CoolProp rejects either way is upper-cased, so the
-    caller reports the failure as before.
+    ``R1233ZD(E)``. A spec CoolProp rejects either way is refused here, with
+    the nearest names it has, rather than later in a search; not ``strict``,
+    it is upper-cased for the caller to refuse.
     """
     upper = value.upper()
     for spelling in (upper, value):
@@ -94,7 +114,13 @@ def coolprop_fluid_spelling(value: str) -> str:
         except ValueError:
             continue
         return spelling
-    return upper
+    if not strict or "[" in value:
+        # As before: a mixture's own error says which part of it is wrong.
+        return upper
+    raise ValueError(
+        f"Unknown fluid {value!r}: CoolProp has none of that name."
+        + near_fluid_hint(value)
+    )
 
 
 @functools.cache
@@ -158,6 +184,7 @@ __all__ = [
     "build_coolprop_abstract_state",
     "coolprop_fluid_spelling",
     "is_water",
+    "near_fluid_hint",
     "same_fluid",
     "synthetic_refrigerants",
     "validate_coolprop_fluid_name",

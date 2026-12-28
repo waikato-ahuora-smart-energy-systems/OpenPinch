@@ -368,9 +368,10 @@ def test_an_unsolved_network_is_solved_as_the_retrofit_baseline(monkeypatch):
 
 
 def test_the_targets_rate_an_unsolved_network_as_design_retrofit_does(monkeypatch):
-    """``design.retrofit`` holds each exchanger to its two streams'
-    contributions by default. The targets rated an unsolved network to 1 K
-    instead: 186 kW of hot utility against 240 kW on a two-stream case."""
+    """``design.retrofit`` holds a network that records no design rule by
+    its installed areas alone: a 0.1 K guard and a 2 % area tolerance. The
+    targets held each exchanger to its two streams' contributions instead:
+    160 kW of hot utility against 20 kW where one runs at 3 K."""
     from types import SimpleNamespace
 
     from OpenPinch.analysis.heat_exchanger_networks.retrofit import (
@@ -395,10 +396,11 @@ def test_the_targets_rate_an_unsolved_network_as_design_retrofit_does(monkeypatc
         heat_pump_targets, "compute_profile_heat_pump_target", lambda **_k: None
     )
 
-    heat_pump_targets.retrofit_heat_pumps(_problem(), unsolved)
+    _problem().design.retrofit_heat_pumps(unsolved)
 
     (settings,) = rated_with
-    assert settings.approach is None
+    assert (settings.approach, settings.approach_is_guard) == (0.1, True)
+    assert (settings.max_modifications, settings.area_tolerance) == (0, 0.02)
 
 
 def test_design_retrofit_heat_pumps_take_a_structure_mapping(monkeypatch):

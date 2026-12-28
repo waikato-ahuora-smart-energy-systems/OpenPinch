@@ -3,7 +3,8 @@
 The oracle cascades the balanced problem (process streams plus utilities at
 their targeted duties) on shifted temperatures, splits it at every zero of
 the cascade, and counts in each region the streams whose shifted range
-overlaps it. It shares no code with OpenPinch's problem table.
+overlaps it. Neighbouring intervals in which the two sides balance and heat
+passes are one region. It shares no code with OpenPinch's problem table.
 """
 
 from __future__ import annotations
@@ -41,8 +42,20 @@ def minimum_units(hot, cold, *, rtol: float = 1e-6) -> int:
     zeros = np.flatnonzero(np.abs(cascade) <= rtol * scale)
     zeros = np.union1d(zeros, [0, len(cascade) - 1])
 
-    units = 0
+    def balanced_stretch(upper, lower):
+        band = temperatures[upper], temperatures[lower]
+        return lower == upper + 1 and released(hot, *band) > rtol * scale
+
+    regions = []
     for upper, lower in zip(zeros[:-1], zeros[1:]):
+        stretch = balanced_stretch(upper, lower)
+        if stretch and regions and regions[-1][1:] == (upper, True):
+            regions[-1] = (regions[-1][0], lower, True)
+        else:
+            regions.append((upper, lower, stretch))
+
+    units = 0
+    for upper, lower, _ in regions:
         t_hi, t_lo = temperatures[upper], temperatures[lower]
         present = {
             sid

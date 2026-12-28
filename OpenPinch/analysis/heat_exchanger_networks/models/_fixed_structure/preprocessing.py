@@ -169,20 +169,19 @@ def _utility_profile(owner, side: str, n: int, index: int) -> ThermalProfile | N
 
     if not _piecewise._solver_parent_is_segmented(owner, f"{side}_utility", index):
         return None
-    try:
-        profile = profile_from_solver_arrays(
-            owner.solver_arrays,
-            side=f"{side}_utility",
-            parent_index=index,
-            period_index=n,
-        )
-    except ValueError as exc:
+    if not _has_duty(owner, f"{side}_utility", n, index):
         raise ValueError(
             f"segmented {side} utility {_utility_name(owner, side, index)} has no "
             f"targeted duty in period {n}, so its profile shape is unknown; "
             "target with a demand on this utility or give it a single "
             "temperature range."
-        ) from exc
+        )
+    profile = profile_from_solver_arrays(
+        owner.solver_arrays,
+        side=f"{side}_utility",
+        parent_index=index,
+        period_index=n,
+    )
     return ThermalProfile.from_piecewise(side, profile)
 
 

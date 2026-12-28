@@ -170,8 +170,9 @@ def get_area_targets(
     # negative dt_cont) needs infinite area. Report results refuse infinity,
     # which JSON cannot carry, so area targeting fails here with the reason;
     # direct heat integration still gives the energy targets.
+    # A slice below a millionth of the case's duty is rounding of the grid.
     no_driving_force = (delta_T1.round(6) <= 0.0) | (delta_T2.round(6) <= 0.0)
-    if np.any(no_driving_force & (Q_i > resolution)):
+    if np.any(no_driving_force & (Q_i > duty_tolerance(H_hot_bal, H_cold_bal))):
         raise ValueError(
             "The balanced composite curves touch or cross (zero or negative "
             "approach temperature), so the area and capital cost targets "
@@ -219,47 +220,35 @@ def get_min_number_hx(
     H_net_bal = np.asarray(H_cold_bal, dtype=float) - np.asarray(H_hot_bal, dtype=float)
     if H_net_bal.size < 2:
         return 0
-    mask = np.abs(H_net_bal) <= duty_tolerance(H_hot_bal, H_cold_bal)
-    balanced_everywhere = bool(mask.all())
+    resolution = duty_tolerance(H_hot_bal, H_cold_bal)
+    mask = np.abs(H_net_bal) <= resolution
     # The balanced curves meet at both ends by construction; only rounding
     # residue keeps the ends off zero.
     mask[[0, -1]] = True
-    mask_true_positions = np.flatnonzero(mask)
-    if mask_true_positions.size < 2:
+    # A region is a span between two zeros with a net load inside it, or a run
+    # of neighbouring zero rows whose intervals all carry heat: there the
+    # curves lie at the minimum approach over a stretch. Zero rows with no heat
+    # between them part two regions.
+    at_approach = mask[:-1] & mask[1:]
+    carries = (np.abs(np.diff(np.asarray(H_hot_bal, dtype=float))) > resolution) | (
+        np.abs(np.diff(np.asarray(H_cold_bal, dtype=float))) > resolution
+    )
+    ends = mask.copy()
+    ends[1:-1] &= ~(at_approach[:-1] & at_approach[1:] & carries[:-1] & carries[1:])
+    ends = np.flatnonzero(ends)
+    upper_indices, lower_indices = ends[:-1], ends[1:]
+    kept = ~at_approach[upper_indices] | carries[upper_indices]
+    if not kept.any():
         return 0
-
-    adjacent = mask_true_positions[:-1] + 1 < mask_true_positions[1:]
-    if np.any(adjacent):
-        upper_indices = mask_true_positions[:-1][adjacent]
-        lower_indices = mask_true_positions[1:][adjacent]
-    elif not balanced_everywhere:
-        return 0
-    else:
-        # Balanced on every row: every temperature is a pinch, and the band
-        # where the composite curves carry heat is one subnetwork (review
-        # finding 73: it counted 0 units while capital was charged for one).
-        hot = np.asarray(H_hot_bal, dtype=float)
-        cold = np.asarray(H_cold_bal, dtype=float)
-        resolution = duty_tolerance(H_hot_bal, H_cold_bal)
-        changes = np.flatnonzero(
-            (np.abs(np.diff(hot)) > resolution) | (np.abs(np.diff(cold)) > resolution)
-        )
-        if changes.size == 0:
-            return 0
-        # Runs of adjacent heat-carrying intervals are separate bands: an
-        # interval carrying no heat between them parts two subnetworks.
-        starts = np.concatenate(([0], np.flatnonzero(np.diff(changes) > 1) + 1))
-        ends = np.concatenate((starts[1:] - 1, [changes.size - 1]))
-        upper_indices = changes[starts]
-        lower_indices = changes[ends] + 1
+    upper_indices, lower_indices = upper_indices[kept], lower_indices[kept]
     t_high = np.asarray(T_vals, dtype=float)[upper_indices]
     t_low = np.asarray(T_vals, dtype=float)[lower_indices]
 
     num_hx = (
         _count_crossing_ranges(t_low, t_high, hot_streams, idx=idx)
         + _count_crossing_ranges(t_low, t_high, cold_streams, idx=idx)
-        + _count_utility_range_containers(t_low, t_high, hot_utilities, idx=idx)
-        + _count_utility_range_containers(t_low, t_high, cold_utilities, idx=idx)
+        + _count_crossing_ranges(t_low, t_high, hot_utilities, idx=idx)
+        + _count_crossing_ranges(t_low, t_high, cold_utilities, idx=idx)
     )
     return max(int(num_hx - t_low.size), 0)
 
@@ -333,22 +322,3 @@ def _count_crossing_ranges(
         int(np.unique(numeric.parent_index[crossings[:, interval]]).size)
         for interval in range(crossings.shape[1])
     )
-
-
-def _count_utility_range_containers(
-    T_low: np.ndarray,
-    T_high: np.ndarray,
-    utilities: StreamCollection,
-    idx: int | None = None,
-) -> int:
-    """Count active utilities contained by several temperature intervals."""
-    if len(utilities) == 0 or T_low.size == 0:
-        return 0
-    numeric = utilities.numeric_view(idx)
-    t_max = numeric.t_max_star[:, np.newaxis]
-    t_min = numeric.t_min_star[:, np.newaxis]
-    active = numeric.heat_flow[:, np.newaxis] > tol
-    T_low = T_low[np.newaxis, :]
-    T_high = T_high[np.newaxis, :]
-    contained = (t_min >= T_low - tol) & (t_max <= T_high + tol) & active
-    return int(np.sum(contained))

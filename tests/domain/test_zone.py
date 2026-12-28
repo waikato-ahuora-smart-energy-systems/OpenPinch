@@ -256,9 +256,10 @@ def test_a_zone_with_subzones_keeps_its_own_streams():
 
 
 def test_an_own_cold_stream_survives_a_hot_import_under_the_same_key():
-    """Hot and cold keys are separate namespaces: importing a child's hot
+    """Imported hot and cold keys are tracked apart: importing a child's hot
     stream ``C.x`` does not mark the parent's own cold stream ``C.x`` as
-    imported, so a second import keeps it."""
+    imported, so a second import keeps it, and the imported one gets a key
+    of its own."""
     parent = Zone(name="P")
     child = Zone(name="C")
     parent.cold_streams.add(_plain_stream("x", 50.0, 150.0, 100.0), key="C.x")
@@ -269,7 +270,30 @@ def test_an_own_cold_stream_survives_a_hot_import_under_the_same_key():
     parent.import_hot_and_cold_streams_from_sub_zones()
 
     assert [key for key, _ in parent.cold_streams.items()] == ["C.x"]
-    assert [key for key, _ in parent.hot_streams.items()] == ["C.x"]
+    assert [key for key, _ in parent.hot_streams.items()] == ["C.x_1"]
+
+
+def test_a_hot_and_a_cold_stream_of_one_name_have_two_keys():
+    """A network names its streams by key alone, so one key for a hot and a
+    cold stream would confuse them; importing again gives the same keys."""
+    site = Zone(name="Site")
+    process = Zone(name="P")
+    process.hot_streams.add(_plain_stream("X", 150.0, 50.0, 400.0), key="U1.X")
+    process.cold_streams.add(_plain_stream("X", 60.0, 240.0, 1440.0), key="U2.X")
+    site.add_zone(process)
+
+    def import_streams():
+        site.import_hot_and_cold_streams_from_sub_zones()
+        return [
+            (key, stream.name)
+            for streams in (site.hot_streams, site.cold_streams)
+            for key, stream in streams.items()
+        ]
+
+    first = import_streams()
+
+    assert first == [("P.X", "X"), ("P.X_1", "X_1")]
+    assert import_streams() == first
 
 
 def test_repeated_imports_keep_the_keys_of_a_renamed_nested_stream():

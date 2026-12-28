@@ -196,7 +196,7 @@ def test_segmented_streams_realise_through_the_piecewise_side_model():
 @pytest.mark.skipif("not _highs_available()", reason="needs highspy")
 def test_multiperiod_proposals_share_one_topology_across_periods():
     pinch = PinchProblem("crude_preheat_train_multiperiod.json")
-    pinch.target.all_heat_integration()
+    pinch.target.all_heat_integration(period_id="turndown")
     dTmin = nominal_approach_temperature(pinch.master_zone.config, 1.0)
     problem = _problem(pinch, dTmin, limit=4)
 

@@ -178,6 +178,42 @@ def test_saturated_vapour_source_still_condenses_in_one_stage():
     assert stage.heat_flow == pytest.approx(100.0 + stage.work * 0.95, rel=1e-3)
 
 
+@pytest.mark.parametrize("typed_pressure", [100.5, 101.41, 101.42, 102.4])
+def test_steam_at_its_boiling_point_is_steam_at_any_accepted_pressure(typed_pressure):
+    # Review of 0.13.0 (V-59): the input check accepts a pressure within 1 %
+    # of the 101.418 kPa steam boils at 100 degC, and the solver read what
+    # lies above it as liquid: 474.5 kg/s at 101.42 kPa for 0.443 kg/s.
+    boiling = solve_direct_gas_mvr_stream(_saturated_steam(), settings=_settings())
+
+    typed = solve_direct_gas_mvr_stream(
+        _steam(99.5, t_supply=100.0, phase="vapour", supply_pressure=typed_pressure),
+        settings=_settings(),
+    )
+
+    stage, right = typed.stage_results[0], boiling.stage_results[0]
+    assert stage.work == pytest.approx(right.work)
+    assert stage.source_mass_flow == pytest.approx(right.source_mass_flow)
+
+
+def test_a_gas_that_is_liquid_at_its_supply_state_is_refused():
+    # Review of 0.13.0 (V-59): water marked gas at 100 degC and 101.42 kPa is
+    # liquid; 100 kW of it "took" 8,410 kW of compressor work without a word.
+    with pytest.raises(DirectGasMVRPhaseError) as caught:
+        solve_direct_gas_mvr_stream(
+            _steam(99.5, t_supply=100.0, phase="gas", supply_pressure=101.42),
+            settings=_settings(),
+        )
+
+    error = caught.value
+    assert error.reason_code == "phase.liquid_stage_inlet"
+    assert error.stage_index == 1
+    message = str(error)
+    assert "'Steam'" in message
+    assert "stage 1" in message
+    assert "supply 100.00 degC" in message
+    assert "101.42 kPa" in message
+
+
 @pytest.mark.parametrize(
     "settings",
     [

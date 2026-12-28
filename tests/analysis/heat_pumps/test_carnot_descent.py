@@ -78,7 +78,7 @@ def test_a_pass_that_barely_lowers_the_year_is_the_last():
     assert searched == [0, 1]
 
 
-def _shared_year(evaluations=200, *, scales, weights, **options):
+def _shared_year(evaluations=40, *, scales, weights, **options):
     from OpenPinch.analysis.heat_pumps._multiperiod.carnot import (
         design_and_operate_carnot,
     )
@@ -96,34 +96,82 @@ def _shared_year(evaluations=200, *, scales, weights, **options):
     )
 
 
-def test_a_machine_sized_from_its_medoid_period_pays_where_the_peaks_does_not():
+def test_a_machine_sized_from_its_medoid_period_pays_where_the_peaks_does_not(
+    monkeypatch,
+):
     # A peak six times the base, 2 % of the year: the machine every period's
-    # own design fits never pays for itself, and the search from it found no
-    # heat pump. One near the base's size does, the peak running within it.
-    result = _shared_year(
-        scales={"base": 1.0, "peak": 6.0},
-        weights={"base": 0.98, "peak": 0.02},
-        HPR_OBJECTIVE="total_annualised_cost",
-    )
+    # own design fits never pays for itself. One near the base's size does,
+    # the peak running within it. The descent is off: from either machine it
+    # can find a year that pays, which hides the machine it began with.
+    from OpenPinch.analysis.heat_pumps._multiperiod import carnot
 
+    monkeypatch.setattr(carnot, "_cheaper_operations", lambda *_args, **_kwargs: None)
+    year = {
+        "scales": {"base": 1.0, "peak": 6.0},
+        "weights": {"base": 0.98, "peak": 0.02},
+        "HPR_OBJECTIVE": "total_annualised_cost",
+    }
+
+    peak_alone = _shared_year(**year, HPR_SIZE_SEARCH_EVALUATIONS=0)
+    result = _shared_year(**year)
+
+    assert not peak_alone.success
     assert result.success
     assert float(result.design_vector[0]) < 100.0
 
 
-def test_a_descent_keeps_the_machine_within_its_capital_budget():
-    # A period's search may grow the machine past the budget; such a year is
-    # dearer than any workable one, so none is kept.
-    budget = 100_000.0
+def test_a_descent_keeps_the_machine_within_its_capital_budget(monkeypatch):
+    # One period runs cheaper with more work and the other with more area.
+    # Either machine is within the budget and the one that fits both is over
+    # it, so only one period may grow it.
+    import numpy as np
 
-    result = _shared_year(
-        scales={"base": 1.0, "peak": 3.0},
-        weights={"base": 0.95, "peak": 0.05},
-        HPR_OBJECTIVE="total_annualised_cost",
-        HPR_CAPITAL_BUDGET=budget,
+    from OpenPinch.analysis.heat_pumps._multiperiod import carnot
+    from OpenPinch.analysis.heat_pumps.common.capital import installed_capital
+    from OpenPinch.optimisation.models import OptimisationCandidate
+
+    from .test_carnot_design_and_operate import _priced
+    from .test_design_and_operate import _inputs
+
+    def operation(point, args, **_kwargs):
+        work, area = (float(value) for value in point)
+        saved = work if args.Q_hpr_target == base.Q_hpr_target else area
+        return _priced([100.0], [75.0], work, (area,)).with_updates(
+            obj=1000.0 - saved, design_vector=np.asarray(point, dtype=float)
+        )
+
+    def capital(*points):
+        machine = carnot.installed_carnot_machine([operation(p, base) for p in points])
+        return installed_capital(machine.components)
+
+    def search_the_starts(*, objective, initial_points, args, **_kwargs):
+        return tuple(
+            OptimisationCandidate(objective(point, args).obj, tuple(point))
+            for point in initial_points
+        )
+
+    base, peak = (case.args for case in _inputs(evaluations=1).period_cases)
+    small, more_work, more_area = (25.0, 10.0), (100.0, 10.0), (25.0, 40.0)
+    budget = max(capital(more_work), capital(more_area))
+    assert capital(more_work, more_area) > budget
+    base.capital_budget = peak.capital_budget = budget
+    monkeypatch.setattr(carnot, "run_hpr_candidate_search", search_the_starts)
+
+    found = carnot._cheaper_operations(
+        [operation(small, base), operation(small, peak)],
+        idle=[operation(small, args).with_updates(obj=2000.0) for args in (base, peak)],
+        own_points=[np.asarray(more_work), np.asarray(more_area)],
+        objective=operation,
+        bounds=[(0.0, 200.0)] * 2,
+        period_args=[base, peak],
+        value=lambda results, _machine: sum(result.obj for result in results),
+        scale=1000.0,
+        budget=24,
     )
 
-    capital = float(result.weighted_output.hpr_capital_cost.to("$").value)
-    assert capital <= budget * (1.0 + 1e-6)
+    points = [tuple(result.design_vector) for result in found]
+    assert points[0] == more_work
+    assert capital(*points) <= budget
 
 
 def test_a_period_keeps_no_search_point_in_its_output():

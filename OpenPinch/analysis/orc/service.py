@@ -20,7 +20,6 @@ from ...domain.problem_table import ProblemTable
 from ...domain.stream_value_state import resolve_period_weights
 from ...domain.targets import DirectOrcTarget
 from ...domain.value import Value
-from ...domain.value_resolution import get_period_value
 from ...domain.zone import Zone
 from ..economics import compute_capital_recovery_factor, effective_price
 from ..numerics import get_period_index
@@ -30,16 +29,24 @@ from ..targeting.grand_composite import (
     get_seperated_gcc_heat_load_profiles,
 )
 from ..targeting.utilities import (
-    _apply_utility_duties,
     ambient_cooling,
+    ambient_sink,
+    book_on_ambient_sink,
     compute_utility_cost,
     compute_utility_emissions,
-    target_utilities_for_load_profiles,
+    move_overflow_to_default_cooler,
+    retarget_residual_utilities,
+    with_ambient_sink,
 )
 from .carnot import OrcDesign
 from .inputs import OrcTargetInputs
 from .profile import orc_heat_source_from_gcc, share_at
-from .search import OrcSearchResult, OrcTargetingError, optimise_carnot_orc
+from .search import (
+    OrcSearchResult,
+    OrcTargetingError,
+    optimise_carnot_orc,
+    require_beneficial,
+)
 from .shared import (
     SharedOrcPeriod,
     optimise_shared_carnot_orc,
@@ -69,17 +76,60 @@ def orc_cooling_basis(
     return float(price), float(factor)
 
 
+def _relieved_basis(
+    costing, relieved: tuple[float, float] | None
+) -> tuple[float, float] | None:
+    """The price and factor of the process cooling an ORC takes over: those
+    of ``relieved``, but the ORC's own settings where given, as in
+    ``orc_cooling_basis``; ``None`` where it costs what the ORC's does."""
+    if relieved is None:
+        return None
+    price, factor = costing.orc_cooling_price, costing.orc_cooling_emission_factor
+    return (
+        float(relieved[0] if price is None else price),
+        float(relieved[1] if factor is None else factor),
+    )
+
+
+def _cooling_with_an_orc(target, config: Configuration, idx: int):
+    """The cold utilities of a zone with an ORC, the ambient cooling its heat
+    is rejected at and the cooling it takes over (price in $/MWh before
+    carbon, factor in kg/kWh). In a case with mains only the first gain the
+    default ``CU`` and the last is what those mains cost, their mean; else
+    all cooling costs the ambient price and the last is ``None``."""
+    given = target.cold_utilities
+    cold_utilities = with_ambient_sink(given, config, idx)
+    relieved = None
+    if cold_utilities is not given:
+        duty = float(given.sum_stream_attribute("heat_flow", idx=idx))
+        relieved = (0.0, 0.0)
+        if duty > tol:
+            relieved = (
+                1000.0 * compute_utility_cost(given, period_idx=idx) / duty,
+                float(
+                    compute_utility_emissions(
+                        given, period_idx=idx, annual_op_time=1000.0
+                    ).value
+                )
+                / duty,
+            )
+    return cold_utilities, ambient_cooling(cold_utilities, idx), relieved
+
+
 def orc_target_inputs(
     config: Configuration,
     args: dict | None = None,
     *,
     cooling: tuple[float, float] | None = None,
+    relieved: tuple[float, float] | None = None,
 ) -> OrcTargetInputs:
     """Collect the ORC settings of one zone's configuration; ``cooling`` is
-    the case's ambient cooling (``orc_cooling_basis``)."""
+    the case's ambient cooling (``orc_cooling_basis``) and ``relieved`` the
+    process cooling the ORC takes over, where that costs something else."""
     orc = config.orc
     costing = config.costing
     cooling_price, cooling_factor = orc_cooling_basis(costing, cooling)
+    relieved = _relieved_basis(costing, relieved)
     crf = (
         compute_capital_recovery_factor(costing.discount_rate, costing.service_life)
         if costing.orc_capital_recovery_enabled
@@ -100,6 +150,11 @@ def orc_target_inputs(
         ),
         cooling_price=effective_price(
             cooling_price, cooling_factor, costing.carbon_price
+        ),
+        relieved_price=(
+            None
+            if relieved is None
+            else effective_price(*relieved, costing.carbon_price)
         ),
         annual_hours=float(costing.annual_op_time),
         equipment_cost=float(costing.orc_equipment_cost),
@@ -144,14 +199,24 @@ def compute_direct_orc_target(
     if source is None and not shared_over_periods:
         return None
     # Its cooling leaves as the case's does (review finding 22).
-    cooling = ambient_cooling(zone.cold_utilities, idx)
-    inputs = orc_target_inputs(zone.config, args, cooling=cooling)
-    _warn_condenser_below_cold_utilities(
-        base_target.cold_utilities, inputs.T_cond, period_idx=idx
+    cold_utilities, cooling, relieved = _cooling_with_an_orc(
+        base_target, zone.config, idx
     )
+    inputs = orc_target_inputs(zone.config, args, cooling=cooling, relieved=relieved)
+    if relieved is not None:
+        warnings.warn(
+            "The case gives steam or hot water mains but no cooling water or air, "
+            "so the heat the ORC rejects is charged to the default cold utility "
+            "CU at COSTING_UTILITY_PRICE "
+            f"({zone.config.costing.utility_price:g} $/MWh); give a cold utility "
+            "that starts near ENV_TEMPERATURE.",
+            UserWarning,
+            stacklevel=3,
+        )
+    _warn_condenser_below_cooler(cold_utilities, inputs, period_idx=idx)
     model = str(zone.config.orc.model)
     if shared_over_periods:
-        periods = _shared_periods(zone, args)
+        periods, period_targets = _shared_periods(zone, args)
         if not periods:
             return None
         if model == "carnot":
@@ -189,6 +254,28 @@ def compute_direct_orc_target(
         period_idx=idx,
         costing=zone.config.costing,
     )
+    # A target kept from an earlier call holds the process components'
+    # electricity, which this one is charged once it is on its zone (L3).
+    base_cost, base_emitted = base_target._cost_and_emissions_without_components()
+    emitted = None
+    if cooling is not None:
+        emitted = float(utilities["utility_emissions"].to("t/y").value) - base_emitted
+    if cooling is not None and _priced_by_the_bill(zone.config.costing):
+        if shared_over_periods:
+            change = _shared_bill_change(
+                shared, periods, period_targets, inputs, zone.config.costing
+            )
+        else:
+            change = (utilities["utility_cost"] - base_cost) * inputs.annual_hours
+        result = _settled(result, change)
+        try:
+            require_beneficial(result, inputs)
+        except OrcTargetingError as error:
+            raise OrcTargetingError(
+                "No beneficial ORC: the best design found costs more than it saves "
+                "once the utility bill prices its cooling. An ORC of another size "
+                "may still pay: try other values of ORC_LOAD_FRACTION."
+            ) from error
     return DirectOrcTarget.model_validate(
         {
             "zone_name": zone.name,
@@ -203,7 +290,9 @@ def compute_direct_orc_target(
             "period_idx": idx,
             **utilities,
             **_orc_summary(result, model=model),
-            "orc_emissions_change": _orc_emissions_change(result, zone.config, cooling),
+            "orc_emissions_change": _orc_emissions_change(
+                result, zone.config, cooling, emitted
+            ),
         }
     )
 
@@ -212,18 +301,67 @@ def _orc_emissions_change(
     result: OrcSearchResult,
     config: Configuration,
     cooling: tuple[float, float] | None = None,
+    utilities_change: float | None = None,
 ) -> Value:
-    """The CO2 change (t/y) of an ORC against no ORC, as its costs count it:
-    its condenser's cooling less the process cooling it relieves, at the
-    cooling factor (``orc_cooling_basis``), less the grid electricity its
-    net power displaces, at ``COSTING_ELE_EMISSION_FACTOR``."""
+    """The CO2 change (t/y) of an ORC against no ORC: ``utilities_change``
+    (t/y), that of the case's utilities, less the grid electricity its net
+    power displaces, at ``COSTING_ELE_EMISSION_FACTOR``. Where the case's
+    utilities do not say it, or ``COSTING_ORC_COOLING_EMISSION_FACTOR`` is
+    set, the first is its condenser's cooling less the process cooling it
+    relieves, at the cooling factor (``orc_cooling_basis``)."""
     design, costing = result.design, config.costing
-    factor = orc_cooling_basis(costing, cooling)[1]
-    duty = float(design.Q_out_total) - float(design.Q_in_total)
-    kg_per_hour = duty * factor - float(design.W_net_total) * float(
-        costing.ele_emission_factor
+    tonnes_per_kw = float(costing.annual_op_time) / 1000.0
+    if utilities_change is None or costing.orc_cooling_emission_factor is not None:
+        duty = float(design.Q_out_total) - float(design.Q_in_total)
+        utilities_change = duty * orc_cooling_basis(costing, cooling)[1] * tonnes_per_kw
+    displaced = float(design.W_net_total) * float(costing.ele_emission_factor)
+    return Value(utilities_change - displaced * tonnes_per_kw, "t/y")
+
+
+def _priced_by_the_bill(costing) -> bool:
+    """Whether an ORC's cooling costs what the case's utilities do: not where
+    ``COSTING_ORC_COOLING_PRICE`` or its emission factor is set."""
+    return (
+        costing.orc_cooling_price is None
+        and costing.orc_cooling_emission_factor is None
     )
-    return Value(kg_per_hour * float(costing.annual_op_time) / 1000.0, "t/y")
+
+
+def _settled(result: OrcSearchResult, change: float) -> OrcSearchResult:
+    """``result`` with ``change``, the change of the utility bill ($/y), as
+    its cooling cost change. The search prices all cooling an ORC takes over
+    alike; the bill knows which utilities it relieves (K3)."""
+    costs = result.costs
+    total = costs.annualized_capital_cost - costs.power_value + change
+    return replace(
+        result,
+        costs=replace(
+            costs, cooling_cost_change=change, total_annualized_cost_change=total
+        ),
+    )
+
+
+def _shared_bill_change(shared, periods, targets, inputs, costing) -> float:
+    """The change of the year's utility bill ($/y) with a shared ORC: each
+    period's, by its share, against its target in ``targets``."""
+    change = 0.0
+    with warnings.catch_warnings():
+        # The period targeted gives its own warnings.
+        warnings.simplefilter("ignore")
+        for period in periods:
+            idx, target = targets[period.period_id]
+            with_orc = _residual_utility_summary(
+                pt=target.pt,
+                base_target=target,
+                design=shared.operation[period.period_id],
+                dt_phase_change=inputs.dt_phase_change,
+                dt_cont=inputs.dt_cont,
+                period_idx=idx,
+                costing=costing,
+            )
+            base_cost, _ = target._cost_and_emissions_without_components()
+            change += period.share * (with_orc["utility_cost"] - base_cost)
+    return change * inputs.annual_hours
 
 
 def _idle(installed: OrcDesign) -> OrcDesign:
@@ -243,8 +381,11 @@ def _period_id_at(zone: Zone, idx: int) -> str:
     return next(str(pid) for pid, at in zone.period_ids.items() if int(at) == idx)
 
 
-def _shared_periods(zone: Zone, args: dict | None) -> tuple[SharedOrcPeriod, ...]:
-    """Each period's surplus below its own pinch and its share of the year.
+def _shared_periods(
+    zone: Zone, args: dict | None
+) -> tuple[tuple[SharedOrcPeriod, ...], dict[str, tuple]]:
+    """Each period's surplus below its own pinch and its share of the year,
+    and its index and direct integration target by period id.
 
     Every period's direct integration target is computed for the purpose and
     the zone keeps the targets it had. A period with no surplus takes no part
@@ -255,50 +396,61 @@ def _shared_periods(zone: Zone, args: dict | None) -> tuple[SharedOrcPeriod, ...
     total = float(np.sum(weights))
     saved = dict(zone.targets)
     periods = []
+    targets = {}
     try:
         for pid, at in items:
             period_args = {**(args or {}), "period_id": pid, "period_idx": at}
-            pt = compute_direct_integration_targets(zone, period_args).pt
+            target = compute_direct_integration_targets(zone, period_args)
+            pt = target.pt
             source = orc_heat_source_from_gcc(
                 np.asarray(pt[ProblemTableLabel.T], dtype=float),
                 np.asarray(pt[ProblemTableLabel.H_NET_A], dtype=float),
                 tol=tol,
             )
             if source is not None:
+                targets[pid] = (at, target)
                 # Each period's cooling at its own price (Codex review of #821).
-                cooling = ambient_cooling(zone.cold_utilities, at)
+                _, cooling, relieved = _cooling_with_an_orc(target, zone.config, at)
+                inputs = orc_target_inputs(
+                    zone.config, args, cooling=cooling, relieved=relieved
+                )
                 periods.append(
                     SharedOrcPeriod(
                         pid,
                         float(weights[at]) / total,
                         source,
-                        cooling_value=orc_target_inputs(
-                            zone.config, args, cooling=cooling
-                        ).cooling_value,
+                        cooling_value=inputs.cooling_value,
+                        relieved_value=inputs.relieved_value,
                     )
                 )
     finally:
         zone.targets.clear()
         zone.targets.update(saved)
-    return tuple(periods)
+    return tuple(periods), targets
 
 
-def _warn_condenser_below_cold_utilities(
-    cold_utilities, T_cond: float, *, period_idx: int
-) -> None:
-    """Warn when no cold utility starts below the ORC's condensing
-    temperature: nothing on the site could take its condenser's heat, yet the
-    target was the same as with cooling water (review finding 74)."""
-    # Each supply in the period targeted: a utility may vary by period.
-    supplies = [
-        get_period_value(utility.supply_temperature, period_idx=period_idx)
-        for utility in cold_utilities
-    ]
-    if supplies and min(supplies) >= T_cond:
+def _condenser_needed(cooler, dt_cont: float, *, period_idx: int) -> float:
+    """The lowest temperature (degC) at which a condenser gives all its heat
+    to ``cooler``: the cooler's return plus both approaches (its shifted
+    maximum temperature is its return plus its own)."""
+    return float(cooler.shifted_maximum_temperature[period_idx]) + float(dt_cont)
+
+
+def _warn_condenser_below_cooler(cold_utilities, inputs, *, period_idx: int) -> None:
+    """Warn when the ambient cooler returns too warm for the ORC's condenser
+    (review finding 74; V-06): its heat is then booked by duty and the power
+    is that of a colder condenser than the cooler allows."""
+    cooler = ambient_sink(cold_utilities, period_idx)
+    if cooler is None:
+        return
+    needed = _condenser_needed(cooler, inputs.dt_cont, period_idx=period_idx)
+    if inputs.T_cond < needed - tol:
         warnings.warn(
-            f"The ORC condenses at {T_cond:g} degC (ORC_T_COND) but every cold "
-            f"utility starts at or above {min(supplies):g} degC, so none can "
-            "take its heat; raise ORC_T_COND or give a colder cold utility.",
+            f"The ORC condenses at {inputs.T_cond:g} degC (ORC_T_COND) but "
+            f"{cooler.name}, which rejects heat to ambient, needs a condenser "
+            f"at {needed:g} degC: its return plus both approaches. The heat is "
+            "charged to the case's ambient coolers all the same; raise ORC_T_COND "
+            "for the power that allows, or give a colder cold utility.",
             UserWarning,
             stacklevel=4,
         )
@@ -481,10 +633,29 @@ def _residual_utility_summary(
         design,
         dt_phase_change,
     )
-    T_vals, residual = _with_condenser(
-        T_vals, residual, design, dt_cont=dt_cont, dt_phase_change=dt_phase_change
+    cold_utilities = with_ambient_sink(
+        base_target.cold_utilities, base_target.config, period_idx
     )
-    residual = residual - min(float(residual.min()), 0.0)
+    # A cooler too warm for the condenser takes its heat by duty (V-06).
+    cooler = ambient_sink(cold_utilities, period_idx)
+    by_duty = cooler is not None and (
+        _condenser_needed(cooler, dt_cont, period_idx=period_idx)
+        > float(design.T_cond) - dt_phase_change + tol
+    )
+    if not by_duty:
+        T_vals, residual = _with_condenser(
+            T_vals, residual, design, dt_cont=dt_cont, dt_phase_change=dt_phase_change
+        )
+    # Heat taken that is not there has to come from hot utility (V-08).
+    excess = max(-float(residual.min()), 0.0)
+    if excess > max(1e-3, 1e-6 * design.Q_in_total):
+        warnings.warn(
+            f"The ORC takes {excess:.6g} kW more heat than the process has at "
+            "its temperatures, so both the hot and the cold utility rise by it.",
+            UserWarning,
+            stacklevel=2,
+        )
+    residual = residual + excess
     residual[np.abs(residual) <= tol] = 0.0
     residual_pt = ProblemTable(
         {ProblemTableLabel.T: T_vals, ProblemTableLabel.H_NET: residual}
@@ -497,25 +668,36 @@ def _residual_utility_summary(
         H_net=net,
         is_process_stream=True,
     )["updates"]
-    hot_utilities = base_target.hot_utilities.copy(deep=True)
-    cold_utilities = base_target.cold_utilities.copy(deep=True)
-    _apply_utility_duties(hot_utilities, (0.0,) * len(hot_utilities), idx=period_idx)
-    _apply_utility_duties(cold_utilities, (0.0,) * len(cold_utilities), idx=period_idx)
     net_pt = ProblemTable({ProblemTableLabel.T: T_vals, ProblemTableLabel.H_NET: net})
-    hot_utilities, cold_utilities = target_utilities_for_load_profiles(
-        hot_utilities=hot_utilities,
-        cold_utilities=cold_utilities,
+    hot_utilities, cold_utilities = retarget_residual_utilities(
         T_vals=T_vals,
-        H_net_cold=np.asarray(updates[ProblemTableLabel.H_NET_COLD], dtype=float),
-        H_net_hot=np.asarray(updates[ProblemTableLabel.H_NET_HOT], dtype=float),
-        pinch_idx=net_pt.pinch_idx(ProblemTableLabel.H_NET),
+        residual_net=net,
+        hot_profile=np.asarray(updates[ProblemTableLabel.H_NET_COLD], dtype=float),
+        cold_profile=np.asarray(updates[ProblemTableLabel.H_NET_HOT], dtype=float),
+        hot_utilities=base_target.hot_utilities.copy(deep=True),
+        cold_utilities=cold_utilities.copy(deep=True),
         is_real_temperatures=False,
-        idx=period_idx,
+        period_idx=period_idx,
         # In the case's own order (DIRECT_UTILITY_ORDER; Codex review of
         # #818).
         by_price=base_target.config.direct.utility_order == "price",
         carbon_price=float(costing.carbon_price),
     )
+    if by_duty:
+        book_on_ambient_sink(cold_utilities, design.Q_out_total, period_idx=period_idx)
+    cold_utilities, overflow = move_overflow_to_default_cooler(
+        cold_utilities, base_target.config, period_idx
+    )
+    if overflow > 0.0:
+        warnings.warn(
+            f"The case's ambient coolers are at their maximum_heat_flow, so "
+            f"{overflow:.6g} kW of the cooling left with the ORC is charged to the "
+            "default cold utility CU at COSTING_UTILITY_PRICE "
+            f"({base_target.config.costing.utility_price:g} $/MWh); raise a limit "
+            "or lower ORC_LOAD_FRACTION.",
+            UserWarning,
+            stacklevel=3,
+        )
     hot_pinch, cold_pinch = net_pt.pinch_temperatures(col_H=ProblemTableLabel.H_NET)
     utility_cost = compute_utility_cost(
         hot_utilities,

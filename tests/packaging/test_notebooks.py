@@ -660,8 +660,12 @@ def test_notebook_22_designs_sites_and_retrofits_networks() -> None:
     )
     source = _combined_source(notebook)
 
-    assert source.count("total_site_heat_exchanger_network(") == 2
+    # One call designs the site on its own levels and on placed ones; the
+    # design on its own levels is read from the ranking, not made again.
+    assert source.count("total_site_heat_exchanger_network(") == 1
     assert 'levels="placed"' in source
+    assert '.summary_metrics.get("site_levels") == "given"' in source
+    assert "given_network = placed.network(rank=given_rank)" in source
     assert "relocation_cost=" in source
     assert "enhancement_factors=" in source
     assert "display(upgraded_frontier)" in source

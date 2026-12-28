@@ -325,6 +325,34 @@ def test_the_loop_models_its_point_past_the_limits_and_checks_within(monkeypatch
     assert asked == [False, True]
 
 
+def test_a_machine_that_cannot_be_freed_says_why(monkeypatch):
+    # The loop ended without a word at a machine whose cycle solves nowhere
+    # about its start: the record says so, and the design warns once.
+    from types import SimpleNamespace
+
+    from OpenPinch.application.workflows import heat_pump_free
+
+    network = SimpleNamespace(total_annual_cost=1000.0, exchangers=[])
+    monkeypatch.setattr(
+        heat_pump_free,
+        "ranked_networks",
+        lambda result: [SimpleNamespace(network=network)],
+    )
+
+    def evaluate(point, *, within_limits=True):
+        raise ValueError("The cycle did not solve at this design point.")
+
+    monkeypatch.setattr(heat_pump_free, "evaluate_design_point", evaluate)
+
+    with pytest.warns(UserWarning, match="was not freed.*did not solve"):
+        kept, _view, _outcome = heat_pump_free.free_heat_pump(
+            _half_load_run(), SimpleNamespace(result=None), arguments={}
+        )
+
+    assert kept.record.free.point == kept.record.free.start
+    assert kept.record.free.reason == "The cycle did not solve at this design point."
+
+
 def test_a_vapour_compression_cascade_moves_half_the_temperature_range(monkeypatch):
     # R11 step 3: a cascade's levels model is off its cycle by up to 1.6 %
     # with one level moved 10 K (a link between two fluids, one near its
@@ -1474,6 +1502,42 @@ def test_a_shared_machine_running_in_every_period_can_be_freed():
     from OpenPinch.application.workflows.heat_pump_free import freeable
 
     assert freeable(_shared_run())
+
+
+def test_a_moved_machine_keeps_the_token_duty_of_a_period_a_stream_is_off_in():
+    # A segmented stream holds 0.1 kW in a period it is off in, the least the
+    # solvers' tolerances allow: a machine of half the size halved it (K8).
+    from dataclasses import replace
+
+    from OpenPinch.analysis.heat_pumps.design_point import period_points
+
+    run = _shared_run()
+    source = run.case.to_problem_json()
+    (condenser,) = (
+        record
+        for record in source["streams"]
+        if (record["heat_pump"] or {}).get("role") == "condenser"
+    )
+    turndown, _base, peak = condenser["heat_flow"]["values"]
+    condenser["heat_flow"]["values"] = [turndown, 0.1, peak]
+    run = replace(run, case=PinchProblem(source=source, project_name="periods"))
+    start = period_points(run.target)
+    point = tuple(
+        one.model_copy(
+            update={
+                "condensers": tuple(
+                    level.model_copy(update={"duty": 0.5 * level.duty})
+                    for level in one.condensers
+                )
+            }
+        )
+        for one in start
+    )
+
+    moved = run_at_point(run, start, point, tuple(map(evaluate_design_point, point)))
+
+    heat = _marked(moved.case)["condenser"]["heat_flow"]["values"]
+    assert heat == pytest.approx([0.5 * turndown, 0.1, 0.5 * peak], rel=1e-6)
 
 
 def test_a_refrigerator_can_be_freed():

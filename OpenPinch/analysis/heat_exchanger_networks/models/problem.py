@@ -329,6 +329,10 @@ class InternalHeatExchangerNetworkProblem:
                 self._solve_pdm(print_output=print_output)
             else:
                 self.case.optimise(print_output=print_output)
+                if self.framework == "ESM" and self.case.mSuccess != 1:
+                    self._try_first_solve_again(
+                        print_output=print_output, model_factories=model_factories
+                    )
             # Heuristic networks are already reduced to their non-empty
             # stages; reducing by share of recovery would trade it for utility.
             if self.framework in {"PDM", "TDM"} and self.heuristic_network_limit <= 0:
@@ -368,6 +372,28 @@ class InternalHeatExchangerNetworkProblem:
                 getattr(self, "case", None),
             ):
                 _cleanup_model(model)
+
+    def _try_first_solve_again(
+        self, *, print_output: bool, model_factories: Mapping[str, Any] | None
+    ) -> None:
+        """Solve an evolution's failed starting network from Ipopt's other starts.
+
+        Each further try is a new model from the same starting values, with
+        the next of ``backend.IPOPT_RETRIES`` under the task's own options.
+        The solves after it keep the task's own options alone.
+        """
+
+        own_options = self.args["solver_options"] or {}
+        if self.solver != "ipopt-pyomo" or "mu_init" in own_options:
+            return
+        for options in backend.IPOPT_RETRIES:
+            self.args["solver_options"] = {**options, **own_options}
+            self._build_stage_wise(model_factories=model_factories)
+            self.case.optimise(print_output=print_output)
+            if self.case.mSuccess == 1:
+                break
+        self.args["solver_options"] = own_options
+        self.case.solver_options = own_options
 
     def extract_network(self, *, run_id: str) -> HeatExchangerNetwork:
         """Convert the solved private case into an OpenPinch network result."""

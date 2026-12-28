@@ -98,7 +98,10 @@ def _envelope(blueprints, *, reverse_periods: bool = False):
     )
 
 
-def test_period_bounds_use_max_lower_and_min_upper_oracle() -> None:
+def test_a_level_may_sit_wherever_a_period_reaches() -> None:
+    # The hottest or coldest period needs its level where the others do not
+    # reach; those give it no duty. The bounds were those all periods share,
+    # which left the hardest period partly on the default utility.
     request, blueprints = _request_and_blueprints()
 
     templates = derive_effective_templates(
@@ -108,23 +111,23 @@ def test_period_bounds_use_max_lower_and_min_upper_oracle() -> None:
     )
 
     assert templates.hot[0].supply_bounds == QuantityInterval(
-        lower=180.0,
-        upper=240.0,
+        lower=150.0,
+        upper=250.0,
         unit="degC",
     )
     assert templates.hot[1].supply_bounds == QuantityInterval(
-        lower=70.0,
-        upper=160.0,
+        lower=50.0,
+        upper=170.0,
         unit="degC",
     )
     assert templates.cold[0].supply_bounds == QuantityInterval(
-        lower=0.0,
-        upper=35.0,
+        lower=-10.0,
+        upper=40.0,
         unit="degC",
     )
     assert templates.cold[1].supply_bounds == QuantityInterval(
-        lower=40.0,
-        upper=90.0,
+        lower=30.0,
+        upper=100.0,
         unit="degC",
     )
 

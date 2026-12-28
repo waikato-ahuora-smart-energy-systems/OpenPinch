@@ -312,13 +312,13 @@ def test_the_gateway_rejects_what_the_cycle_does_not_support(arguments, error, m
 def test_a_carnot_target_is_the_same_through_the_gateway():
     levels = dict(condensers=1, evaporators=1)
     named = PinchProblem("basic_pinch.json").target.carnot_heat_pump(
-        load_fraction=0.25, maximum_restarts=1, **levels
+        load_fraction=0.25, maximum_restarts=0, maximum_evaluations=50, **levels
     )
     gateway = PinchProblem("basic_pinch.json").target.heat_pump_and_refrigeration(
         "carnot",
         load=HprLoad(fraction=0.25),
         levels=HprLevels(**levels),
-        search=HprSearchLimits(restarts=1),
+        search=HprSearchLimits(restarts=0, evaluations=50),
     )
 
     assert gateway.hpr_success and named.hpr_success

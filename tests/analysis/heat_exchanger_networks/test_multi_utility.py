@@ -210,7 +210,7 @@ def test_dairy_chilling_synthesis_cools_chilled_streams_with_glycol():
     )
 
     problem = PinchProblem("dairy_chilling_multiperiod.json")
-    problem.target.all_heat_integration()
+    problem.target.all_heat_integration(period_id="turndown")
     settings = replace(
         workflow_settings_from_problem(problem),
         dt_cont_multipliers=(0.5,),
@@ -290,7 +290,7 @@ def test_multiperiod_area_costs_have_a_finite_slope_at_zero_area():
     )
 
     problem = PinchProblem("dairy_chilling_multiperiod.json")
-    problem.target.all_heat_integration()
+    problem.target.all_heat_integration(period_id="turndown")
     model = StageWiseModel(
         name="dairy relaxed",
         framework="Stagewise",
@@ -336,7 +336,7 @@ def test_multiperiod_area_costs_are_not_steep_at_zero_area():
     )
 
     problem = PinchProblem("dairy_chilling_multiperiod.json")
-    problem.target.all_heat_integration()
+    problem.target.all_heat_integration(period_id="turndown")
     model = StageWiseModel(
         name="dairy relaxed",
         framework="Stagewise",

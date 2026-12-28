@@ -16,6 +16,7 @@ def test_a_sensible_hot_utility_is_a_stage_hot_enough_to_heat_it():
         target_temperature=[70.0],
         heat_flow=[1000.0],
         effective_delta_t_contribution=[2.0],
+        segments=(),
     )
     target = SimpleNamespace(hot_utilities=[hot_water])
 

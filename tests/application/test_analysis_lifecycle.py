@@ -139,20 +139,41 @@ def test_failed_complete_batch_preserves_every_previous_period(workers):
 
 def test_child_targets_are_not_reported_when_traversal_is_disabled():
     problem = PinchProblem(_two_period_payload(), project_name="Site")
-    problem.target.all_heat_integration(include_subzones=True)
+    problem.target.all_heat_integration(include_subzones=True, period_id="base")
     child = problem.master_zone.get_subzone("AreaA").targets
-    problem.target.indirect_heat_integration(include_subzones=False)
+    problem.target.indirect_heat_integration(include_subzones=False, period_id="base")
     assert all(row.scope == "Site" for row in problem.results.targets)
     assert list(problem.master_zone.get_subzone("AreaA").targets) == list(child)
 
 
-def test_incompatible_thermal_settings_require_new_exergy_prerequisite():
+def test_parent_targets_stay_when_a_child_is_solved_with_the_same_settings():
+    # The way up of the test above (review G-PRES-7): a child's target
+    # cleared every zone above it, also when nothing had changed.
     problem = PinchProblem(_two_period_payload(), project_name="Site")
-    problem.target.direct_heat_integration(options={"DIRECT_ASSISTED_HT_ENABLED": True})
-    before = problem.results.model_dump(mode="json")
-    with pytest.raises(RuntimeError, match="existing|compatible"):
-        problem.target.exergy()
-    assert problem.results.model_dump(mode="json") == before
+    problem.target.all_heat_integration(include_subzones=True, period_id="base")
+    parent = list(problem.master_zone.targets)
+    assert parent
+
+    problem.target.direct_heat_integration(zone="AreaA", period_id="base")
+
+    assert all(row.scope == "Site/AreaA" for row in problem.results.targets)
+    assert list(problem.master_zone.targets) == parent
+
+
+def test_exergy_does_not_stand_on_a_target_of_other_thermal_settings():
+    fresh = PinchProblem(_two_period_payload(), project_name="Site")
+    expected = fresh.target.exergy(zone="AreaA", period_id="base")
+    problem = PinchProblem(_two_period_payload(), project_name="Site")
+    problem.target.direct_heat_integration(
+        zone="AreaA",
+        period_id="base",
+        options={"DIRECT_ASSISTED_HT_ENABLED": True},
+    )
+
+    observed = problem.target.exergy(zone="AreaA", period_id="base")
+
+    assert observed.type == "Direct Integration"
+    assert observed.exergy_sources == expected.exergy_sources
 
 
 @pytest.mark.parametrize(
@@ -169,5 +190,5 @@ def test_per_call_load_time_defaults_are_rejected(option):
     problem = PinchProblem(_two_period_payload(), project_name="Site")
     key = next(iter(option))
     with pytest.raises(ValueError, match=f"{key}.*update_options"):
-        problem.target.direct_heat_integration(options=option)
+        problem.target.direct_heat_integration(period_id="base", options=option)
     assert problem.results is None

@@ -113,7 +113,11 @@ class HprLoadKinksResult(StrictFrozenModel):
 
     @model_validator(mode="after")
     def _validate_profile(self) -> "HprLoadKinksResult":
-        if _canonical(self.maximum_duty, "kW", "maximum_duty") <= 0.0:
+        duty = _canonical(self.maximum_duty, "kW", "maximum_duty")
+        if duty == 0.0 and not (self.vertices or self.logical_load_fractions):
+            # A period without the duty has no load to walk up.
+            return self
+        if duty <= 0.0:
             raise ValueError("maximum_duty must be positive")
         fractions = [vertex.load_fraction for vertex in self.vertices]
         if any(later <= earlier for earlier, later in zip(fractions, fractions[1:])):

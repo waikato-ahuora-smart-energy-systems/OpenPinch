@@ -166,7 +166,7 @@ def ranking_cost(network: HeatExchangerNetwork | None, fallback):
 
 def outcome_ranking_key(
     outcome: "HeatExchangerNetworkSynthesisTaskOutcome",
-) -> tuple[int, float, str]:
+) -> tuple[int, float, float, str]:
     """Return the one key used both to accept and to rank outcomes.
 
     Lowest objective (a site network's site total annual cost,
@@ -174,18 +174,21 @@ def outcome_ranking_key(
     levels (``holds_utility_levels`` is reported, not ranked on); ties go to
     the task id, so the choice never depends on the order in which tasks
     finished. A heat pump network a design ranks on ``HPR_OBJECTIVE``
-    ranks on that value (``HEAT_PUMP_OBJECTIVE``), and a network the design
-    marks ``RANKED_AFTER_HEAT_PUMPS`` (one without a heat pump) after every
-    other.
+    ranks on that value (``HEAT_PUMP_OBJECTIVE``) to nine significant
+    digits, ties going to the lower cost first: networks around the same
+    machine score alike but for their solves' last digits. A network the
+    design marks ``RANKED_AFTER_HEAT_PUMPS`` (one without a heat pump) ranks
+    after every other.
     """
     network = getattr(outcome, "network", None)
     metrics = network.summary_metrics if network is not None else {}
-    objective = metrics.get(HEAT_PUMP_OBJECTIVE)
-    if objective is None:
-        objective = ranking_cost(network, outcome.objective_value)
+    cost = ranking_cost(network, outcome.objective_value)
+    cost = float("inf") if cost is None else float(cost)
+    score = metrics.get(HEAT_PUMP_OBJECTIVE)
     return (
         1 if metrics.get(RANKED_AFTER_HEAT_PUMPS) else 0,
-        float("inf") if objective is None else float(objective),
+        cost if score is None else float(f"{score:.9g}"),
+        cost,
         outcome.task.task_id or "",
     )
 

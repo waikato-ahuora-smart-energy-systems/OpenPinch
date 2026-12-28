@@ -64,9 +64,11 @@ def compute_annual_energy_cost(
     price_per_mwh: float,
     annual_hours: float,
 ) -> Value:
-    """Determine annual energy cost from power, price, and operating hours."""
+    """Determine annual energy cost from power, price, and operating hours.
+
+    A negative price is a credit, and the cost of its power negative."""
     power_mw = Value(max(float(power_kw), 0.0), "kW").to("MW").value
-    price = Value(max(float(price_per_mwh), 0.0), "$/MW/h").to("$/MW/h").value
+    price = Value(float(price_per_mwh), "$/MW/h").to("$/MW/h").value
     hours = max(float(annual_hours), 0.0)
     return Value(power_mw * price * hours, "$/y")
 

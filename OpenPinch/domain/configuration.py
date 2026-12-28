@@ -331,9 +331,12 @@ class HprConfig:
 
     @property
     def normalised_mvr_fluids(self) -> list[str]:
-        """Return the VC+MVR vapour compression fluids normalised for backends."""
+        """Return the VC+MVR vapour compression fluids normalised for backends.
+
+        An unknown one is left to the target's preflight, which refuses it with
+        its diagnostics (``HPRTargetingError``)."""
         return [
-            coolprop_fluid_spelling(value)
+            coolprop_fluid_spelling(value, strict=False)
             for value in self._normalise_config_list(self.mvr_fluids)
         ]
 

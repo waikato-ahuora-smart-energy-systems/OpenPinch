@@ -196,10 +196,18 @@ controllability services. OpenPinch does not silently select period zero.
    assessment.score
    assessment.components.rank
 
-The score is a screening metric rather than a dynamic closed-loop simulation.
-It is intended for comparing candidate HEN topologies and identifying networks
-with weak actuator coverage, poor pairing, low thermal margin, or insufficient
-control redundancy.
+The score is a check for missing handles, not a ranking of designs and not a
+dynamic closed-loop simulation. Use it to find a network whose outlets cannot
+all be held: ``matrix_rank`` below ``outlet_count``, a ``conditioning`` of 0,
+or a diagnostic that names outlets without a spare actuator. A small difference
+in score between two networks says nothing about which one is better to control.
+
+``outlet_count`` is the number of process-stream outlets the score is taken
+over. The streams of a heat pump or refrigerator recorded in the network
+(``network.heat_pumps``) are not among them, since the machine sets their
+outlets itself; its exchangers still count as handles on the process streams
+they serve. A handle is spare only when every outlet can still be held without
+it.
 
 .. automodule:: OpenPinch.analysis.heat_exchanger_networks.controllability
    :members:
@@ -228,9 +236,10 @@ Each targeting service mutates the prepared zone in place, records the
 requested period metadata on the zone, and adds or refreshes the corresponding
 target model.
 
-The exergy service follows a slightly different contract from the base thermal
-targeting services: it enriches an already existing compatible target for the
-requested period instead of re-solving direct or indirect targeting internally.
+The exergy and cogeneration services enrich one target for the requested
+period: the one of ``base_target_type``, or else the zone's own heat target,
+Total Site for a site, community or region of several zones and Direct for any
+other zone, which they solve when it is missing.
 
 Application Facade
 ------------------

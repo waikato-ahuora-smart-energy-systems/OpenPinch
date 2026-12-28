@@ -9,6 +9,7 @@ placement is infeasible, or whose design fails, is recorded and skipped.
 from __future__ import annotations
 
 import re
+import warnings
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
@@ -145,13 +146,17 @@ def placed_case(
     from .case_derivation import with_utilities_from
 
     isothermal, sensible = level_split(problem, count)
-    placed = problem.target.utility_placement(
-        isothermal=isothermal,
-        sensible=sensible,
-        period_ids=tuple(problem.period_ids),
-        options=placement,
-    )
-    source = with_utilities_from(problem, placed).to_problem_json()
+    with warnings.catch_warnings():
+        # Placement's own ``CU`` and ``HU`` give way to the case's utilities.
+        for untrue in ("The placed levels leave", "No cooling water or air is"):
+            warnings.filterwarnings("ignore", message=untrue)
+        placed = problem.target.utility_placement(
+            isothermal=isothermal,
+            sensible=sensible,
+            period_ids=tuple(problem.period_ids),
+            options=placement,
+        )
+        source = with_utilities_from(problem, placed).to_problem_json()
     fallbacks = _fallback_utilities(placed)
     utilities = [
         utility
@@ -190,33 +195,17 @@ def _ambient_sinks(problem: "PinchProblem") -> list[dict]:
     """The case's own utilities that reject heat to ambient, as given.
 
     Every rejected heat ends at ambient, so a placed case keeps them whatever
-    the placed levels are: in each period, the coldest given cold utility
-    whose supply is not below ``ENV_TEMPERATURE`` (with none, the warmest).
-    The utility pricing (``_problem/input/utilities.py``) takes the cheapest
-    of the cold utilities near ambient to set the cooling price, which on
-    equal prices is this one.
+    the placed levels are: in each period, the ``ambient_coolers`` the
+    utility pricing chooses the cooling price from.
     """
-    from ...analysis.targeting.utilities import is_default_utility
+    from .._problem.input.utilities import ambient_coolers
 
     root = problem._require_prepared_root_zone()
-    t_env = float(root.config.environment.temperature)
-    periods = max(1, len(problem.period_ids))
-
-    def supply(utility, n: int) -> float:
-        value = utility.supply_temperature.to("degC")
-        return float(value[n].value if value.num_periods > 1 else value.value)
-
-    given = [u for u in root.cold_utilities if not is_default_utility(u)]
-    chosen: list[str] = []
-    for n in range(periods):
-        above = [u for u in given if supply(u, n) >= t_env]
-        pick = (
-            min(above, key=lambda u: supply(u, n))
-            if above
-            else max(given, key=lambda u: supply(u, n), default=None)
-        )
-        if pick is not None and pick.name not in chosen:
-            chosen.append(pick.name)
+    chosen = dict.fromkeys(
+        cooler.name
+        for n in range(max(1, len(problem.period_ids)))
+        for cooler in ambient_coolers(root.cold_utilities, root.config, n)
+    )
     raw = problem.to_problem_json()["utilities"]
     return [
         u
@@ -467,11 +456,10 @@ def run_level_counts(
             continue
         try:
             case = place(problem, count, placement=placement)
+            view = design(case)
         except UtilityPlacementError as exc:
             runs.append(LevelCountRun(**split, status="infeasible", message=str(exc)))
             continue
-        try:
-            view = design(case)
         except (MissingSynthesisDependencyError, MissingSynthesisSolverError):
             raise
         except (ValueError, RuntimeError) as exc:

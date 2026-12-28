@@ -100,6 +100,14 @@ def test_real_invalid_mvr_cascade_fluid_is_atomic_and_fails_before_search(monkey
     assert problem.results.model_dump_json() == before
 
 
+def test_a_misspelt_mvr_fluid_is_refused_with_a_near_name():
+    # The refusal said "CoolProp rejected vc stage 0 fluid identity" alone.
+    problem = PinchProblem("basic_pinch.json")
+
+    with pytest.raises(HPRTargetingError, match="'PROPAN'.*n-Propane"):
+        problem.target.mvr_heat_pump(mvr_fluids=["propan"], maximum_evaluations=1)
+
+
 @pytest.mark.parametrize("topology", ["cascade", "parallel", "mvr"])
 def test_real_public_multistage_records(topology):
     problem = PinchProblem("basic_pinch.json")

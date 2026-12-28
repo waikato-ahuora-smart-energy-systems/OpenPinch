@@ -64,6 +64,7 @@ def orc_costs(
     W_total = float(np.maximum(np.asarray(W_net, dtype=float), 0.0).sum())
     power_value = W_total * inputs.power_value
     cooling_change = (float(Q_out) - float(Q_in)) * inputs.cooling_value
+    cooling_change += float(Q_in) * (inputs.cooling_value - inputs.relieved_value)
     return OrcCosts(
         machine_capital_costs=tuple(float(c) for c in machine),
         capital_cost=capital,

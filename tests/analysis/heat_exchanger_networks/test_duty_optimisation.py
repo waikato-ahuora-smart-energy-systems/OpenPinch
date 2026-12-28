@@ -41,6 +41,9 @@ from OpenPinch.analysis.heat_exchanger_networks.models.fixed_structure import (
     RecoveryMatch,
     UtilityMatch,
 )
+from OpenPinch.analysis.heat_exchanger_networks.solver.arrays import (
+    problem_to_solver_arrays,
+)
 from OpenPinch.analysis.heat_exchanger_networks.solver.dependencies import (
     MissingSynthesisDependencyError,
     MissingSynthesisSolverError,
@@ -1951,6 +1954,19 @@ def _segmented(**kwargs) -> PinchProblem:
     return _segmented_problem(**kwargs)
 
 
+@pytest.mark.parametrize(
+    ("field", "message"),
+    [("htc", "HTCs must be positive"), ("duty", "no targeted duty in period 0")],
+)
+def test_a_segmented_utility_that_cannot_be_read_says_why(field, message) -> None:
+    arrays = problem_to_solver_arrays(_segmented(segmented_cold_utility=True), 10.0)
+    arrays.arrays[f"cold_utility_segment_{field}_period"][0, 0] = 0.0
+    owner = SimpleNamespace(solver_arrays=arrays)
+
+    with pytest.raises(ValueError, match=message):
+        fs_preprocessing._utility_profile(owner, "cold", 0, 0)
+
+
 def _slice_approaches(exchanger: HeatExchanger) -> list[float]:
     return [
         delta
@@ -2799,26 +2815,26 @@ def test_an_enhanced_unit_works_as_one_with_its_area_times_the_factor() -> None:
 
 def test_the_retrofit_goal_reports_how_far_its_rating_outruns_verification() -> None:
     # The model calibrates an installed unit at its design point and rates
-    # other states with Chen's LMTD; verification sizes with the exact LMTD
-    # (or summed slice areas). Each installed unit reports the most extra
+    # other states with the cube-root mean; verification sizes with the exact
+    # LMTD (or summed slice areas). Each installed unit reports the most extra
     # area verification needs over the model, at least 1: its period
-    # required area times the cap's factor and Chen LMTD over the duty.
+    # required area times the cap's factor and mean over the duty.
     model = _retrofit_small_model(
         2.0,
         scipy_fixed_structure_model(),
-        design_points={0: {0: (100.0, 40.0, 2.0, None)}},
+        design_points={0: {0: (100.0, 20.0, 20.0, None)}},
     )
     model.optimise()
     assert model.mSuccess == 1
 
     period = model.recovery_results[0].periods[0]
     coefficient = 0.5  # h = 1 on both streams
-    factor = fs_areas._design_factor((100.0, 40.0, 2.0, None), coefficient)
+    factor = fs_areas._design_factor((100.0, 20.0, 20.0, None), coefficient)
     expected = (
         period.required_area
         * factor
         * coefficient
-        * hx.chen_lmtd(*period.approach)
+        * fs_areas.cube_root_lmtd(*period.approach)
         / period.duty
     )
     assert expected > 1.0
@@ -2836,6 +2852,21 @@ def test_the_retrofit_goal_reports_how_far_its_rating_outruns_verification() -> 
         assert model.rating_allowances[("utility", index)] == pytest.approx(
             max(1.0, ratio)
         )
+
+
+def test_a_retrofit_solve_reports_each_units_share_of_its_area_limit() -> None:
+    # A fouled unit (factor 0.7) of 2 m2 is at its limit with 1.4 m2 of clean
+    # area. The retrofit search compared what it needs with the bare 2 m2 and
+    # offered it neither area nor an insert (review finding D-09).
+    model = _retrofit_small_model(
+        2.0, scipy_fixed_structure_model(), enhancement={0: 0.7}
+    )
+    model.optimise()
+    assert model.mSuccess == 1
+
+    assert model.recovery_results[0].limit_share == pytest.approx(1.0, abs=1e-3)
+    # The heater and the cooler are installed far larger than they need.
+    assert all(result.limit_share < 0.01 for result in model.utility_results)
 
 
 def _sliced_payload() -> dict:

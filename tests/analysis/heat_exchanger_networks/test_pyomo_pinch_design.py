@@ -411,6 +411,32 @@ def test_min_units_with_a_utility_cost_cap_minimises_units_alone():
     )
 
 
+@pytest.mark.synthesis
+@pytest.mark.skipif("not _highs_available()", reason="needs highspy")
+def test_a_negative_utility_cost_cap_leaves_room_for_the_minimum_itself():
+    # Exported steam can make the minimum utility cost negative. The cap's
+    # slack is for rounding, so it must lie above the minimum there too.
+    pyo = pytest.importorskip("pyomo.environ")
+    cap = -4.0e6
+
+    model = _built_pdm(
+        _two_cold_utility_problem(5.0, glycol_first=False),
+        dTmin=4.0,
+        side="below",
+        goal="min units",
+        utility_cost_cap=cap,
+    )
+
+    lowest = min(
+        pyo.value(constraint.upper)
+        for constraint in model.m.model.component_data_objects(
+            pyo.Constraint, active=True
+        )
+        if constraint.has_ub()
+    )
+    assert lowest == pytest.approx(cap + 4.0e-3 + 1e-3, rel=0.0, abs=1e-6)
+
+
 def _couenne_installed(monkeypatch, backend) -> None:
     """Treat Couenne as installed, so the handoff goes to it, not to MindtPy."""
 

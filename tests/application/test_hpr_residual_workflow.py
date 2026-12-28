@@ -30,7 +30,8 @@ def solved_hpr():
         load_fraction=0.25,
         condensers=1,
         evaporators=1,
-        maximum_restarts=1,
+        maximum_restarts=0,
+        maximum_evaluations=50,
         options=options,
     )
     hp = problem.target.carnot_heat_pump(**kwargs)
@@ -213,7 +214,8 @@ def test_segmented_utility_shape_survives_detachment():
         load_fraction=0.25,
         condensers=1,
         evaporators=1,
-        maximum_restarts=1,
+        maximum_restarts=0,
+        maximum_evaluations=50,
         options={"COSTING_HPR_PRICE_RATIO_COOLING_WATER_TO_ELE": 0.1},
     )
     residual = problem.residual_utility(base_target=hp)
@@ -236,7 +238,8 @@ def test_indirect_refrigeration_ambient_balance_and_residual_placement():
         load_fraction=0.5,
         condensers=1,
         evaporators=1,
-        maximum_restarts=1,
+        maximum_restarts=0,
+        maximum_evaluations=50,
         options={"COSTING_HPR_PRICE_RATIO_COOLING_WATER_TO_ELE": 0.1},
     )
     data = target.hpr_residual

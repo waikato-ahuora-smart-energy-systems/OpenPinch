@@ -340,7 +340,9 @@ class RetrofitHeatPumpTargets(BaseModel):
     The gap between their operating costs after the heat pump splits in
     two: ``network_gap``, what the existing network's utility costs beyond
     the targets before any heat pump (the heat recovery a network retrofit
-    could win), and ``heat_pump_gap``, the operating saving the as-piped
+    could win; negative for a network whose exchangers run closer than
+    their streams' contributions, which the ideal target keeps), and
+    ``heat_pump_gap``, the operating saving the as-piped
     heat pump falls short of the ideal's by (what reworking the network
     for the heat pump could win). Neither counts heat pump capital.
     """

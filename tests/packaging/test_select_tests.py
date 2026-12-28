@@ -1,10 +1,9 @@
-"""Choosing the tests a change can affect, from a per-test coverage map."""
+"""Choosing the tests a change can affect, from a map of what each test file runs."""
 
 import json
 import subprocess
 
 import pytest
-from coverage import CoverageData
 
 from scripts.select_tests import (
     Selection,
@@ -33,34 +32,30 @@ TEST_FILES = [
 ]
 
 
-def record(tmp_path, runs):
-    """Write a coverage file where each test context ran the given source files."""
-    data = CoverageData(basename=str(tmp_path / ".coverage"))
-    for context, sources in runs.items():
-        data.set_context(context)
-        data.add_lines({str(tmp_path / source): [1] for source in sources})
-    data.write()
-    return tmp_path / ".coverage"
-
-
-def test_the_map_lists_the_test_files_that_ran_each_source_file(tmp_path):
-    coverage_file = record(
-        tmp_path,
-        {
-            "tests/domain/test_value.py::test_units|run": ["OpenPinch/domain/value.py"],
-            "tests/domain/test_value.py::test_sum|setup": ["OpenPinch/domain/value.py"],
-            "tests/analysis/test_pinch.py::test_target|run": [
-                "OpenPinch/domain/value.py",
-                "OpenPinch/analysis/targeting/direct.py",
+def test_the_map_joins_the_records_of_every_test_process(tmp_path):
+    # Two pytest-xdist workers each ran a part of the tests of test_pinch.py.
+    workers = {
+        "record-gw0.json": {
+            "OpenPinch/domain/value.py": [
+                "tests/analysis/test_pinch.py",
+                "tests/domain/test_value.py",
             ],
-            # Imports at collection time run outside any test.
-            "": ["OpenPinch/analysis/heat_pumps/service.py"],
         },
-    )
+        "record-gw1.json": {
+            "OpenPinch/analysis/targeting/direct.py": ["tests/analysis/test_pinch.py"],
+            "OpenPinch/domain/value.py": [
+                "tests/analysis/test_hen.py",
+                "tests/analysis/test_pinch.py",
+            ],
+        },
+    }
+    for name, ran in workers.items():
+        (tmp_path / name).write_text(json.dumps(ran))
 
-    assert build_map(coverage_file, tmp_path) == {
+    assert build_map(tmp_path) == {
         "OpenPinch/analysis/targeting/direct.py": ["tests/analysis/test_pinch.py"],
         "OpenPinch/domain/value.py": [
+            "tests/analysis/test_hen.py",
             "tests/analysis/test_pinch.py",
             "tests/domain/test_value.py",
         ],
@@ -267,28 +262,51 @@ def test_select_without_a_map_runs_every_test_and_says_why(tmp_path, capsys):
 
 
 def test_build_writes_the_map_as_sorted_json(tmp_path):
-    coverage_file = record(
-        tmp_path,
-        {"tests/domain/test_value.py::test_units|run": ["OpenPinch/domain/value.py"]},
+    records = tmp_path / "records"
+    records.mkdir()
+    (records / "record-main.json").write_text(
+        '{"OpenPinch/domain/value.py": ["tests/domain/test_value.py"]}'
     )
     output = tmp_path / "test-map.json"
 
-    code = main(
-        [
-            "build",
-            "--coverage-file",
-            str(coverage_file),
-            "--output",
-            str(output),
-            "--root",
-            str(tmp_path),
-        ]
-    )
+    code = main(["build", "--records", str(records), "--output", str(output)])
 
     assert code == 0
     assert json.loads(output.read_text()) == {
         "OpenPinch/domain/value.py": ["tests/domain/test_value.py"]
     }
+
+
+@pytest.mark.parametrize("files", [None, {}, {"record-main.json": "{}"}])
+def test_build_without_records_fails_and_writes_no_map(tmp_path, capsys, files):
+    # An empty map would look like a map: every later pull request would run
+    # the whole suite, and nothing would say why.
+    records = tmp_path / "records"
+    if files is not None:
+        records.mkdir()
+        for name, text in files.items():
+            (records / name).write_text(text)
+    output = tmp_path / "test-map.json"
+
+    code = main(["build", "--records", str(records), "--output", str(output)])
+
+    assert code == 1
+    assert str(records) in capsys.readouterr().err
+    assert not output.exists()
+
+
+def test_build_refuses_a_record_that_was_begun_and_never_filled(tmp_path, capsys):
+    # A process that died leaves its record empty. A map without it would let
+    # a later change skip tests that only that process had seen run.
+    (tmp_path / "record-gw0.json").write_text("")
+    (tmp_path / "record-gw1.json").write_text('{"OpenPinch/a.py": ["tests/test_a.py"]}')
+    output = tmp_path / "test-map.json"
+
+    code = main(["build", "--records", str(tmp_path), "--output", str(output)])
+
+    assert code == 1
+    assert "record-gw0.json" in capsys.readouterr().err
+    assert not output.exists()
 
 
 def test_a_test_file_the_branch_deleted_is_not_selected_from_the_map():
@@ -305,23 +323,12 @@ def test_a_test_file_the_branch_deleted_is_not_selected_from_the_map():
 
 def test_build_creates_the_output_directory(tmp_path):
     # reports/ is ignored by git, so a fresh checkout has no such folder.
-    coverage_file = record(
-        tmp_path,
-        {"tests/domain/test_value.py::test_units|run": ["OpenPinch/domain/value.py"]},
+    (tmp_path / "record-main.json").write_text(
+        '{"OpenPinch/domain/value.py": ["tests/domain/test_value.py"]}'
     )
     output = tmp_path / "reports" / "test-map.json"
 
-    main(
-        [
-            "build",
-            "--coverage-file",
-            str(coverage_file),
-            "--output",
-            str(output),
-            "--root",
-            str(tmp_path),
-        ]
-    )
+    main(["build", "--records", str(tmp_path), "--output", str(output)])
 
     assert output.is_file()
 

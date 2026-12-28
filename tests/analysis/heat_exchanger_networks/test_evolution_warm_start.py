@@ -8,6 +8,7 @@ import pytest
 
 from OpenPinch.analysis.heat_exchanger_networks.models._stagewise import (
     evolution,
+    warm_start,
 )
 
 
@@ -25,6 +26,49 @@ class _Value:
 
     def set_value(self, value, skip_validation: bool = False) -> None:
         self.value = value
+
+
+def test_a_unit_the_child_may_not_use_starts_without_area() -> None:
+    # Evolution's child has its cooler taken out; the parent had 4.7 m2 there.
+    def grid(value: float) -> list:
+        return [[[_Value(value)]] for _ in range(2)]
+
+    def model(**flags) -> SimpleNamespace:
+        return SimpleNamespace(
+            N_periods=2,
+            I=1,
+            J=1,
+            S=0,
+            K=1,
+            NHU=1,
+            NCU=1,
+            tol=1e-3,
+            non_isothermal_model=False,
+            z=[[[]]],
+            z_allowed=[[[]]],
+            Q_r_by_period=[[[[]]], [[[]]]],
+            theta_1_by_period=[[[[]]], [[[]]]],
+            theta_2_by_period=[[[[]]], [[[]]]],
+            T_h_by_period=grid(100.0),
+            T_c_by_period=grid(50.0),
+            Q_h_by_period=grid(0.0),
+            Q_c_by_period=grid(20.0),
+            z_hu=[[0]],
+            z_cu=[[1]],
+            area_hu_shared=[[_Value(0.0)]],
+            area_cu_shared=[[_Value(4.7)]],
+            area_r_shared=[[[]]],
+            _active_binary_value=lambda item: getattr(item, "value", item),
+            **flags,
+        )
+
+    parent = model(z_hu_allowed=[[0]], z_cu_allowed=[[1]])
+    child = model(z_hu_allowed=[[0]], z_cu_allowed=[[0]])
+    child.z_hu, child.z_cu = [[_Value()]], [[_Value()]]
+
+    warm_start.set_initial_values_for_variables(child, parent)
+
+    assert child.area_cu_shared[0][0].value == pytest.approx(0.0, abs=1e-12)
 
 
 class _RecordingModel:

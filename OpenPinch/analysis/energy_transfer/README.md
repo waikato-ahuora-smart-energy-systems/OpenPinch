@@ -8,7 +8,7 @@ Builds the energy transfer diagram and its surplus/deficit table for a zone. Eac
 - `compute_energy_transfer_target(base_target, source_targets)` (`diagram.py`): returns a typed `EnergyTransferTarget` carrying the diagram and table.
 - `create_energy_transfer_diagram(source_targets, *, base_target, simplify)` (`diagram.py`): returns a dict with `temperatures`, `operations`, base target name/type and pinch temperatures.
 - `create_heat_surplus_deficit_table(diagram)` (`diagram.py`): returns interval rows with `heat_surplus` and `heat_deficit`.
-- `ENERGY_TRANSFER_TARGET_ORDER`, `normalize_base_target_type`, `candidate_order`, `ensure_base_target`, `source_targets`, `iter_source_zones` (`selection.py`): base-target selection and refresh.
+- `ENERGY_TRANSFER_TARGET_ORDER`, `normalize_base_target_type`, `candidate_order`, `ensure_base_target`, `source_targets`, `iter_source_zones` (`selection.py`): base-target selection and refresh; a base type the caller names is used as it was made, not refreshed for other settings.
 - `compile_temperature_intervals`, `transpose_operation_cascades`, `simplify_constant_cp_intervals`, `characterise_cascades`, `stack_order`, `stack_cascades`, `pinch_weights`, `cross_pinch_flags`, `first_active_temperatures`, `empty_header`, `has_problem_table_values`, `interp_descending_temperature`, `MODE_ORDER`, `WEIGHTING_TEMPERATURE` (`cascade.py`): grid, cascade and ordering helpers.
 - Subdirectories: none.
 
@@ -20,7 +20,7 @@ Builds the energy transfer diagram and its surplus/deficit table for a zone. Eac
 - Stack order is by mode (`C`, then `R`, then `H`; `H` when the hot utility target exceeds the tolerance, else `C` when the cold utility target does, else `R`), then descending sort key, then name. [cascade.py:stack_order]
 - A source's own `ProblemTable` is preferred over its saved GCC graph, which is rounded for plotting. [diagram.py:get_source_problem_table]
 - A base target without a `ProblemTable` raises `TypeError`. [diagram.py:get_base_problem_table]
-- The target keeps its base target's utility summary: utilities, targets, recovery, `utility_cost` and `utility_emissions`, and pinch temperatures. [diagram.py:compute_energy_transfer_target]
+- The target keeps its base target's utility summary: utilities, targets, recovery, `utility_cost` (with the `machine_electricity_cost` and `process_component_work_target` it holds) and `utility_emissions`, and pinch temperatures. [diagram.py:compute_energy_transfer_target]
 - Values within `tol` of zero are cleaned to exactly 0.0 in the payload. [serialization.py:_clean_value]
 
 ## Side Effects

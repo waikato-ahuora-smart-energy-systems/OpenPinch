@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from ....analysis.economics import effective_price
 from ....contracts.output import TargetOutput
 from ....contracts.report_metrics import AggregationPolicy, metric_specifications
 from ....contracts.report_units import split_report_value
@@ -177,7 +178,13 @@ def summary_results(
     ]
     outputs = [problem._period_results[period_id] for period_id in period_ids]
     weights = period_weights_for_summary(problem, period_ids)
-    return output_for_period_mode(outputs, weights, periods=periods)
+    root = problem._require_prepared_root_zone()
+    return output_for_period_mode(
+        outputs,
+        weights,
+        periods=periods,
+        annual_op_time=float(root.config.costing.annual_op_time),
+    )
 
 
 def _deep_copy(value: Any) -> Any:
@@ -204,11 +211,16 @@ def combine_period_outputs(outputs: Sequence[TargetOutput]) -> TargetOutput:
 def weighted_average_output(
     outputs: Sequence[TargetOutput],
     weights: Sequence[float],
+    annual_op_time: float = 0.0,
 ) -> TargetOutput:
-    """Return weighted-average target rows for aligned period outputs."""
+    """Return weighted-average target rows for aligned period outputs.
+
+    ``annual_op_time`` is the operating hours a year, over which a period
+    without a heat pump load pays for its utilities.
+    """
     ordered_outputs = list(outputs)
     resolved_weights = _normalise_weights(weights, expected_len=len(ordered_outputs))
-    grouped_targets = _aligned_target_groups(ordered_outputs)
+    grouped_targets = _aligned_target_groups(ordered_outputs, annual_op_time)
     targets = [
         _weighted_average_target(targets, resolved_weights)
         for targets in grouped_targets
@@ -225,11 +237,12 @@ def output_for_period_mode(
     weights: Sequence[float],
     *,
     periods: str,
+    annual_op_time: float,
 ) -> TargetOutput:
     """Build a report output for one multi-period summary mode."""
     if periods == "all":
         return combine_period_outputs(outputs)
-    weighted = weighted_average_output(outputs, weights)
+    weighted = weighted_average_output(outputs, weights, annual_op_time)
     if periods == "weighted_average":
         return weighted
     if periods == "all_with_weighted_average":
@@ -263,14 +276,15 @@ _HPR_ZERO_NONE_FIELDS = (
 
 
 def _fill_zero_load_hpr_rows(
-    outputs: Sequence[TargetOutput],
+    outputs: Sequence[TargetOutput], annual_op_time: float
 ) -> list[TargetOutput]:
     """Add a no-heat-pump row for each period whose HPR load was zero.
 
     A period whose HPR load is below the tolerance produces no HPR row, which
     would break every weighted summary. Its row is the period's own base
     (heat-exchange) row relabelled as the HPR row, with zero HPR duty, work
-    and cost, so the period counts as running no heat pump.
+    and capital, so the period counts as running no heat pump. Its operating
+    cost is the utilities the process still buys, as in the other periods.
     """
     templates: dict[tuple, TargetResults] = {}
     for output in outputs:
@@ -299,7 +313,7 @@ def _fill_zero_load_hpr_rows(
                 None,
             )
             if base is not None:
-                additions.append(_zero_load_hpr_row(base, template))
+                additions.append(_zero_load_hpr_row(base, template, annual_op_time))
         if additions:
             output = output.model_copy(
                 update={"targets": [*output.targets, *additions]}
@@ -308,7 +322,9 @@ def _fill_zero_load_hpr_rows(
     return filled
 
 
-def _zero_load_hpr_row(base: TargetResults, template: TargetResults) -> TargetResults:
+def _zero_load_hpr_row(
+    base: TargetResults, template: TargetResults, annual_op_time: float
+) -> TargetResults:
     data = base.model_dump(mode="python")
     for field in (
         "integration_type",
@@ -345,6 +361,21 @@ def _zero_load_hpr_row(base: TargetResults, template: TargetResults) -> TargetRe
             data[field] = 0.0
         else:
             data[field] = None
+    if isinstance(base.utility_cost, Value):
+        hourly = float(base.utility_cost.to("$/h").value)
+        # The hours the machine's row was solved at: a call may set its own.
+        made_with = getattr(template.provenance, "effective_settings", {})
+        hours = float(made_with.get("COSTING_ANNUAL_OP_TIME", annual_op_time))
+        utilities = Value(hourly * hours, "$/y")
+        for field in ("hpr_operating_cost", "hpr_total_annualized_cost"):
+            if isinstance(data[field], Value):
+                data[field] = _in_unit_of(utilities, data[field])
+    if isinstance(base.utility_emissions, Value) and isinstance(
+        data["hpr_emissions"], Value
+    ):
+        data["hpr_emissions"] = _in_unit_of(
+            base.utility_emissions, data["hpr_emissions"]
+        )
     return type(template).model_validate(data)
 
 
@@ -512,11 +543,11 @@ def _is_number(value) -> bool:
 
 
 def _aligned_target_groups(
-    outputs: Sequence[TargetOutput],
+    outputs: Sequence[TargetOutput], annual_op_time: float
 ) -> list[list[TargetResults]]:
     if not outputs:
         raise ValueError("At least one period output is required.")
-    outputs = _fill_shutdown_rows(_fill_zero_load_hpr_rows(outputs))
+    outputs = _fill_shutdown_rows(_fill_zero_load_hpr_rows(outputs, annual_op_time))
 
     first_targets = list(outputs[0].targets)
     first_keys = [_target_key(target) for target in first_targets]
@@ -562,6 +593,7 @@ def _weighted_average_target(
     targets: Sequence[TargetResults],
     weights: np.ndarray,
 ) -> TargetResults:
+    targets = _with_idle_turbines(targets)
     first = targets[0]
     data = first.model_dump(mode="python")
     data["period_id"] = WEIGHTED_AVERAGE_PERIOD_ID
@@ -673,6 +705,40 @@ def _weighted_average_target(
     data["hot_utilities"] = _weighted_utilities(targets, "hot_utilities", weights)
     data["cold_utilities"] = _weighted_utilities(targets, "cold_utilities", weights)
     return type(first).model_validate(data)
+
+
+# What a turbine adds up to over a year, and what says that one was solved.
+_TURBINE_TOTALS = ("work_target", "power_value_change", "power_emissions_change")
+_TURBINE_SOLVE = ("turbine_converged", "turbine_efficiency_target")
+
+
+def _with_idle_turbines(targets: Sequence[TargetResults]) -> list[TargetResults]:
+    """``targets`` with zero turbine totals in each period without turbine work.
+
+    A cogeneration call leaves every turbine figure empty in a period whose
+    steam drives no turbine (a shutdown, or cooling alone). Where another
+    period has work, that one makes 0 kW. A row that holds some of the figures
+    lacks the rest for another reason, and is left as it is.
+    """
+    units = {}
+    for field in _TURBINE_TOTALS:
+        values, unit, _missing = _collect_report_values(targets, field)
+        if values:
+            units[field] = unit
+    return [
+        target.model_copy(
+            update={
+                field: 0.0 if unit is None else Value(0.0, unit)
+                for field, unit in units.items()
+            }
+        )
+        if all(
+            getattr(target, field) is None
+            for field in (*_TURBINE_TOTALS, *_TURBINE_SOLVE)
+        )
+        else target
+        for target in targets
+    ]
 
 
 def _collect_report_values(
@@ -963,7 +1029,9 @@ def _per_period_year_objective(
         return None
     objective = data.get("hpr_objective_name")
     if objective == "total_annualised_cost":
-        return _dollars_per_year(data.get("hpr_total_annualized_cost"))
+        total = _dollars_per_year(data.get("hpr_total_annualized_cost"))
+        # The search never saw the process components' electricity.
+        return None if total is None else total - _component_bill(targets, data)
     if objective == "payback":
         shares = np.asarray(weights, dtype=float) / float(np.sum(weights))
         saving = sum(
@@ -987,6 +1055,24 @@ def _per_period_year_objective(
             obj += float(weight) * kw * float(ratio)
         return obj / duty if duty > 0.0 else None
     return None
+
+
+def _component_bill(targets: Sequence[TargetResults], data: Mapping[str, Any]) -> float:
+    """The process components' electricity ($/y) in the year's heat pump
+    costs, at the prices and hours the rows were solved at."""
+    work = data.get("process_component_work_target")
+    made_with = next(
+        (t.provenance.effective_settings for t in targets if t.provenance), None
+    )
+    if work is None or made_with is None:
+        return 0.0
+    price = effective_price(
+        made_with["COSTING_HPR_ELE_PRICE"],
+        made_with["COSTING_ELE_EMISSION_FACTOR"],
+        made_with["COSTING_CARBON_PRICE"],
+    )
+    kw = float(work.to("kW").value) if isinstance(work, Value) else float(work)
+    return kw * price * float(made_with["COSTING_ANNUAL_OP_TIME"]) / 1000.0
 
 
 def _saving(target: TargetResults) -> float:

@@ -534,6 +534,17 @@ def test_share_temperature_intervals_aligns_both_tables_to_same_pattern():
     assert left == right
 
 
+def test_an_empty_table_has_no_temperature_intervals_to_share():
+    # A machine that is off in a period has no streams, so its table is empty.
+    table = _make_problem_table_for_interval_tests()
+    empty = ProblemTable({ProblemTableLabel.T: []})
+    before = table[ProblemTableLabel.T].tolist()
+
+    assert table.share_temperature_intervals(empty) == (0, 0)
+    assert empty.share_temperature_intervals(table) == (0, 0)
+    assert table[ProblemTableLabel.T].tolist() == before
+
+
 def test_share_temperature_intervals_rejects_non_problem_table():
     pt = _make_problem_table_for_interval_tests()
 

@@ -114,6 +114,8 @@ class NetworkEmissions:
         for machine in network.heat_pumps:
             work = float(getattr(machine, "work", 0.0) or 0.0)
             kg_per_hour += self.electricity_emission_factor * work
+        component_work = float(getattr(network, "process_component_work", 0.0))
+        kg_per_hour += self.electricity_emission_factor * component_work
         return kg_per_hour * self.annual_op_time / 1000.0
 
 

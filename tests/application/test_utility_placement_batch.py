@@ -88,7 +88,7 @@ def test_workspace_batch_forwards_maximum_duties_unchanged(monkeypatch) -> None:
 @given(order=st.permutations(("baseline", "scenario", "third")))
 @settings(deadline=None, max_examples=3)
 def test_workspace_batch_preserves_generated_case_order(order) -> None:
-    workspace = PinchWorkspace(source="chocolate_factory.json")
+    workspace = PinchWorkspace(source="basic_pinch.json")
     workspace.scenario("scenario", activate=False)
     workspace.scenario("third", activate=False)
     active = workspace.active_case_name

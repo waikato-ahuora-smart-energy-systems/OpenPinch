@@ -24,11 +24,11 @@ Deterministic engineering calculations that sit between the domain model (`OpenP
 
 ## Invariants
 - `get_period_index` resolves `period_id` or `period_idx` to one index, defaults to 0, and raises `ValueError` for a negative index, for a conflicting id and index pair whether or not period ids are registered (an id with none registered resolves to 0), and, when the collection has period ids, for an unknown id or index; a boolean or float index raises `TypeError` and a non-integer string raises `ValueError`. [numerics.py:get_period_index]
-- Differences within `tol` of zero are set to exactly 0.0. [numerics.py:delta_vals]
+- Differences within `heat_resolution` of the column (1e-6, or a millionth of its largest entry where that is less) are set to exactly 0.0, so a case in watts keeps the steps of the case in kilowatts. [numerics.py:delta_vals]
 - The capital recovery factor is `1/n` at a zero rate, and rejects a non-positive life or a rate at or below -1. [economics.py:compute_capital_recovery_factor]
 - Annualised capital cost requires a discount rate of at least 0 and a service life of at least 1 year, and returns 0 for capital within `tol` of zero. [economics.py:compute_annual_capital_cost]
 - Capital cost is zero for area within `tol` of zero, uses at least one unit, and clamps negative coefficients to zero. [economics.py:compute_capital_cost]
-- `compute_annual_energy_cost` clamps negative power, price and operating hours to zero. [economics.py:compute_annual_energy_cost]
+- `compute_annual_energy_cost` clamps negative power and operating hours to zero; a negative price is a credit, and its cost negative. [economics.py:compute_annual_energy_cost]
 - `effective_price(price, emission_factor, carbon_price)` is a utility's cost per MWh with its carbon priced in: the price plus the carbon price ($/t CO2) times the emission factor (kg CO2/kWh, which is t/MWh); a zero factor or carbon price returns the price exactly. [economics.py:effective_price] `effective_electricity_price(costing)` is `COSTING_HPR_ELE_PRICE` so priced, at `COSTING_ELE_EMISSION_FACTOR`; heat pump targeting, network costing and the retrofit share it [economics.py:effective_electricity_price].
 - The LMTD requires strictly positive end differences (rounded to 6 dp); `compute_LMTD_from_ts` also raises when the hot inlet is below the hot outlet or the cold outlet is below the cold inlet (equal temperatures pass). [heat_transfer.py:compute_LMTD_from_dts] [heat_transfer.py:compute_LMTD_from_ts]
 - `CalcAreaUE` raises `ValueError` for infeasible heat flow direction or effectiveness above one, and returns infinity at unit effectiveness. [heat_transfer.py:CalcAreaUE]

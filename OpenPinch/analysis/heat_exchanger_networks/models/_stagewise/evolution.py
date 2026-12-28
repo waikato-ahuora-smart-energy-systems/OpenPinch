@@ -18,10 +18,9 @@ from ....parallelism import supported_workers
 from ...indexing import build_index_grid
 from .._base import approach as _approach
 from .._base import area as _area
-from .._base.values import _assign_value
+from .._base.values import _assign_value, _value
 from . import staged_utilities as _staged
 from .postprocess import _solve_ranking_alpha
-from .verification import _value
 
 logger = logging.getLogger(__name__)
 

@@ -38,7 +38,8 @@ On a multiperiod site each process is designed over every period at once
 (design basis ``"all"``, whatever ``HENS_DESIGN_BASIS`` says), so each level
 carries its targeted duty in every period; the evolution holds those duties
 period by period, with one area per exchanger sized for the period that
-needs most, and no fit to the periods follows. Each seed's evolution starts
+needs most, and no fit to the periods follows. A process may be shut in a
+period (every duty 0 kW): it buys nothing in it. Each seed's evolution starts
 from a linear model that chooses its staged heaters and coolers; that model
 is given 60 s (or the time limit in ``HENS_SOLVER_OPTIONS_EVM``), and one
 stopped there starts the evolution from the best it found.
@@ -53,6 +54,10 @@ site evolution failed and that nothing was refined across the site.
 The same is returned, with its own warning, when no process recovers heat
 within itself: the processes are then linked only through the utilities,
 and there is nothing for the evolution to refine.
+
+``HENS_FORBIDDEN_MATCHES`` holds for the whole site: each process is designed
+with the pairs that are its own. Give a stream's full key
+(``"Alpha.H1"``) where two processes share its name.
 
 A site network carries the site utility balance. On each utility level, use
 plus heat let down to lower levels plus heat dumped equals generation plus
@@ -105,12 +110,14 @@ count with its status (``designed``, ``infeasible``, ``failed`` or ``not
 run``), its split and its cost. ``HENS_SITE_LEVEL_EARLY_STOP: true`` ends the
 sweep once two designed counts in a row cost more than the cheapest before
 them.
-After the counts (and their level moves), the site is also designed with
+Before the counts, the site is also designed with
 the case's own levels, as ``levels="given"`` designs it, and that design is a
 candidate too: the cheapest of the placed counts and the given levels is
 selected. Its networks are tagged ``summary_metrics["site_levels"] ==
 "given"``, its sweep row has ``"levels": "given"``, and it stays the problem's
-design only when it is selected.
+design only when it is selected. So one ``levels="placed"`` call is enough to
+compare the site on its own and on placed levels; tutorial 22 reads the best
+network on its own levels from the ranking.
 
 A placed level is a main: its hot and cold utility share one name
 (``iso_1``, ``sensible_1``), so site utility accounting credits steam raised
@@ -135,11 +142,13 @@ skipped as already designed, is listed in
 count stays fixed while levels move. Each move runs a site evolution, so the
 moves can take several times as long as the sweep's design of one count.
 ``HENS_SITE_TIME_LIMIT`` (seconds, default none) bounds the whole call:
-once it runs out, no further count, move or design of the given levels is
-started, and every network evolution the call started takes no further step
-and keeps the best network it has found, with a warning that it stopped at
-the limit; the cheapest design so far is returned, and the first count is
-always designed. The same limit bounds a ``levels="given"`` design's
+once it runs out, no further count or move is started, and every network
+evolution the call started takes no further step and keeps the best network
+it has found, with a warning that it stopped at the limit; the cheapest
+design so far is returned. The case's given levels are designed first and
+the first count always follows, so the placed levels always have a design to
+be compared with; the given levels take their time from the counts, and with
+a short limit fewer counts run. The same limit bounds a ``levels="given"`` design's
 evolutions; the process designs before them are not interrupted. A
 ``levels="given"`` design warns when ``level_counts`` or ``placement`` is
 set, as it ignores both.

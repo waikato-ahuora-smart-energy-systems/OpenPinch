@@ -85,7 +85,7 @@ def _problem(*, idle_first: bool) -> PinchProblem:
 @pytest.mark.parametrize("idle_first", [True, False])
 def test_stream_ends_weight_the_flowrate_over_the_periods(idle_first):
     problem = _problem(idle_first=idle_first)
-    problem.target.direct_heat_integration()
+    problem.target.direct_heat_integration(period_id=next(iter(problem.period_ids)))
 
     ends = _stream_ends(problem_to_solver_arrays(problem, 10.0))
 
@@ -103,7 +103,7 @@ def test_period_stream_ends_give_each_periods_own_flowrate(idle_first):
     )
 
     problem = _problem(idle_first=idle_first)
-    problem.target.direct_heat_integration()
+    problem.target.direct_heat_integration(period_id=next(iter(problem.period_ids)))
 
     periods = _period_stream_ends(problem_to_solver_arrays(problem, 10.0))
 
@@ -150,7 +150,7 @@ def test_a_retrofit_finds_the_match_whichever_period_is_first(idle_first):
 @pytest.mark.parametrize("idle_first", [True, False])
 def test_utility_relief_weights_the_networks_duties_over_the_periods(idle_first):
     problem = _problem(idle_first=idle_first)
-    problem.target.direct_heat_integration()
+    problem.target.direct_heat_integration(period_id=next(iter(problem.period_ids)))
     rated = run_retrofit_search(
         problem,
         problem.design._network_from_structure(EXISTING),
@@ -257,7 +257,7 @@ def test_the_loop_screen_weights_the_networks_duties_over_the_periods():
     )
 
     problem = _problem(idle_first=True)
-    problem.target.direct_heat_integration()
+    problem.target.direct_heat_integration(period_id=next(iter(problem.period_ids)))
     network = (
         run_retrofit_search(
             problem,

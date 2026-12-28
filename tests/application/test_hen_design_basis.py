@@ -638,6 +638,7 @@ def test_the_fit_targets_the_levels_as_the_design_call_did(monkeypatch):
     from OpenPinch.analysis.heat_exchanger_networks import period_fit
     from OpenPinch.application._problem.accessors.design import DesignAccessor
     from OpenPinch.domain.heat_exchanger_network import HeatExchangerNetwork
+    from OpenPinch.domain.heat_exchanger_period_state import HeatExchangerPeriodState
     from tests.application.test_site_heat_exchanger_network import _site
 
     held = {}
@@ -652,13 +653,22 @@ def test_the_fit_targets_the_levels_as_the_design_call_did(monkeypatch):
     )
     problem = _site(("Heating",), periods=True)
     problem.update_options({"DIRECT_UTILITY_ORDER": "price"})
-    network = HeatExchangerNetwork.from_structure(
-        recovery=[("Heating.H1", "Heating.C1", 1)], stage_count=1
-    ).model_copy(
-        update={
-            "method": "pinch_design_method",
-            "source_metadata": {"utility_level_targets": {"Hot Utility.LPS": [40.0]}},
-        }
+    structure = HeatExchangerNetwork.from_structure(
+        recovery=[("Heating.H1", "Heating.C1", 1)],
+        heaters=["Heating.C1"],
+        hot_utility="Hot Utility.LPS",
+        stage_count=1,
+    )
+    # On the median period the heater meets the level's target.
+    state = HeatExchangerPeriodState(period_id="median", period_idx=0, duty=40.0)
+    network = HeatExchangerNetwork(
+        exchangers=tuple(
+            exchanger.model_copy(update={"period_states": (state,)})
+            for exchanger in structure.exchangers
+        ),
+        stage_count=1,
+        method="pinch_design_method",
+        source_metadata={"utility_level_targets": {"Hot Utility.LPS": [40.0]}},
     )
 
     problem.design._fit_to_all_periods(
@@ -666,6 +676,156 @@ def test_the_fit_targets_the_levels_as_the_design_call_did(monkeypatch):
     )
 
     assert held["Hot Utility.LPS"][0] == pytest.approx(40.0, rel=1e-6)
+
+
+def test_a_network_that_misses_its_level_targets_is_not_fitted_at_them():
+    """An evolved network carries the targets of the design it started from as
+    a record, and evolution need not keep them. Held to them, the fit to every
+    period undid what evolution had saved."""
+    from tests.analysis.heat_exchanger_networks.test_retrofit_loops import _network
+
+    design = single_period_case(_two_period_problem(), "base").design
+    duties = {"H1->CU": 0.0, "H2->CU": 0.0, "HU->C1": 200.0, "HU->C2": 30.0}
+
+    def fitted_at(target):
+        network = _network(duties).model_copy(
+            update={"source_metadata": {"utility_level_targets": {"HU": [target]}}}
+        )
+        return design._period_level_targets(network)
+
+    assert fitted_at(230.0) == {"HU": [230.0]}
+    assert fitted_at(250.0) is None
+
+
+def test_with_fixed_level_holds_every_network_is_fitted_at_its_level_targets():
+    """``HENS_EVOLUTION_LEVEL_HOLDS: "fixed"`` asks evolution to hold the
+    levels, so the fit does too, also for a network that misses one."""
+    from tests.analysis.heat_exchanger_networks.test_retrofit_loops import _network
+
+    design = single_period_case(_two_period_problem(), "base").design
+    duties = {"H1->CU": 0.0, "H2->CU": 0.0, "HU->C1": 200.0, "HU->C2": 30.0}
+    missed = _network(duties).model_copy(
+        update={"source_metadata": {"utility_level_targets": {"HU": [250.0]}}}
+    )
+
+    targets = design._period_level_targets(
+        missed, {"HENS_EVOLUTION_LEVEL_HOLDS": "fixed"}
+    )
+
+    assert targets == {"HU": [250.0]}
+
+
+def test_a_fit_without_the_levels_still_records_the_targets_missed(monkeypatch):
+    """The fit of a network that misses its level targets does not hold them,
+    and the fitted network still says so rather than having none to miss."""
+    from types import SimpleNamespace
+
+    from OpenPinch.analysis.heat_exchanger_networks import period_fit
+    from OpenPinch.analysis.heat_exchanger_networks.reporting.ranking import (
+        holds_utility_levels,
+    )
+    from OpenPinch.application._problem.accessors.design import DesignAccessor
+    from tests.analysis.heat_exchanger_networks.test_retrofit_loops import _network
+
+    duties = {"H1->CU": 0.0, "H2->CU": 0.0, "HU->C1": 200.0, "HU->C2": 30.0}
+    monkeypatch.setattr(
+        DesignAccessor,
+        "_optimise_duties",
+        lambda self, network, **_: SimpleNamespace(selected_network=_network(duties)),
+    )
+    monkeypatch.setattr(
+        period_fit, "with_stream_end_utilities", lambda problem, network, **_: network
+    )
+    missed = _network(duties).model_copy(
+        update={"source_metadata": {"utility_level_targets": {"HU": [250.0]}}}
+    )
+    design = single_period_case(_two_period_problem(), "base").design
+
+    fitted = design._fit_to_all_periods(missed).selected_network
+
+    assert not holds_utility_levels(fitted)
+
+
+@pytest.mark.solver
+@pytest.mark.skipif(
+    "not (_available('highs') and _available('ipopt-pyomo'))",
+    reason="needs HiGHS and Ipopt",
+)
+def test_the_fit_keeps_what_evolution_saved_on_the_utility_levels():
+    """Two hot streams and a cold one in two processes, with a dear and a
+    cheap level on each side. The fit put the evolved network back on the
+    levels of the pinch design it started from, at about 161,000 $/y."""
+    from OpenPinch.application.problem import PinchProblem
+
+    def stream(zone, name, supply, target, duties):
+        return {
+            "zone": zone,
+            "name": name,
+            "t_supply": supply,
+            "t_target": target,
+            "heat_flow": {"values": duties, "unit": "kW"},
+            "dt_cont": 5.0,
+            "htc": 1.0,
+        }
+
+    def utility(name, kind, supply, target, price):
+        return {
+            "name": name,
+            "type": kind,
+            "t_supply": supply,
+            "t_target": target,
+            "price": price,
+            "dt_cont": 0.0,
+            "htc": 2.0,
+        }
+
+    problem = PinchProblem(
+        {
+            "streams": [
+                stream("Site/A", "H1", 157.0, 44.0, [1678.0, 1174.6, 2013.6]),
+                stream("Site/B", "H2", 177.0, 19.0, [1129.0, 790.3, 1354.8]),
+                stream("Site/A", "C1", 42.0, 173.0, [1468.0, 1027.6, 1761.6]),
+            ],
+            "utilities": [
+                utility("HPS", "Hot", 260.0, 259.0, 60.0),
+                utility("LPS", "Hot", 150.0, 149.0, 15.0),
+                utility("CW", "Cold", 20.0, 25.0, 5.0),
+                utility("Glycol", "Cold", 0.0, 2.0, 60.0),
+            ],
+            "zone_tree": {
+                "name": "Site",
+                "type": "Site",
+                "children": [
+                    {"name": "A", "type": "Process Zone"},
+                    {"name": "B", "type": "Process Zone"},
+                ],
+            },
+            "options": {
+                "COSTING_ANNUAL_OP_TIME": 8000,
+                "COSTING_HX_UNIT_COST": 10000,
+                "COSTING_HX_AREA_COEFF": 800,
+                "COSTING_HX_AREA_EXP": 0.8,
+                "COSTING_DISCOUNT_RATE": 0.08,
+                "COSTING_SERVICE_LIFE": 15,
+                "PROBLEM_PERIOD_IDS": ["base", "low", "high"],
+                "PROBLEM_PERIOD_WEIGHTS": [0.5, 0.3, 0.2],
+            },
+        },
+        project_name="Site",
+    )
+
+    design = problem.design.heat_exchanger_network(
+        width=0,
+        depth=1,
+        max_parallel=1,
+        options={
+            "HENS_HEURISTIC_PDM_NETWORKS": 2,
+            "HENS_EVM_N_AD_BRANCHES": 1,
+            "HENS_EVM_N_RM_BRANCHES": 1,
+        },
+    )
+
+    assert design.selected_network.total_annual_cost <= 112_100.0
 
 
 @pytest.mark.parametrize(

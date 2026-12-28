@@ -6,7 +6,7 @@ Turns the problem tables and diagram payloads stored on targets into serialised 
 ## Interface
 - `get_output_graph_data(zone, graph_sets)` (`service.py`): returns `{target name: graph set}` for every reportable target in the zone and its subzones.
 - `resolve_graph_context`, `iter_available_graph_specs`, `build_available_graphs`, `build_graph_from_spec`, `build_graph_set_payload` (`service.py`): per-target steps of the build.
-- `clean_composite_curve`, `clean_composite_curve_ends` (`composite.py`): `clean_composite_curve_ends` trims constant-enthalpy ends (an empty curve results when the duty range is within `heat_resolution`); `clean_composite_curve` also removes repeated and collinear points.
+- `clean_composite_curve`, `clean_composite_curve_ends` (`composite.py`): `clean_composite_curve_ends` trims constant-enthalpy ends (an empty curve results when the duty range is within `heat_resolution`); `clean_composite_curve` also removes repeated and collinear points, and keeps a point where either coordinate turns back by more than `tol`.
 - `GRAPH_BUILD_SPECS`, `COMPOSITE_GRAPH_SPECS`, `GCC_GRAPH_SPECS`, `ENERGY_TRANSFER_GRAPH_SPECS`, `REFRIGERATION_GRAPH_SPECS`, `ORC_GRAPH_SPECS` (`specifications.py`): declarative graph specifications.
 - `GRAPH_SERIES_META` (`metadata.py`): labels, descriptions and titles keyed by problem table column.
 - `GCC_VERTICAL_TOL` (`grand_composite.py`): enthalpy difference below which a GCC segment counts as vertical.

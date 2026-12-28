@@ -701,6 +701,47 @@ def test_the_condenser_warmer_than_the_air_rejects_heat_to_it():
     assert air_cooler == pytest.approx(50e3 / (u * 20.0), rel=1e-3)
 
 
+def test_an_air_cooler_takes_the_heat_where_the_cascade_lets_air_take_it():
+    # 640 kW from 54 to 20 C: 400 kW warm water from 10 to 15 C and 240 kW go
+    # to air at 25 C. The cascade gives the air heat from 10 K above it, at
+    # 35 C, up to 47.75 C. Read from 25 C up, the curves touched and the
+    # cooler, and so the machine's capital, was infinite (C-05).
+    args = _air_args(
+        T_env=25.0, T_cold=np.array([15.0, 10.0]), H_cold=np.array([400.0, 0.0])
+    )
+
+    *_, air_cooler, _air_heater = process_side_areas(
+        _condenser_stream(54.0, 20.0, 640.0),
+        args,
+        condensing_temperatures=[54.0],
+        air_duties=(240.0, 0.0),
+    )
+
+    u = 1.0 / (1.0 / 1000.0 + 1.0 / 50.0)
+    lmtd = (22.75 - 10.0) / np.log(22.75 / 10.0)
+    assert air_cooler == pytest.approx(240e3 / (u * lmtd), rel=1e-3)
+
+
+def test_an_air_heater_gives_the_heat_where_the_cascade_lets_air_give_it():
+    # The mirror of the air cooler: 640 kW from -4 to 30 C, 400 kW of it from
+    # waste heat at 40 to 35 C and 240 kW from air at 25 C, which the cascade
+    # lets give heat from 10 K below it, at 15 C, down to 2.25 C (C-05).
+    args = _air_args(
+        T_env=25.0, T_hot=np.array([40.0, 35.0]), H_hot=np.array([400.0, 0.0])
+    )
+
+    *_, air_heater = process_side_areas(
+        _evaporator_stream(-4.0, 30.0, 640.0),
+        args,
+        condensing_temperatures=[80.0],
+        air_duties=(0.0, 240.0),
+    )
+
+    u = 1.0 / (1.0 / 400.0 + 1.0 / 50.0)
+    lmtd = (22.75 - 10.0) / np.log(22.75 / 10.0)
+    assert air_heater == pytest.approx(240e3 / (u * lmtd), rel=1e-3)
+
+
 def test_air_heats_the_evaporator_that_is_colder_than_it():
     # Waste heat at 45 to 35 C feeds an evaporator at 25 C, and air at 20 C
     # one at 0 C. The air was given the warmest evaporating heat, which it

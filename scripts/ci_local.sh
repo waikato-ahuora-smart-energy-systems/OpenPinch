@@ -40,7 +40,7 @@ if [ "${1:-}" = "--linux" ]; then
     -v openpinch-ci-idaes:/root/.idaes \
     -e UV_PROJECT_ENVIRONMENT=/opt/venv -e SMOKE_ENV=/opt/venv-smoke \
     -e UV_LINK_MODE=copy -e SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" \
-    ghcr.io/astral-sh/uv:0.11.29-bookworm-slim \
+    ghcr.io/astral-sh/uv:0.11.29-trixie-slim \
     bash scripts/ci_local.sh ${1+"$@"}
 fi
 SMOKE_ENV=${SMOKE_ENV:-.venv-smoke}
@@ -89,7 +89,7 @@ from pyomo.environ import SolverFactory
 import idaes  # noqa: F401  (puts the IDAES binaries on PATH)
 missing = [s for s in ('couenne', 'ipopt') if not SolverFactory(s).available(exception_flag=False)]
 raise SystemExit(1 if missing else 0)" || uv run --no-sync idaes get-extensions
-  pytest_lane solver "solver and not tutorial_profile"
+  pytest_lane solver "solver and not tutorial_profile" -n 2
 }
 lane_build() {
   # Build once, then install the wheel (not the checkout) into a separate

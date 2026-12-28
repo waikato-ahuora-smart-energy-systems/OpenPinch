@@ -232,18 +232,23 @@ def test_existing_consumers_infer_scalar_selection():
 def test_exergy_enriches_a_solved_heat_pump_target():
     problem = PinchProblem("basic_pinch.json")
     hp = problem.target.carnot_heat_pump(
-        load_fraction=0.25, condensers=1, evaporators=1, maximum_restarts=1
+        load_fraction=0.25,
+        condensers=1,
+        evaporators=1,
+        maximum_restarts=0,
+        maximum_evaluations=50,
     )
 
-    explicit = problem.target.exergy(base_target=hp)
-    implicit = problem.target.exergy()
+    observed = problem.target.exergy(base_target=hp)
 
-    for observed in (explicit, implicit):
-        assert observed.type == hp.type
-        assert observed.exergy_sources > 0.0
+    assert observed.type == hp.type
+    assert observed.exergy_sources > 0.0
 
     # Enrichment supersedes the handle, and the enriched target stays selectable.
-    problem.target.direct_heat_integration(base_target=implicit)
+    problem.target.direct_heat_integration(base_target=observed)
+
+    # A call that does not name the heat pump leaves it out.
+    assert problem.target.exergy().type == "Indirect"
 
 
 @settings(max_examples=12, deadline=None)
@@ -358,7 +363,8 @@ def test_hpr_shortcut_infers_child_zone_and_nondefault_period():
         load_fraction=0.25,
         condensers=1,
         evaporators=1,
-        maximum_restarts=1,
+        maximum_restarts=0,
+        maximum_evaluations=50,
         options={"COSTING_HPR_PRICE_RATIO_COOLING_WATER_TO_ELE": 0.1},
     )
     inferred = problem.target.direct_heat_integration(base_target=hp)
@@ -395,7 +401,11 @@ def test_existing_base_selection_honours_runtime_period_options():
 def test_replacing_a_heat_pump_graph_with_a_mapping_counts_as_modified():
     problem = PinchProblem("basic_pinch.json")
     hp = problem.target.carnot_heat_pump(
-        load_fraction=0.25, condensers=1, evaporators=1, maximum_restarts=1
+        load_fraction=0.25,
+        condensers=1,
+        evaporators=1,
+        maximum_restarts=0,
+        maximum_evaluations=50,
     )
     original = next(
         key for key, graph in hp.graphs.items() if not isinstance(graph, dict)

@@ -6,7 +6,7 @@ PROBLEM_PERIOD_WEIGHTS,problem,guide,guides/input-formats-and-validation.rst
 INPUT_UNIT_TEMPERATURE,input_units,guide,guides/input-formats-and-validation.rst
 INPUT_UNIT_PRESSURE,input_units,guide,guides/input-formats-and-validation.rst
 INPUT_UNIT_ENTHALPY,input_units,guide,guides/input-formats-and-validation.rst
-INPUT_UNIT_HEAT_FLOW,input_units,guide,guides/heat-recovery-dt-min.rst
+INPUT_UNIT_HEAT_FLOW,input_units,guide,guides/heat-pump-workflows.rst
 INPUT_UNIT_DELTA_T,input_units,guide,guides/input-formats-and-validation.rst
 INPUT_UNIT_HTC,input_units,guide,guides/input-formats-and-validation.rst
 INPUT_UNIT_PRICE,input_units,guide,guides/input-formats-and-validation.rst

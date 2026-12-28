@@ -29,7 +29,7 @@ def test_a_problem_with_several_periods_is_refused():
         source=json.loads(MULTIPERIOD.read_text(encoding="utf-8")),
         project_name="periods",
     )
-    target = full_load_target(problem)
+    target = full_load_target(problem, period_id="turndown")
 
     with pytest.raises(ValueError, match="3 periods"):
         problem.with_heat_pump_streams(target)

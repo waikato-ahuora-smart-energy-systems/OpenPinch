@@ -230,10 +230,13 @@ def test_a_refrigerators_networks_rank_on_its_evaporator_duty(monkeypatch):
     )
 
 
-def _view_asked(monkeypatch, heat_pump, config_options=None, multipliers=None):
+def _view_asked(
+    monkeypatch, heat_pump, config_options=None, multipliers=None, call_options=None
+):
     """The keyword arguments a design with ``heat_pump`` hands its view, on
     a problem whose stored configuration takes ``config_options``, at
-    ``multipliers`` (none, so no heat pump network is designed)."""
+    ``multipliers`` (none, so no heat pump network is designed), the call's
+    ``options`` ``call_options``."""
     from types import SimpleNamespace
 
     import OpenPinch.application.workflows.heat_pump_design as design
@@ -256,7 +259,7 @@ def _view_asked(monkeypatch, heat_pump, config_options=None, multipliers=None):
         heat_pump,
         cost_per_kw=200.0,
         multipliers=multipliers or [],
-        arguments={},
+        arguments={"options": call_options},
     )
     return asked
 
@@ -275,6 +278,17 @@ def test_a_design_ranks_on_the_objective_and_budget_its_heat_pump_asks(monkeypat
         1e5,
         True,
     )
+
+
+def test_a_design_ranks_on_the_objective_and_budget_its_call_asks(monkeypatch):
+    # HPR_* keys in the design call's options were ignored without a word.
+    asked = _view_asked(
+        monkeypatch,
+        "carnot",
+        call_options={"HPR_OBJECTIVE": "payback", "HPR_CAPITAL_BUDGET": 1e5},
+    )
+
+    assert (asked["objective"], asked["capital_budget"]) == ("payback", 1e5)
 
 
 def test_a_design_frees_each_heat_pump_within_the_budget_it_asks(monkeypatch):
@@ -302,6 +316,37 @@ def test_a_design_frees_each_heat_pump_within_the_budget_it_asks(monkeypatch):
     )
 
     assert budgets == [2e5]
+
+
+def test_a_heat_pump_is_targeted_with_the_calls_settings_under_its_own(monkeypatch):
+    # The target never saw the call's options=. A key in both places is the
+    # heat pump's own; a key of the network's search is not the target's.
+    import OpenPinch.application.workflows.heat_pump_design as design
+
+    targeted = []
+
+    def case(*_args, options=None, **_kwargs):
+        targeted.append(options)
+        return object()
+
+    monkeypatch.setattr(design, "heat_pump_design_case", case)
+    monkeypatch.setattr(design, "_design_or_trimmed", lambda d, run, m: (run, None))
+    monkeypatch.setattr(design, "_fixed_because", lambda run, arguments: "")
+    monkeypatch.setattr(design, "_scaled", lambda problem, multiplier: problem)
+    monkeypatch.setattr(design, "_load_fractions", lambda *a, **k: [0.5])
+    asked = _view_asked(
+        monkeypatch,
+        {"options": {"HPR_CAPITAL_BUDGET": 5e4}},
+        multipliers=[1.0],
+        call_options={
+            "HPR_MAX_CARNOT_LIFT": 60.0,
+            "HPR_CAPITAL_BUDGET": 1e5,
+            "HENS_SEARCH_DEPTH": 0,
+        },
+    )
+
+    assert targeted == [{"HPR_MAX_CARNOT_LIFT": 60.0, "HPR_CAPITAL_BUDGET": 5e4}]
+    assert asked["capital_budget"] == 5e4
 
 
 def test_a_network_without_a_heat_pump_ranks_after_one_that_saves(monkeypatch):

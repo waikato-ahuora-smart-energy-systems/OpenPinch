@@ -125,7 +125,7 @@ def test_multiperiod_decisions_use_period_weighted_means_over_active_periods():
     )
 
     pinch = PinchProblem("crude_preheat_train_multiperiod.json")
-    pinch.target.all_heat_integration()
+    pinch.target.all_heat_integration(period_id="turndown")
     dTmin = nominal_approach_temperature(pinch.master_zone.config, 1.0)
 
     above, _below = _sides(pinch, dTmin)

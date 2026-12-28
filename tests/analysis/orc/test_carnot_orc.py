@@ -103,6 +103,24 @@ def test_designs_never_take_more_than_the_cascade_allows(n_stages):
         )
 
 
+def test_a_stage_beside_a_condensing_stream_takes_only_the_heat_above_it():
+    # Review of 0.13.0 (V-08): 1,000 kW condenses at 95 degC with 5 kW of
+    # surplus above it. The stage's 0.01 K step from 95.0035 lies 65 % over
+    # the vapour's level, where 5 kW is all there is, so 5 / 0.35 = 14.3 kW;
+    # its cold end alone let it take 505 kW, and hot utility paid for them.
+    source = OrcHeatSource(
+        T=np.array([155.0, 95.0, 94.99, 80.0, 35.0]),
+        H=np.array([0.0, 5.0, 1005.0, 1005.0, 505.0]),
+    )
+    inputs = _inputs()
+    T_hi, T_lo = orc_temperature_window(source, inputs)
+    x = np.array([(T_hi - 95.0035) / (T_hi - T_lo), 1.0])
+
+    design = carnot_orc_design(x, source, inputs)
+
+    assert design.Q_in_total == pytest.approx(5.0 / 0.35, rel=1e-3)
+
+
 def test_load_fraction_caps_the_heat_taken():
     source = _source()
     inputs = _inputs(load_fraction=0.25, n_stages=2)
@@ -110,6 +128,29 @@ def test_load_fraction_caps_the_heat_taken():
     design = carnot_orc_design(np.array([0.9, 0.9, 1.0, 1.0]), source, inputs)
 
     assert design.Q_in_total <= 0.25 * source.surplus + 1e-9
+
+
+@pytest.mark.parametrize("shared", [False, True])
+def test_load_fraction_is_a_share_of_the_whole_surplus(shared):
+    # Review of 0.13.0 (C-18): of 4,600 kW of surplus 2,600 are hot enough.
+    # Half the surplus is 2,300 kW, as in the simulated ORC; the Carnot ORC
+    # took half of what is hot enough, 1,300 kW.
+    from OpenPinch.analysis.orc.shared import SharedOrcPeriod, shared_carnot_orc
+
+    source = OrcHeatSource(
+        T=np.array([215.0, 55.0, 35.0, 28.0]),
+        H=np.array([0.0, 2600.0, 2600.0, 4600.0]),
+    )
+    inputs = _inputs(load_fraction=0.5)
+    x = np.array([1.0, 1.0])
+
+    if shared:
+        periods = (SharedOrcPeriod("year", 1.0, source),)
+        design = shared_carnot_orc(x, periods, inputs)[0]
+    else:
+        design = carnot_orc_design(x, source, inputs)
+
+    assert design.Q_in_total == pytest.approx(2300.0)
 
 
 def test_capital_follows_the_power_law_and_skips_empty_units():
@@ -281,6 +322,24 @@ def test_a_shared_design_prices_each_periods_cooling_at_its_own_rate():
 
     expected = 0.25 * net(operation["peak"]) * 40.0
     expected += 0.75 * net(operation["turndown"]) * 10.0
+    assert costs.cooling_cost_change == pytest.approx(expected, rel=1e-12)
+
+
+def test_a_shared_design_values_the_cooling_it_relieves_at_its_own_rate():
+    # J4 (review of the joined 0.13.1): a main that takes the process heat at
+    # 10 $/kW/y, while the ORC's heat goes to a cooler at 40 $/kW/y.
+    from OpenPinch.analysis.orc.shared import SharedOrcPeriod, shared_carnot_orc
+
+    source = orc_heat_source_from_gcc(T_GCC, H_GCC)
+    periods = (
+        SharedOrcPeriod("a", 1.0, source, cooling_value=40.0, relieved_value=10.0),
+    )
+
+    _installed, operation, costs = shared_carnot_orc(
+        np.array([0.5, 0.5, 1.0, 1.0]), periods, _inputs(n_stages=2)
+    )
+
+    expected = operation["a"].Q_out_total * 40.0 - operation["a"].Q_in_total * 10.0
     assert costs.cooling_cost_change == pytest.approx(expected, rel=1e-12)
 
 

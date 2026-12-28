@@ -185,9 +185,10 @@ def calc_simulated_hpr_annualized_costs(
     """
     annual_hours = max(float(args.annual_op_time), 0.0)
     ele_price = max(float(args.ele_price), 0.0)
-    heat_price = ele_price * max(float(args.heat_to_power_ratio), 0.0)
-    cw_price = ele_price * max(float(args.cooling_water_to_power_ratio), 0.0)
-    ref_price = ele_price * max(float(args.refrigeration_to_power_ratio), 0.0)
+    # A utility sold for a credit has a price, and so a ratio, below 0.
+    heat_price = ele_price * float(args.heat_to_power_ratio)
+    cw_price = ele_price * float(args.cooling_water_to_power_ratio)
+    ref_price = ele_price * float(args.refrigeration_to_power_ratio)
 
     # The heating outside a heat pump's target is served by hot utility in
     # every design, so the costs cover the whole process's heating.
@@ -452,18 +453,12 @@ def _stream_count(streams: StreamCollection | StreamCollectionNumericView) -> in
     return len(streams)
 
 
+# Refused whatever the objective (C-05): one that leaves capital out would rank
+# such a machine as any other, and none can be built, priced or held to a budget.
 INFINITE_CAPITAL_REASON = (
     "Heat pump candidate has infinite installed capital (an exchanger of "
-    "infinite area), over any HPR_CAPITAL_BUDGET."
+    "infinite area)."
 )
-
-
-def _infinite_under_a_budget(capital: float, args: HeatPumpTargetInputs) -> bool:
-    """Whether a candidate's installed capital is infinite with a budget set:
-    over any budget, and no finite penalty (review finding 16)."""
-    return getattr(args, "capital_budget", None) is not None and not np.isfinite(
-        capital
-    )
 
 
 def _over_capital_budget(capital: float, args: HeatPumpTargetInputs) -> list:
@@ -595,7 +590,7 @@ def evaluate_carnot_hpr_result(
             ),
         )
     capital = None if machine is None else installed_capital(machine)
-    if capital is not None and _infinite_under_a_budget(capital, args):
+    if capital is not None and not np.isfinite(capital):
         return HPRBackendResult.failure(reason=INFINITE_CAPITAL_REASON)
     cycle_terms = [
         *_normalise_hpr_penalty_terms(penalty_terms),
@@ -817,7 +812,7 @@ def evaluate_vapour_hpr_result(
         args=args,
     )
     capital = sum(installed_capital(machine) for machine in components)
-    if _infinite_under_a_budget(capital, args):
+    if not np.isfinite(capital):
         return HPRBackendResult.failure(reason=INFINITE_CAPITAL_REASON)
     all_penalty_terms = [
         *_normalise_hpr_penalty_terms(penalty_terms),

@@ -4,15 +4,17 @@ Exergy Workflows
 Purpose
 -------
 
-Use exergy targeting when you need exergy metrics and exergetic graphs for an
-already solved thermal target.
+Use exergy targeting when you need exergy metrics and exergetic graphs for a
+thermal target.
 
 Prerequisites
 -------------
 
-Run a compatible direct, indirect, or HPR thermal target first. Exergy is
-post-processing; it enriches an existing target family rather than solving a
-new thermal target from scratch.
+None for the zone's own heat target: a call that names no ``base_target``
+stands on the Total Site target of a site, community or region and on the
+Direct target of a process or a unit operation, solved when it is missing.
+What was run before makes no difference. For another target, such as a heat
+pump's, run it first and name it.
 
 Sample Case
 -----------

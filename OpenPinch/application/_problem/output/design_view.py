@@ -6,6 +6,9 @@ from typing import TYPE_CHECKING, Mapping, Sequence
 
 import pandas as pd
 
+from ....analysis.heat_exchanger_networks.reporting.accounts import ranking_entry
+from ....domain.enums import HeatExchangerKind
+
 if TYPE_CHECKING:
     from ....analysis.heat_exchanger_networks.reporting.emissions import (
         NetworkEmissions,
@@ -19,15 +22,6 @@ if TYPE_CHECKING:
     from ....domain.heat_exchanger_network import HeatExchangerNetwork
     from ....domain.value import Value
     from ....presentation.network_grid.results import HeatExchangerNetworkGridDiagram
-
-
-def network_units(network) -> int:
-    """A network's units: its exchangers with duty in any period."""
-    return sum(
-        1
-        for exchanger in network.exchangers
-        if any(state.duty > 0.0 for state in exchanger.period_states)
-    )
 
 
 class HeatExchangerNetworkDesignView:
@@ -102,6 +96,7 @@ class HeatExchangerNetworkDesignView:
             "dt_cont_multiplier",
             "total_annual_cost",
             "capital_cost",
+            "machine_capital_cost",
             "utility_cost",
             "utility_emissions",
             "units",
@@ -113,33 +108,13 @@ class HeatExchangerNetworkDesignView:
         rows = []
         for rank, outcome in enumerate(ranked_networks(self.result, n), start=1):
             network = outcome.network
+            entry = ranking_entry(rank, outcome, self._network_emissions)
             machine = network.heat_pumps[0] if network.heat_pumps else None
             free = None if machine is None else machine.free
             rows.append(
                 {
-                    "rank": rank,
-                    # The network's own method: a seed ranked among a
-                    # method's networks keeps its label (review G-HENS-6).
-                    "method": str(
-                        getattr(network, "method", None) or outcome.task.method
-                    ),
-                    # The multiplier the network was designed at; a task
-                    # solving its duties again runs at it times the share,
-                    # and a freed heat pump network keeps its call's beside
-                    # that (review G-HENS-4).
-                    "dt_cont_multiplier": float(
-                        (getattr(network, "source_metadata", None) or {}).get(
-                            "design_dt_cont_multiplier",
-                            (getattr(network, "summary_metrics", None) or {}).get(
-                                "dt_cont_multiplier", outcome.task.dt_cont_multiplier
-                            ),
-                        )
-                    ),
-                    "total_annual_cost": network.total_annual_cost,
-                    "capital_cost": network.capital_cost,
-                    "utility_cost": network.utility_cost,
-                    "utility_emissions": self._emissions(network),
-                    "units": network_units(network),
+                    **entry,
+                    "units": entry["unit_count"],
                     "heat_pump": None if machine is None else machine.machine,
                     "heat_pump_condenser_kW": (
                         None if machine is None else machine.condenser_duty
@@ -256,8 +231,6 @@ class HeatExchangerNetworkDesignView:
     def total_heat_recovery(self) -> float:
         """The recovery exchangers' duty (kW): over several periods, the mean
         by each period's share of the year."""
-        from ....domain.enums import HeatExchangerKind
-
         return self._total_duty(HeatExchangerKind.RECOVERY)
 
     @property
@@ -282,15 +255,11 @@ class HeatExchangerNetworkDesignView:
     @property
     def gross_hot_utility(self) -> float:
         """The heaters' duty (kW), whatever the site raises itself."""
-        from ....domain.enums import HeatExchangerKind
-
         return self._total_duty(HeatExchangerKind.HOT_UTILITY)
 
     @property
     def gross_cold_utility(self) -> float:
         """The coolers' duty (kW)."""
-        from ....domain.enums import HeatExchangerKind
-
         return self._total_duty(HeatExchangerKind.COLD_UTILITY)
 
     def _site_balance(self):
@@ -353,8 +322,6 @@ class HeatExchangerNetworkDesignView:
 
     def utility(self, name: str, *, period_id: str | None = None) -> float:
         """Return selected-network utility duty for one named utility."""
-        from ....domain.enums import HeatExchangerKind
-
         if not isinstance(name, str) or not name.strip():
             raise ValueError("utility name must be a non-empty string")
         utility_name = self._network_utility_name(name.strip())
