@@ -24,7 +24,7 @@ from ...domain.targets import IndirectIntegrationTarget, SubzoneAggregateTarget
 from ...domain.value import Value
 from ...domain.zone import Zone
 from ..numerics import get_period_index
-from ..settlement import Main, least_cost, least_site_cost, net_heat
+from ..settlement import Demand, Main, least_cost, least_site_cost, net_heat
 from .cascade import get_process_heat_cascade
 from .context import without_turbine
 from .direct import _create_net_hot_and_cold_stream_collections_for_site_analysis
@@ -280,8 +280,7 @@ def _cheapest_settlement(
     themselves, so by temperature they can buy dearer steam than their own
     results do: a zone of sites takes the cheaper of the two (by temperature
     whatever it costs where ``DIRECT_UTILITY_ORDER`` says so). Where a main
-    slopes, so may one of least cost (``_least_cost_settlement``), also with
-    the own duties of the processes whose duties stand (``_loops_at_their_own``).
+    slopes, so may one of least cost (``_least_cost_settlement``).
     """
     by_price = zone.config.direct.utility_order == "price"
     carbon_price = zone.config.costing.carbon_price
@@ -297,9 +296,8 @@ def _cheapest_settlement(
     ]
     if by_price and _a_main_slopes(zone, idx):
         found = [
-            _least_cost_settlement(zone, idx, standing, way, carbon_price)
+            _least_cost_settlement(zone, idx, children, way, carbon_price)
             for way, (children, _filled) in zip(ways, settled, strict=True)
-            for standing in _loops_at_their_own(zone, idx, children)
         ]
         settled += [best for best in found if best is not None]
     costs = [
@@ -320,29 +318,28 @@ def _cheapest_settlement(
 _LEVEL_SPAN = 1.0 + 1e-6
 
 
-def _loops_at_their_own(
-    zone: Zone, idx: int | None, children: list[tuple]
-) -> list[list[tuple]]:
-    """The ``children`` as they are and, where a process has a loop
-    (``_has_a_loop``), with the own duties of each such process on the hot side,
-    the cold side and both: a limit may leave room for one side only."""
-    loops = [
-        _child_site_target(child) is None and _has_a_loop(child)
-        for child in zone.subzones.values()
-    ]
-    if not any(loops):
-        return [children]
-    own = _children_utilities(zone, idx, _Duties.OWN)
-    return [
-        [
-            tuple(
-                mine if loop and at_own else given
-                for mine, given, at_own in zip(*pair, sides, strict=True)
-            )
-            for loop, *pair in zip(loops, own, children, strict=True)
-        ]
-        for sides in ((True, True), (True, False), (False, True), (False, False))
-    ]
+def _demand_with_a_loop(utilities, own, by_temperature, idx: int | None) -> Demand:
+    """One side of a process with a loop (``_has_a_loop``) for a programme: its
+    ``utilities`` serve it at its ``own`` duties, at those ``by_temperature`` or
+    at any mix of the two, and a default utility may stand in for the others,
+    as it does for any process."""
+    mine, other = (
+        np.array([float(u.heat_flow[idx]) for u in side])
+        for side in (own, by_temperature)
+    )
+    default = np.array([is_default_utility(u) for u in utilities])
+    more, less = np.maximum(other - mine, 0.0), np.maximum(mine - other, 0.0)
+    # No duty is above both, and as one moves towards the other so do all.
+    shares, room = list(np.eye(len(mine))), list(np.maximum(mine, other))
+    for up in np.flatnonzero((more > 1e-6) & ~default):
+        for down in np.flatnonzero((less > 1e-6) & ~default):
+            share = np.zeros(len(mine))
+            share[[up, down]] = less[down], more[up]
+            shares.append(share / share.max())
+            room.append(shares[-1] @ mine)
+    shares = np.where(default, 0.0, shares)
+    kept = shares.any(axis=1)
+    return Demand(shares[kept].T, np.array(room)[kept], float(mine.sum()))
 
 
 def _least_cost_settlement(
@@ -354,7 +351,8 @@ def _least_cost_settlement(
 ):
     """The settlement of least cost within the limits of the mains (``_rooms``);
     None where the mains cannot serve it. Those of the ``children`` that are
-    sites or have a loop (``_has_a_loop``) stand as they are.
+    sites stand as they are, and a process with a loop (``_has_a_loop``) moves
+    between its own duties and those by temperature.
 
     Taking each process by temperature and then the cheapest main first costs
     the least for mains at one level. Hot oil or hot water uses up driving force
@@ -364,26 +362,24 @@ def _least_cost_settlement(
     """
     if not zone.subzones:
         return None
-    free = [
-        _child_site_target(child) is None and not _has_a_loop(child)
-        for child in zone.subzones.values()
-    ]
+    free = [_child_site_target(child) is None for child in zone.subzones.values()]
     fixed = [
         tuple([float(u.heat_flow[idx]) for u in side] for side in utilities)
-        for utilities, is_free in zip(children, free, strict=True)
-        if not is_free
+        for utilities, is_process in zip(children, free, strict=True)
+        if not is_process
     ]
-    targets = [
-        child.targets[TargetType.DI.value]
-        for child, is_free in zip(zone.subzones.values(), free, strict=True)
-        if is_free
-    ]
+
+    def demand(process: Zone, is_hot: bool) -> Demand:
+        target = process.targets[TargetType.DI.value]
+        own = target.hot_utilities if is_hot else target.cold_utilities
+        if not _has_a_loop(process):
+            return process_demand(target, own, idx, is_hot=is_hot)
+        flat = _child_utilities(process, idx, _Duties.BY_TEMPERATURE)
+        return _demand_with_a_loop(own, own, flat[0 if is_hot else 1], idx)
+
     demands = [
-        (
-            process_demand(target, target.hot_utilities, idx, is_hot=True),
-            process_demand(target, target.cold_utilities, idx, is_hot=False),
-        )
-        for target in targets
+        (demand(process, True), demand(process, False))
+        for process in _processes_and_sites(zone)[0]
     ]
     mains = [
         main._replace(limit=room)
@@ -418,8 +414,8 @@ def _least_cost_settlement(
     *found, whole = best
     freed = iter(found)
     return [
-        carrying(utilities, next(freed)) if is_free else utilities
-        for utilities, is_free in zip(children, free, strict=True)
+        carrying(utilities, next(freed)) if is_process else utilities
+        for utilities, is_process in zip(children, free, strict=True)
     ], carrying((zone.hot_utilities, zone.cold_utilities), whole)
 
 

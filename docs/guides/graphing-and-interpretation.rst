@@ -80,8 +80,12 @@ takes all 58,414 kW of cooling. The total hot and cold utility targets do
 not change. ``DIRECT_ASSISTED_HT_ENABLED`` splits the utility targets on the
 assisted-integration curve, but the pocket heat it moves runs in a loop of
 its own, so only the net utility is charged: on ``basic_pinch`` 750 kW of
-hot and 1,000 kW of cold utility, as with the option off. Compare the utility rows with the option on and
-off before reading the curves.
+hot and 1,000 kW of cold utility, as with the option off. That charge counts
+kilowatts and not their temperatures, so where a main slopes (hot oil, hot
+water, flue gas) the bill with this option can be lower than any plant reaches:
+14.00 $/h on one process heated by steam and hot oil, where 21.00 is the least
+possible. Compare the utility rows with the option on and off before reading
+the curves.
 
 ``DIRECT_ASSISTED_HT_DT`` (10 K) is the smallest temperature span a pocket
 needs before assisted integration cuts into it; narrower pockets stay whole.

@@ -90,8 +90,8 @@ are settled together, since what one process takes from such a main changes what
 is left for the others. Oil bought to heat one process hot brings its cooler
 tail with it, which steam raised elsewhere does not replace. The site may then
 buy more heat than the least it needs, and send the rest out; its hot and cold
-utility targets are what it buys and sends out. The bill is the least there is
-under four rules, so it is not always the least that a site could reach:
+utility targets are what it buys and sends out. The bill is the least under
+four rules, so it is not always the least that a site could reach:
 
 - Each process takes such a main over its whole range, from supply to return. A
   heat exchanger network that passes hot water from one process on to another
@@ -102,7 +102,8 @@ under four rules, so it is not always the least that a site could reach:
 - What a process leaves to the default ``HU`` or ``CU`` stays there, since no
   given utility can serve it.
 - With ``DIRECT_ASSISTED_HT_ENABLED``, a process whose pocket is cut keeps the
-  duties of its own target, or those it takes by temperature.
+  duties of its own target, or those it takes by temperature, or a mix of the
+  two, on each side. Other duties can cost less.
 
 Its utility levels can differ from those in the process rows. A target buys no
 steam to sell it: where an outlet such as district heating pays more than

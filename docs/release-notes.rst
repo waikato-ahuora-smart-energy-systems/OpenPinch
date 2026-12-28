@@ -41,7 +41,9 @@ Changed results
   $/h where 23.43 is right on one process, and up to 44 % too much on others.
   A Subzone Aggregate shares a limit between its processes, and a Region
   settles its sites, in the same way; with ``DIRECT_ASSISTED_HT_ENABLED`` a
-  process whose pocket is cut keeps its own duties. A Region holds its sites'
+  process whose pocket is cut keeps its own duties, or on a site those by
+  temperature or a mix of the two, and the bill can be lower than any plant
+  reaches. A Region holds its sites'
   duties as they stand, so its bill is not always the least: a wider limit, or
   none, can raise it by half where a main slopes, and double it in a small
   Region. A site can buy more heat than the least it needs and send the rest

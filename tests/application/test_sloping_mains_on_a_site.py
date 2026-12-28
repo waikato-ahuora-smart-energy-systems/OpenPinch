@@ -310,7 +310,10 @@ def test_an_aggregate_with_assisted_heat_transfer_still_heats_with_oil():
     )
 
 
-def _two_pockets_that_share_water():
+_AIR = _utility("Air", "Cold", 30.0, 30.1, 9.0)
+
+
+def _two_pockets_that_share_water(*others, coolers=(_AIR,)):
     # Each is heated as L is, 11.00 $/h, and has 600 kW to cool: 1,200 kW, 200
     # more than the water takes, so the air has them. By hand 2 x 11.00 + 1,000
     # kW at 5 $/MWh + 200 at 9.
@@ -322,19 +325,33 @@ def _two_pockets_that_share_water():
         )
     ]
     return _targeted(
-        streams,
+        [*streams, *others],
         [
             _STEAM,
             _utility("Oil", "Hot", 240.0, 120.0, 25.0),
             _utility("LPS", "Both", 130.0, 129.9, 28.0),
             _WATER | {"maximum_heat_flow": 1000.0},
-            _utility("Air", "Cold", 30.0, 30.1, 9.0),
+            *coolers,
         ],
         options={"DIRECT_ASSISTED_HT_ENABLED": True},
     ).master_zone
 
 
 _OF_TWO_POCKETS = (28.8, {"HPS": 200.0, "Oil": 400.0, "CW": 1000.0, "Air": 200.0})
+
+
+def test_two_pockets_whose_water_runs_out_leave_a_site_its_oil():
+    # The default cooler has the last 200 kW at 100 $/MWh, which neither had
+    # booked on it, so the programme found nothing: 118.12 $/h without oil. By
+    # hand 2 x 11.00 + 35.00 for A + 1,000 kW at 5 $/MWh + 200 at 100.
+    site = _two_pockets_that_share_water(
+        _stream("A", "C1", 100.0, 150.0, 1400.0), coolers=()
+    )
+
+    assert _bill_and_duties(site.targets[TargetType.II.value]) == (
+        82.0,
+        {"HPS": 200.0, "Oil": 1800.0, "CW": 1000.0, "CU": 200.0},
+    )
 
 
 def test_a_limit_on_the_water_of_two_pockets_leaves_them_their_oil():
