@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Collection, Sequence
+from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any
 
@@ -212,6 +213,8 @@ def problem_to_solver_arrays(
     hens = config.hens
     period_ids, period_weights = _period_ids_and_weights(zone)
     num_periods = len(period_ids)
+    hot_utility_items = _with_idle_profiles(hot_utility_items, cold_items, num_periods)
+    cold_utility_items = _with_idle_profiles(cold_utility_items, hot_items, num_periods)
     arrays = _solver_array_mapping(
         cold_items=cold_items,
         cold_utility_items=cold_utility_items,
@@ -835,6 +838,35 @@ def _segment_profile_arrays(
             dtype=bool,
         ),
     }
+
+
+def _with_idle_profiles(
+    utilities: list[_PreparedItem], streams: list[_PreparedItem], num_periods: int
+) -> list[_PreparedItem]:
+    """``utilities``, each one in segments that the target leaves unused in
+    some period replaced by a copy that carries a duty there.
+
+    A segmented utility's price, film coefficient and profile are weighted by
+    its segments' duties, so without any it would be free and have no shape.
+    The copy keeps its segments' own shares, and carries all the heat of the
+    ``streams`` it could serve, so that its profile bounds no exchanger.
+    """
+    shaped = []
+    for key, utility, record in utilities:
+        idle = [
+            n
+            for n in range(num_periods)
+            if utility.has_segments
+            and _value(utility.heat_flow, "kW", period_idx=n) <= tol
+        ]
+        if idle:
+            utility = deepcopy(utility)
+        for n in idle:
+            duty = sum(_value(s.heat_flow, "kW", period_idx=n) for _, s, _ in streams)
+            # Any duty gives the shape where none of the streams run.
+            utility._set_segmented_total_heat_flow_at_idx(max(duty, 1.0), idx=n)
+        shaped.append((key, utility, record))
+    return shaped
 
 
 def _segments_for_solver(stream: Stream) -> tuple[Stream, ...]:

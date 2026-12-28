@@ -30,10 +30,12 @@ from tests.analysis.heat_exchanger_networks.test_price_placement_in_series impor
 pytestmark = pytest.mark.solver
 
 
-def _cooled_side(utility_cost_floor: float | None = None) -> PinchDecompModel:
+def _cooled_side(
+    utility_cost_floor: float | None = None, source=AFTER_THE_LAST_MATCH
+) -> PinchDecompModel:
     """The side below the pinch at multiplier 1, its coolers placed by price."""
 
-    problem = PinchProblem(source=AFTER_THE_LAST_MATCH, project_name="P")
+    problem = PinchProblem(source=source, project_name="P")
     return PinchDecompModel(
         name="below-priced",
         framework="PDM",
@@ -82,6 +84,28 @@ def test_a_side_reaches_the_cost_of_its_targets_and_goes_no_lower():
     # way by 1e-5 of the cost, for the rounding of the targets.
     assert least == pytest.approx(floor, rel=1e-9)
     assert solved == pytest.approx(floor, rel=2e-5)
+
+
+def test_a_segmented_utility_that_serves_nothing_leaves_the_cost_known():
+    # Its level is above every stream, so it takes no duty and its cost, which
+    # has no single price, is no part of the targets' cost.
+    hot_oil = {
+        "name": "OIL",
+        "type": "Cold",
+        "dt_cont": 1.0,
+        "price": 70.0,
+        "htc": 1.0,
+        "segments": [
+            {"t_supply": 210.0, "t_target": 220.0, "heat_flow": 100.0},
+            {"t_supply": 220.0, "t_target": 240.0, "heat_flow": 100.0},
+        ],
+    }
+    utilities = [*AFTER_THE_LAST_MATCH["utilities"], hot_oil]
+
+    side = _cooled_side(source=AFTER_THE_LAST_MATCH | {"utilities": utilities})
+
+    floor = _cooled_side().least_utility_cost()
+    assert side.least_utility_cost() == pytest.approx(floor, rel=1e-6)
 
 
 def test_a_heuristic_side_dearer_than_its_targets_is_solved_once_more():

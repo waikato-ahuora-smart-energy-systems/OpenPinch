@@ -40,6 +40,10 @@ Heat exchanger networks
 - A stream that its utility cannot finish at the approach, as steam at 205 degC
   cannot heat a stream to 200 at 10 K, gets a network: it takes the utility
   before its last match and ends on a hotter stream. Such a case raised.
+- A utility in segments that the target leaves unused no longer stops a design.
+  Every task failed with "Segment heat flows must be finite and positive"; the
+  design now costs what it does with the utility written in one line
+  (149,614.9 $/y with steam at 40 $/MWh beside hot oil at 90).
 - One process is placed by price however its zone is written. A process one
   zone deeper (``Site > Works > Plant``) was placed by temperature, and two
   unit operations directly under a site, which are two processes, by price.

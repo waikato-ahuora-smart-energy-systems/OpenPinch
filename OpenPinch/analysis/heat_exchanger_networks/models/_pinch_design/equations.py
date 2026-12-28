@@ -428,8 +428,9 @@ def least_utility_cost(owner) -> float | None:
 
     Targeting takes the cheapest level first, so no design of the side costs
     less. ``None`` where the side has no choice to make or no units between
-    its stages, where it holds its levels, where a utility in segments has no
-    single price, and where HiGHS cannot take the model.
+    its stages, where it holds its levels, where a utility the targets use is
+    in segments, which have no single price, and where HiGHS cannot take the
+    model.
     """
 
     side = "hot" if owner.pinch_loc == "above" else "cold"
@@ -438,16 +439,25 @@ def least_utility_cost(owner) -> float | None:
         not owner.staged_utilities
         or owner.hold_utility_levels
         or not _has_utility_choice(owner)
-        or any(_piecewise._utility_is_segmented(owner, side, u) for u in utilities)
         or owner.solver != "highs"
     ):
         return None
+    levels_by_period = [
+        getattr(target, f"{side}_utility_level_targets")
+        for target in owner.pinch_decomposition.period_targets
+    ]
+    segmented = {
+        u for u in utilities if _piecewise._utility_is_segmented(owner, side, u)
+    }
+    if any(levels[u] > owner.tol for levels in levels_by_period for u in segmented):
+        return None
     totals = owner.HU_target_by_period if side == "hot" else owner.CU_target_by_period
     floors = []
-    for n, target in enumerate(owner.pinch_decomposition.period_targets):
-        levels = getattr(target, f"{side}_utility_level_targets")
+    for n, levels in enumerate(levels_by_period):
         prices = [
-            _piecewise._utility_cost_expression(owner, side, n, 1.0, utility=u)
+            0.0
+            if u in segmented
+            else _piecewise._utility_cost_expression(owner, side, n, 1.0, utility=u)
             for u in utilities
         ]
         costs = [price * duty for price, duty in zip(prices, levels, strict=True)]

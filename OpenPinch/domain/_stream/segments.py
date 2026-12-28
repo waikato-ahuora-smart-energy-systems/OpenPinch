@@ -125,7 +125,21 @@ def update_transaction(
                 candidate.set_value_attr(attr_name, value)
             else:
                 candidate.set_value_attr_at_idx(attr_name, value, idx=idx)
-    parent.replace_segments(candidates)
+    # The duties of a utility a target leaves unused are zero; only a change
+    # of the duties has to leave positive ones.
+    changes_duty = any(
+        parent._resolve_attr_name(attr_name) == "_heat_flow"
+        for changes in normalised.values()
+        for attr_name in changes
+    )
+    previous_allow_targeting = parent._allow_targeting_segment_duties
+    parent._allow_targeting_segment_duties = (
+        previous_allow_targeting or not changes_duty
+    )
+    try:
+        parent.replace_segments(candidates)
+    finally:
+        parent._allow_targeting_segment_duties = previous_allow_targeting
 
 
 def set_total_heat_flow_at_idx(parent, value: float, *, idx: int | None) -> None:
