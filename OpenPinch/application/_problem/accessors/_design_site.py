@@ -16,6 +16,11 @@ from ..arguments import (
     temporary_zone_configuration,
 )
 from ..output.design_view import HeatExchangerNetworkDesignView
+from ._design_common import (
+    default_utilities_beside_given,
+    inner_design_runs,
+    warned_of_default_utilities,
+)
 
 # Ranked networks each process offers a site design: enough to hold its best
 # at every multiplier of the widest search.
@@ -152,8 +157,8 @@ class _SiteDesign:
                 options=options, period_id=None, width=width, depth=depth
             )
             hens = self._effective_hens(configuration)
-            with evolution_deadline(wall_deadline):
-                return design_with_heat_pump(
+            with evolution_deadline(wall_deadline), inner_design_runs():
+                view = design_with_heat_pump(
                     self._problem,
                     heat_pump,
                     cost_per_kw=heat_pump_cost,
@@ -169,6 +174,7 @@ class _SiteDesign:
                     ),
                     placement="utility",
                 )
+            return warned_of_default_utilities(view)
         hens = self._effective_hens(options)
         levels = hens.site_levels if levels is None else levels
         if levels == "given":
@@ -189,8 +195,9 @@ class _SiteDesign:
                     UserWarning,
                     stacklevel=2,
                 )
-            with evolution_deadline(wall_deadline):
-                return self._site_design(width=width, depth=depth, options=options)
+            with evolution_deadline(wall_deadline), inner_design_runs():
+                view = self._site_design(width=width, depth=depth, options=options)
+            return warned_of_default_utilities(view)
         if levels != "placed":
             raise ValueError('levels must be "given" or "placed".')
         deadline = (
@@ -208,7 +215,7 @@ class _SiteDesign:
             else _site_level_counts("level_counts", level_counts)
         )
         # Every evolution started below stops at the limit too.
-        with evolution_deadline(wall_deadline):
+        with evolution_deadline(wall_deadline), inner_design_runs():
             # The case's own levels are a candidate too; their design is the
             # problem's own, kept as its design only if it wins. Designed
             # first, so a sweep that runs out of time still has it.
@@ -250,16 +257,18 @@ class _SiteDesign:
             results.design = (
                 winner.view.result.model_copy(deep=True) if winner.given else previous
             )
-        return level_sweep_view(
-            self._problem,
-            runs,
-            settings={
-                **dict(options or {}),
-                "HENS_SITE_LEVELS": "placed",
-                "HENS_SITE_LEVEL_COUNTS": list(counts),
-                "placement": dict(placement or {}),
-                "HENS_SITE_LEVEL_MOVES": [move.row() for move in moves],
-            },
+        return warned_of_default_utilities(
+            level_sweep_view(
+                self._problem,
+                runs,
+                settings={
+                    **dict(options or {}),
+                    "HENS_SITE_LEVELS": "placed",
+                    "HENS_SITE_LEVEL_COUNTS": list(counts),
+                    "placement": dict(placement or {}),
+                    "HENS_SITE_LEVEL_MOVES": [move.row() for move in moves],
+                },
+            )
         )
 
     def _site_design(self, *, width, depth, options) -> HeatExchangerNetworkDesignView:
@@ -545,6 +554,7 @@ class _SiteDesign:
                 for utility in utilities
             ],
             period_weights=self._period_weights(),
+            default_utilities=default_utilities_beside_given(root),
             **self._emission_inputs(),
         )
 

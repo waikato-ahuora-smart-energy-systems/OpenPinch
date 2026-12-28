@@ -21,6 +21,7 @@ from ._design_common import (
     _warn_of_forbidden_units,
     _warn_of_pooling,
     _with_released_levels,
+    warned_of_default_utilities,
 )
 
 if TYPE_CHECKING:
@@ -233,6 +234,7 @@ class _DutyDesign:
         ):
             # Rated at the guard alone: the approach it records says so.
             view = _with_guard_marked(view)
+        warned_of_default_utilities(view)
         if not network.heat_pumps:
             return view
         # The solve returns networks of exchangers alone: a heat pump

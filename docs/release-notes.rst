@@ -30,7 +30,8 @@ Heat exchanger networks
 - A case whose given utilities cannot serve all of its target gets a network.
   Its target puts the rest on the default hot or cold utility, and a design
   left that one out and failed. It now takes the rest from the default at the
-  default's price, with a warning that names the duty and the price: steam at
+  default's price, with one warning that names the duty the returned network
+  takes and the price: steam at
   640 K, a stream to 650 K and a 200 kW rest give 668,081 $/y where the design
   raised. The same holds for a process that only needs heat or only cooling,
   and for a total site one process of which needs a default; evolution, duty

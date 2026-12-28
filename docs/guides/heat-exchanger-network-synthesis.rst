@@ -261,8 +261,8 @@ finished by the cheapest utility that reaches its target. In
 - The default ``HU`` and ``CU`` that input preparation adds as backups serve
   what the given utilities cannot: a design takes from them the duty its
   target leaves there, at their own price (:doc:`input-formats-and-validation`
-  gives it), and a ``UserWarning`` names the duty, the price and the utilities
-  given beside them. No design takes more than that, even where the
+  gives it), and one ``UserWarning`` for each names the duty the returned
+  network takes, the price and the utilities given beside it. No design takes more than that, even where the
   default is the cheaper one. They take no part where the given
   utilities reach every target. Work on a network that runs on a default
   (evolution, the thermal derivative, duty optimisation, a site step, the fit
