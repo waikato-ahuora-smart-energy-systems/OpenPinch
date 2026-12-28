@@ -6,7 +6,7 @@ import math
 from collections.abc import Mapping, Sequence
 
 from ....heat_transfer import chen_lmtd, log_mean_temperature_difference
-from ...costing import area_cost, traversal_cost, utility_cost
+from ...costing import area_cost, utility_cost
 from ...solver.piecewise import (
     duty_aligned_area_contributions,
     utility_thermal_profile,
@@ -142,10 +142,10 @@ def post_process_fixed_structure(owner) -> None:
                 util_in, util_out = utility_side_temperatures(owner, n, e)
                 utility_curve = None
             else:
-                fraction = value(owner.utility_fraction[n][e])
-                util_in = own.supply
-                util_out = value(owner.utility_outlet[n][e])
-                utility_curve = own.piecewise(max(fraction, 1e-9))
+                fraction = duty / own.total if active else 0.0
+                util_in, util_out = own.supply, own.target
+                # An idle unit has no profile: its segments carry nothing.
+                utility_curve = own.piecewise(fraction) if active else None
             slices = ()
             if active and (profile.segmented or own is not None):
                 if utility_curve is None:
@@ -446,13 +446,7 @@ def _solved_utility_cost(owner, n: int, e: int, result: ExchangerResult) -> floa
     period = result.periods[n]
     if not period.active:
         return 0.0
-    match = owner.spec.utilities[e]
-    own = utility_profile(owner, n, match)
-    if own is None:
-        return utility_cost(period.duty, price=_utility_price(owner, n, e))
-    fraction = _numeric(owner.utility_fraction[n][e])
-    outlet = _numeric(owner.utility_outlet[n][e])
-    return traversal_cost(own, outlet, fraction=fraction)
+    return utility_cost(period.duty, price=_utility_price(owner, n, e))
 
 
 def _at_solver_heat(curve, side: str, temperature: float) -> float:

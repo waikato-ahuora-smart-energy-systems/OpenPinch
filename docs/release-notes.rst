@@ -68,12 +68,23 @@ Heat exchanger networks
   cannot heat a stream to 200 at 10 K, gets a network: it takes the utility
   before its last match and ends on a hotter stream. Such a case raised.
 - A utility in segments that the target leaves unused no longer stops a design.
-  Every task failed with "Segment heat flows must be finite and positive". A
-  design now leaves out such a utility where its target puts no duty on it in
-  any period (149,614.9 $/y with steam at 40 $/MWh beside hot oil at 90, as
-  with the oil written in one line): it could take a part of the utility's
-  range where the utility may only return at its outlet. One that the target
-  does use can still be used in part.
+  Every task failed with "Segment heat flows must be finite and positive".
+  Steam at 40 $/MWh beside hot oil at 90 gives 149,614.9 $/y with the oil in
+  segments, as with the oil written in one line.
+- A utility in segments is used over its whole range, as one written in one
+  line is: it leaves every heater or cooler at the end of its profile, and
+  each kWh costs the mean of its segments' prices, weighted by their duties.
+  Hot oil from 200 to 120 degC in two segments could leave a heater at
+  199.6 degC, so the heater was sized, and its oil billed, for oil near its
+  supply. This holds for new designs, duty optimisation, fits, ratings and
+  retrofits, and a design's utility bill no longer drifts from its duties.
+  Changed results: areas and costs of heaters and coolers on such utilities.
+  A 250 kW heater on that oil needs 7.858 m2, for 4.755, and with prices of 30
+  and 10 $/MWh on the segments costs 40,000 $/y under every goal; two heaters
+  of a new design go from 1.56 to 2.02 and 2.07 m2. A few hand-written plants
+  are now refused as too small, as they are with the utility in one line.
+- A rating, or a retrofit of a network, that cannot run at its installed areas
+  names each exchanger that is too small and the area it lacks.
 - One process is placed by price however its zone is written. A process one
   zone deeper (``Site > Works > Plant``) was placed by temperature, and two
   unit operations directly under a site, which are two processes, by price.

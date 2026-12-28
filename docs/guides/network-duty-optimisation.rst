@@ -117,9 +117,11 @@ Tube inserts
    its cap is capped on the cube-root mean of its end approaches, within
    0.1 % of the exact LMTD at the guide's network's rated point where
    Chen's was up to 6 % under. Overdesign rates networks this way.
-   A rating refused because the solver found no solution, after several
-   tries, does not by itself show that an exchanger is too small: compare
-   the installed areas with those ``objective="area"`` gives, or give an
+   A rating that finds no solution, after several tries, names each exchanger
+   that is too small and the area it lacks: "the network would run with
+   2.36 m2 more on E2 (5.50 m2 installed)". An error without such a list does
+   not by itself show that an exchanger is too small: compare the installed
+   areas with those ``objective="area"`` gives, or give an
    ``area_tolerance``.
    The film coefficients are the case's own, so a stream that has fouled
    since the design (a lower ``htc``) lowers what the network recovers, also
@@ -165,9 +167,10 @@ Segmented streams and utilities
    contribution. The minimum approach is enforced at both ends of every
    exchanger and at every segment boundary inside it, and areas are summed
    over duty-aligned slices (``segment_area_contributions``). A segmented
-   utility keeps its temperature profile and segment prices; its flow scales
-   with use. Its profile shape comes from targeting, so it needs a targeted
-   duty. Without a given approach, each side's largest segment contribution
+   utility runs through its whole range in every exchanger, as one given in a
+   line does: it leaves at the end of its profile, its flow scales with use,
+   and each kWh costs the mean of its segments' prices, weighted by their
+   duties. Without a given approach, each side's largest segment contribution
    sets the limit. Segment kinks are rounded over 0.05 K in the solver.
 
 Every process stream needs at least one exchanger. A utility that cannot meet

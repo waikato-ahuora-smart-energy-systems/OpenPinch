@@ -141,10 +141,12 @@ def test_a_boundary_outside_a_match_within_a_narrow_segment_is_held_at_its_end()
         (hot, 1.0, solver_value(inlet), solver_value(outlet)),
         (cold, 1.0, solver_value(400.0), solver_value(404.0)),
         solver_value(88.55),
-        1.0,
+        # Far enough that no boundary is clear of the partner's whole range.
+        50.0,
     )
 
     # With the partner at zero the left side is the boundary's point.
+    assert model.approaches
     for point in model.approaches:
         assert outlet - 1e-4 <= point[0] <= inlet + 1e-4
 
@@ -174,7 +176,8 @@ def test_a_cold_boundary_outside_a_match_within_a_narrow_segment_is_held_too():
         (hot, 1.0, solver_value(360.0), solver_value(355.0)),
         (evaporator, 1.0, solver_value(inlet), solver_value(outlet)),
         solver_value(50.0),
-        1.0,
+        # Far enough that the boundary is not clear of the partner's range.
+        50.0,
     )
 
     # With the partner at zero the left side is minus the boundary's point.

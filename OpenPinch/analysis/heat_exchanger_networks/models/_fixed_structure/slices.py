@@ -41,7 +41,8 @@ def _interior_approaches(owner, tag: str, hot_side, cold_side, q, dt: float):
 
     When the goal sizes areas by slices, returns each side's boundaries as
     ``(position, approach, start of the position)`` for ``_slice_area``;
-    otherwise ``None``.
+    otherwise ``None``, and a boundary that is ``dt`` or more off the other
+    side's whole range, which can never be too near it, is left out.
     """
 
     hot, a, h_in, h_out = hot_side
@@ -52,6 +53,8 @@ def _interior_approaches(owner, tag: str, hot_side, cold_side, q, dt: float):
     margin = owner.solve_try.margin
     hot_bounds, cold_bounds = [], []
     for index, boundary in enumerate(hot.breakpoints):
+        if not sized and boundary - cold.highest >= dt:
+            continue
         point = smooth_clip(boundary, h_out, h_in, hot.rounding_widths[index])
         given = a * (hot.heat(point) - hot.heat(h_in))
         at = _start_clip(boundary, h_out, h_in)
@@ -67,6 +70,8 @@ def _interior_approaches(owner, tag: str, hot_side, cold_side, q, dt: float):
             owner._equal(approach, point - partner)
             hot_bounds.append((given, approach, _start_heat(hot, a, h_in, at)))
     for index, boundary in enumerate(cold.breakpoints):
+        if not sized and hot.lowest - boundary >= dt:
+            continue
         point = smooth_clip(boundary, c_in, c_out, cold.rounding_widths[index])
         received = b * (cold.heat(point) - cold.heat(c_in))
         at = _start_clip(boundary, c_in, c_out)

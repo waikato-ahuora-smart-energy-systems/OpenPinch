@@ -52,37 +52,6 @@ def _stage_outlet(
     )
 
 
-def _utility_outlet_temperature(
-    solved_model: Any,
-    *,
-    side: str,
-    period_idx: int,
-    match_index: int,
-    utility_index: int,
-    duty: float,
-) -> float | None:
-    resolver = getattr(solved_model, "_utility_solved_outlet_temperature", None)
-    if callable(resolver):
-        return _optional_float(
-            resolver(side, period_idx, match_index, utility_index, duty)
-        )
-    if side == "hot":
-        return _period_value(
-            solved_model,
-            "T_hu_out_period",
-            "T_hu_out",
-            period_idx,
-            utility_index,
-        )
-    return _period_value(
-        solved_model,
-        "T_cu_out_period",
-        "T_cu_out",
-        period_idx,
-        utility_index,
-    )
-
-
 def _approach_temperatures(
     solved_model: Any,
     i: int,
@@ -299,13 +268,12 @@ def _hot_utility_period_state(
         period_idx,
         utility_index,
     )
-    source_outlet = _utility_outlet_temperature(
+    source_outlet = _period_value(
         solved_model,
-        side="hot",
-        period_idx=period_idx,
-        match_index=cold_index,
-        utility_index=utility_index,
-        duty=duty,
+        "T_hu_out_period",
+        "T_hu_out",
+        period_idx,
+        utility_index,
     )
     sink_inlet = _period_value(
         solved_model,
@@ -380,13 +348,12 @@ def _cold_utility_period_state(
         period_idx,
         utility_index,
     )
-    sink_outlet = _utility_outlet_temperature(
+    sink_outlet = _period_value(
         solved_model,
-        side="cold",
-        period_idx=period_idx,
-        match_index=hot_index,
-        utility_index=utility_index,
-        duty=duty,
+        "T_cu_out_period",
+        "T_cu_out",
+        period_idx,
+        utility_index,
     )
     active = _is_active(
         duty,
@@ -675,13 +642,8 @@ def _staged_hot_utility_period_state(
         source_inlet_temperature=_period_value(
             solved_model, "T_hu_in_period", "T_hu_in", period_idx, utility_index
         ),
-        source_outlet_temperature=_utility_outlet_temperature(
-            solved_model,
-            side="hot",
-            period_idx=period_idx,
-            match_index=cold_index,
-            utility_index=utility_index,
-            duty=duty,
+        source_outlet_temperature=_period_value(
+            solved_model, "T_hu_out_period", "T_hu_out", period_idx, utility_index
         ),
         sink_inlet_temperature=_stage_outlet(
             solved_model, "cold", period_idx, cold_index, boundary
@@ -728,12 +690,7 @@ def _staged_cold_utility_period_state(
         sink_inlet_temperature=_period_value(
             solved_model, "T_cu_in_period", "T_cu_in", period_idx, utility_index
         ),
-        sink_outlet_temperature=_utility_outlet_temperature(
-            solved_model,
-            side="cold",
-            period_idx=period_idx,
-            match_index=hot_index,
-            utility_index=utility_index,
-            duty=duty,
+        sink_outlet_temperature=_period_value(
+            solved_model, "T_cu_out_period", "T_cu_out", period_idx, utility_index
         ),
     )

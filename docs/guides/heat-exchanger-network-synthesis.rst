@@ -283,11 +283,9 @@ finished by the cheapest utility that reaches its target. In
   do not hold their duty. Beside a given utility whose ``maximum_heat_flow`` is
   below all the heat of the streams it could serve, the default has no limit
   either, and may take more than the capped utility has to leave it.
-- A utility in segments that the target puts no duty on in any period is left
-  out of a design, unless the network worked on uses it. A design may take a
-  part of the range of a utility in segments, returning it warmer than its
-  outlet (a cold one colder), which its target does not; one that the target
-  uses can therefore still cost a design less than its target.
+- A utility in segments runs through its whole range in every heater or
+  cooler, as one given in a line does: it leaves at the end of its profile and
+  each kWh costs the mean of its segments' prices, weighted by their duties.
 - A stream that its only utility cannot finish, steam at 205 degC and a target
   of 200 at a 10 K approach, say, takes the utility before its last match and
   ends on a hotter stream. A pinch design tries that where it finds no network

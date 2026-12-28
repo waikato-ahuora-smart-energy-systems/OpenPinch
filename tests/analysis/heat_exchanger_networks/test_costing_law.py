@@ -31,9 +31,6 @@ from OpenPinch.analysis.heat_exchanger_networks.reporting.verification import (
 from OpenPinch.analysis.heat_exchanger_networks.solver.arrays import (
     problem_to_solver_arrays,
 )
-from OpenPinch.analysis.heat_exchanger_networks.solver.piecewise import (
-    profile_from_solver_arrays,
-)
 from OpenPinch.analysis.heat_exchanger_networks.targeting import (
     thermal_derivative_method as tdm,
 )
@@ -249,10 +246,10 @@ def test_a_utility_the_problem_does_not_have_cannot_be_priced():
         )
 
 
-def test_a_segmented_utility_pays_its_segment_prices():
-    # 75 kW of a utility whose first 50 kW cost 20 and the next 100 kW 80.
+def test_a_segmented_utility_pays_its_duty_at_its_mean_price():
+    # It always leaves at the end of its range, so each kW is a third at 20
+    # and two thirds at 80: 75 kW cost 75 x 60.
     problem = _segmented_problem(segmented_utility=True)
-    arrays = problem_to_solver_arrays(problem, 10.0)
     heater = _exchanger(
         HeatExchangerKind.HOT_UTILITY,
         "Hot Utility.HU",
@@ -263,26 +260,22 @@ def test_a_segmented_utility_pays_its_segment_prices():
 
     costs = network_costs(
         HeatExchangerNetwork(exchangers=(heater,)),
-        arrays,
+        problem_to_solver_arrays(problem, 10.0),
         problem.master_zone.config.costing,
     )
 
-    profile = profile_from_solver_arrays(
-        arrays, side="hot_utility", parent_index=0, period_index=0
-    )
-    assert costs.utility_cost == pytest.approx(profile.cost_at_heat(75.0), rel=1e-12)
-    assert costs.utility_cost == pytest.approx(3_000.0, rel=1e-12)
+    assert costs.utility_cost == pytest.approx(4_500.0, rel=1e-12)
 
 
-def test_a_segmented_utility_filled_to_capacity_with_round_off_is_priced():
-    # A solved seed can record its full 150 kW a rounding over (Codex review
-    # of #707); the models accept the solver tolerance there too.
+def test_a_segmented_utility_may_give_more_than_its_targeted_duty():
+    # Its flow is free, as a one-line utility's is: 300 kW, twice the duty of
+    # its profile, cost 300 x 60.
     problem = _segmented_problem(segmented_utility=True)
     heater = _exchanger(
         HeatExchangerKind.HOT_UTILITY,
         "Hot Utility.HU",
         "Site.Cold parent",
-        duty=150.0 + 1e-8,
+        duty=300.0,
         area=1.0,
     )
 
@@ -292,7 +285,7 @@ def test_a_segmented_utility_filled_to_capacity_with_round_off_is_priced():
         problem.master_zone.config.costing,
     )
 
-    assert costs.utility_cost == pytest.approx(9_000.0, rel=1e-9)
+    assert costs.utility_cost == pytest.approx(18_000.0, rel=1e-9)
 
 
 def test_a_fixed_structure_heater_pays_for_the_utility_range_it_traverses():

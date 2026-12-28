@@ -399,7 +399,7 @@ def _heater_area(owner, n: int, j: int, u: int, k: int, duty: float) -> float:
         owner,
         owner.T_hu_in_period[n][u]
         - owner._active_binary_value(owner.T_c_by_period[n][j][k]),
-        owner._utility_solved_outlet_temperature("hot", n, j, u, duty)
+        owner.T_hu_out_period[n][u]
         - owner._active_binary_value(owner.T_c_mid_by_period[n][j][k]),
         1.0,
         formula_allowed=False,
@@ -413,7 +413,7 @@ def _cooler_area(owner, n: int, i: int, u: int, k: int, duty: float) -> float:
     lmtd = _area._post_process_lmtd(
         owner,
         owner._active_binary_value(owner.T_h_mid_by_period[n][i][k])
-        - owner._utility_solved_outlet_temperature("cold", n, i, u, duty),
+        - owner.T_cu_out_period[n][u],
         owner._active_binary_value(owner.T_h_by_period[n][i][k])
         - owner.T_cu_in_period[n][u],
         1.0,
@@ -433,12 +433,10 @@ def staged_terminal_differences(
     if side == "hot":
         return (
             owner.T_hu_in_period[n][u] - value(owner.T_c_by_period[n][s][k]),
-            owner._utility_solved_outlet_temperature("hot", n, s, u)
-            - value(owner.T_c_mid_by_period[n][s][k]),
+            owner.T_hu_out_period[n][u] - value(owner.T_c_mid_by_period[n][s][k]),
         )
     return (
-        value(owner.T_h_mid_by_period[n][s][k])
-        - owner._utility_solved_outlet_temperature("cold", n, s, u),
+        value(owner.T_h_mid_by_period[n][s][k]) - owner.T_cu_out_period[n][u],
         value(owner.T_h_by_period[n][s][k]) - owner.T_cu_in_period[n][u],
     )
 

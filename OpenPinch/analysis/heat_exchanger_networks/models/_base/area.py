@@ -227,7 +227,7 @@ def set_utility_lmtd_and_areas(model, q_h, q_c) -> None:
             [
                 _post_process_lmtd(
                     model,
-                    *_heater_terminal_differences(model, n, j, u, q_h[n][j][u]),
+                    *_heater_terminal_differences(model, n, j, u),
                     _values._value(model.z_hu[j][u]),
                     formula_allowed=False,
                 )
@@ -252,7 +252,7 @@ def set_utility_lmtd_and_areas(model, q_h, q_c) -> None:
             [
                 _post_process_lmtd(
                     model,
-                    *_cooler_terminal_differences(model, n, i, u, q_c[n][i][u]),
+                    *_cooler_terminal_differences(model, n, i, u),
                     _values._value(model.z_cu[i][u]),
                     formula_allowed=False,
                 )
@@ -291,18 +291,18 @@ def set_utility_lmtd_and_areas(model, q_h, q_c) -> None:
     ]
 
 
-def _heater_terminal_differences(model, n: int, j: int, u: int, duty: float):
+def _heater_terminal_differences(model, n: int, j: int, u: int):
     return (
         model.T_hu_in_period[n][u] - model.T_c_out_period[n][j],
-        model._utility_solved_outlet_temperature("hot", n, j, u, duty)
+        model.T_hu_out_period[n][u]
         - model._active_binary_value(model.T_c_by_period[n][j][0]),
     )
 
 
-def _cooler_terminal_differences(model, n: int, i: int, u: int, duty: float):
+def _cooler_terminal_differences(model, n: int, i: int, u: int):
     return (
         model._active_binary_value(model.T_h_by_period[n][i][model.S])
-        - model._utility_solved_outlet_temperature("cold", n, i, u, duty),
+        - model.T_cu_out_period[n][u],
         model.T_h_out_period[n][i] - model.T_cu_in_period[n][u],
     )
 
@@ -332,6 +332,7 @@ def _apply_segment_utility_areas(model, q_h, q_c) -> None:
         return
     from ...solver.piecewise import (
         duty_aligned_area_contributions,
+        profile_carrying,
         profile_from_solver_arrays,
         utility_thermal_profile,
     )
@@ -357,11 +358,14 @@ def _apply_segment_utility_areas(model, q_h, q_c) -> None:
                 ):
                     continue
                 hot_utility_profile = (
-                    profile_from_solver_arrays(
-                        model.solver_arrays,
-                        side="hot_utility",
-                        parent_index=u,
-                        period_index=n,
+                    profile_carrying(
+                        profile_from_solver_arrays(
+                            model.solver_arrays,
+                            side="hot_utility",
+                            parent_index=u,
+                            period_index=n,
+                        ),
+                        duty,
                     )
                     if segmented_utility
                     else utility_thermal_profile(
@@ -405,11 +409,14 @@ def _apply_segment_utility_areas(model, q_h, q_c) -> None:
                 ):
                     continue
                 cold_utility_profile = (
-                    profile_from_solver_arrays(
-                        model.solver_arrays,
-                        side="cold_utility",
-                        parent_index=u,
-                        period_index=n,
+                    profile_carrying(
+                        profile_from_solver_arrays(
+                            model.solver_arrays,
+                            side="cold_utility",
+                            parent_index=u,
+                            period_index=n,
+                        ),
+                        duty,
                     )
                     if segmented_utility
                     else utility_thermal_profile(

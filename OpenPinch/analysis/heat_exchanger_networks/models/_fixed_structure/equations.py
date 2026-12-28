@@ -69,8 +69,6 @@ def build_fixed_structure_equations(owner) -> None:
         "theta_u",
         "utility_in",
         "utility_out",
-        "utility_fraction",
-        "utility_outlet",
     ):
         setattr(owner, name, [])
     # Each segmented unit's slice area by (area name, period), for the goals
@@ -403,8 +401,6 @@ def _recovery_equations(owner, n: int, start: Mapping[str, Any]) -> None:
 
 def _utility_equations(owner, n: int, start: Mapping[str, Any]) -> None:
     theta_row = []
-    fraction_row: list[Any] = []
-    outlet_row: list[Any] = []
     for e, match in enumerate(owner.spec.utilities):
         profile = stream_profile(owner, n, match)
         own = utility_profile(owner, n, match)
@@ -421,8 +417,10 @@ def _utility_equations(owner, n: int, start: Mapping[str, Any]) -> None:
                 f"w{e}p{n}", start["q_u"][e] / max(own.total, 1e-9), 0.0, None
             )
             util_in = own.supply
-            util_outlet = owner._var(f"tw{e}p{n}", own.target, own.lowest, own.highest)
-            owner._equal(q, fraction * own.heat(util_outlet))
+            # Its flow runs through the whole profile, as a utility given in
+            # one line does; only the share of flow is free.
+            util_outlet = own.target
+            owner._equal(q, fraction * own.total)
         if match.side == HEATER:
             hot_end = util_in - stream_out
             cold_end = util_outlet - stream_in
@@ -493,11 +491,7 @@ def _utility_equations(owner, n: int, start: Mapping[str, Any]) -> None:
                     owner, hot, cold, q, (theta_1, theta_2), *bounds
                 )
         theta_row.append((theta_1, theta_2))
-        fraction_row.append(fraction)
-        outlet_row.append(util_outlet)
     owner.theta_u.append(theta_row)
-    owner.utility_fraction.append(fraction_row)
-    owner.utility_outlet.append(outlet_row)
 
 
 def _start_stream_inlet(owner, n: int, e: int, start) -> float:

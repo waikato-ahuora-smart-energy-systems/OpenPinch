@@ -217,13 +217,6 @@ def problem_to_solver_arrays(
     hens = config.hens
     period_ids, period_weights = _period_ids_and_weights(zone)
     num_periods = len(period_ids)
-    hot_utility_items, cold_utility_items = _without_unused_segments(
-        problem,
-        hot_utility_items,
-        cold_utility_items,
-        approach=dTmin if target_approach is None else target_approach,
-        keep=keep,
-    )
     hot_utility_items = _with_idle_profiles(hot_utility_items, cold_items, num_periods)
     cold_utility_items = _with_idle_profiles(cold_utility_items, hot_items, num_periods)
     arrays = _solver_array_mapping(
@@ -864,57 +857,6 @@ def _segment_profile_arrays(
             dtype=bool,
         ),
     }
-
-
-def _without_unused_segments(
-    problem: PreparedProblem,
-    hot: list[_PreparedItem],
-    cold: list[_PreparedItem],
-    *,
-    approach: float,
-    keep: Collection[str],
-) -> tuple[list[_PreparedItem], list[_PreparedItem]]:
-    """The hot and cold utilities without each one in segments that the
-    target at ``approach`` puts no duty on in any period.
-
-    A design may use such a utility over a part of its range, which the
-    target, returning it at its outlet, may not: it would cost less than its
-    target. One that ``keep`` names stays, and so does a side's only one.
-    """
-    from .pinch_design_decomposition import _calculate_openpinch_targets
-
-    def in_segments(items):
-        return [
-            index
-            for index, (key, utility, _record) in enumerate(items)
-            if len(items) > 1
-            and utility.has_segments
-            and not any(f".{key}".endswith(f".{name}") for name in keep)
-        ]
-
-    unused = {"hot": in_segments(hot), "cold": in_segments(cold)}
-    if any(unused.values()):
-        targets = _calculate_openpinch_targets(
-            problem,
-            dTmin=approach,
-            hot_utilities=tuple(key for key, _u, _r in hot),
-            cold_utilities=tuple(key for key, _u, _r in cold),
-        )
-        for side, indices in unused.items():
-            unused[side] = [
-                index
-                for index in indices
-                if all(
-                    getattr(target, f"{side}_utility_level_targets")[index]
-                    <= _UNMET_DEMAND_ABS_TOL
-                    for target in targets
-                )
-            ]
-    left = (
-        [item for index, item in enumerate(items) if index not in unused[side]]
-        for side, items in (("hot", hot), ("cold", cold))
-    )
-    return tuple(kept or items for kept, items in zip(left, (hot, cold)))
 
 
 def _with_idle_profiles(

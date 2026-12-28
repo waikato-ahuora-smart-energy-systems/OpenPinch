@@ -190,28 +190,18 @@ def _utilities_cost_expression(owner, side: str, n: int, totals):
     )
 
 
-def _heater_terminal_differences(owner, n: int, j: int, u: int, *, solved_outlet):
+def _heater_terminal_differences(owner, n: int, j: int, u: int):
     """Return a heater's (hot-end, cold-end) temperature differences."""
-    utility_outlet = (
-        owner._utility_solved_outlet_temperature("hot", n, j, u)
-        if solved_outlet
-        else owner.T_hu_out_period[n][u]
-    )
     return (
         owner.T_hu_in_period[n][u] - owner.T_c_out_period[n][j],
-        utility_outlet - owner.T_c_by_period[n][j][0],
+        owner.T_hu_out_period[n][u] - owner.T_c_by_period[n][j][0],
     )
 
 
-def _cooler_terminal_differences(owner, n: int, i: int, u: int, *, solved_outlet):
+def _cooler_terminal_differences(owner, n: int, i: int, u: int):
     """Return a cooler's (hot-end, cold-end) temperature differences."""
-    utility_outlet = (
-        owner._utility_solved_outlet_temperature("cold", n, i, u)
-        if solved_outlet
-        else owner.T_cu_out_period[n][u]
-    )
     return (
-        owner.T_h_by_period[n][i][owner.S] - utility_outlet,
+        owner.T_h_by_period[n][i][owner.S] - owner.T_cu_out_period[n][u],
         owner.T_h_out_period[n][i] - owner.T_cu_in_period[n][u],
     )
 
@@ -313,11 +303,7 @@ def _set_source_total_cost_objective(owner) -> None:
                     owner.Q_h[j][u]
                     / (
                         owner.U_hu[j][u]
-                        * _chen_mean(
-                            *_heater_terminal_differences(
-                                owner, 0, j, u, solved_outlet=False
-                            )
-                        )
+                        * _chen_mean(*_heater_terminal_differences(owner, 0, j, u))
                     )
                 )
                 + 1e-3
@@ -337,11 +323,7 @@ def _set_source_total_cost_objective(owner) -> None:
                     owner.Q_c[i][u]
                     / (
                         owner.U_cu[i][u]
-                        * _chen_mean(
-                            *_cooler_terminal_differences(
-                                owner, 0, i, u, solved_outlet=False
-                            )
-                        )
+                        * _chen_mean(*_cooler_terminal_differences(owner, 0, i, u))
                     )
                 )
                 + 1e-3
@@ -513,11 +495,7 @@ def _set_multiperiod_total_cost_objective(owner) -> None:
                     >= owner.Q_h_by_period[n][j][u]
                     / (
                         owner.U_hu_period[n][j][u]
-                        * _chen_mean(
-                            *_heater_terminal_differences(
-                                owner, n, j, u, solved_outlet=True
-                            )
-                        )
+                        * _chen_mean(*_heater_terminal_differences(owner, n, j, u))
                     )
                 )
                 if owner.z_hu_allowed[j][u] > 0
@@ -533,11 +511,7 @@ def _set_multiperiod_total_cost_objective(owner) -> None:
                     >= owner.Q_c_by_period[n][i][u]
                     / (
                         owner.U_cu_period[n][i][u]
-                        * _chen_mean(
-                            *_cooler_terminal_differences(
-                                owner, n, i, u, solved_outlet=True
-                            )
-                        )
+                        * _chen_mean(*_cooler_terminal_differences(owner, n, i, u))
                     )
                 )
                 if owner.z_cu_allowed[i][u] > 0

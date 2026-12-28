@@ -77,6 +77,9 @@ class FixedStructureSpec:
     # Existing units the "retrofit" goal may enlarge, by solver index.
     enlargeable_recovery: frozenset[int] = frozenset()
     enlargeable_utilities: frozenset[int] = frozenset()
+    # The "retrofit" goal adds as little area as lets the network run,
+    # whatever the utilities cost: which units are too small, and by how much.
+    least_added_area: bool = False
     # Caps an enlargeable unit's added area at this fraction of its installed
     # area; None leaves it uncapped.
     max_added_area_fraction: float | None = None

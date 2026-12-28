@@ -40,6 +40,7 @@ from ..duty_optimisation import (
     build_solution_network,
     dearer_than_recorded,
     fixed_network_structure,
+    missing_areas,
     verify_solution,
 )
 from ..execution.settings import configured_stage_solver, stage_solver_options
@@ -411,6 +412,13 @@ def run_retrofit_search(
             "serve the machine's duties at their approaches."
         )
     if base is None:
+        missing = None if heat_pump else evaluator.missing_areas(root)
+        if missing:
+            raise ValueError(
+                "the solver found no solution for the existing network at its "
+                f"installed areas: it would run with {missing}. Correct the "
+                "areas, or raise the area tolerance."
+            )
         raise ValueError(
             "the solver found no solution for the existing network at its "
             "installed areas. That alone does not show that an exchanger is too "
@@ -1282,6 +1290,39 @@ class _Evaluator:
         if self.solver != "ipopt-pyomo" or "mu_init" in self.solver_options:
             return {}
         return {} if bool(state.moves) != other else WARM_START_IPOPT_OPTIONS
+
+    def missing_areas(self, state: _State) -> str:
+        """The units of ``state``'s network that are too small for it to run,
+        with the m2 each lacks (``duty_optimisation.missing_areas``)."""
+
+        from ..models.fixed_structure import FixedStructureModel
+
+        settings = self.settings
+        request = build_duty_optimisation_request(
+            state.network,
+            objective="cost",
+            min_approach_temperature=settings.approach,
+            exchanger_approach_temperatures=self.machine_approaches(state.network),
+            problem_approach=settings.approach is None,
+        )
+        structure = fixed_network_structure(
+            request, self.arrays.axis_maps, hold_idle=self.hold_idle
+        )
+        tolerance = float(settings.area_tolerance)
+        return missing_areas(
+            replace(structure, spec=replace(structure.spec, area_tolerance=tolerance)),
+            _structural_exchangers(state.network),
+            lambda spec: FixedStructureModel(
+                name="missing-areas",
+                solver=self.solver,
+                solver_arrays=self.arrays,
+                spec=spec,
+                minimisation_goal="retrofit",
+                default_approach=settings.approach,
+                tol=self.tol,
+                solver_options=self.solver_options,
+            ),
+        )
 
     def evaluate(
         self, state: _State, *, solver_options: Mapping[str, Any] | None = None

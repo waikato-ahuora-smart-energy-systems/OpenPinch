@@ -32,10 +32,11 @@ remaining exchanger carries duty. Removed exchangers are named in the result's
 
 from __future__ import annotations
 
+import logging
 import math
 import warnings
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Literal
 
 from ...contracts.synthesis.result import HeatExchangerNetworkSynthesisResult
@@ -757,6 +758,22 @@ class FixedStructureDutyExecutor:
                         solver_options = {**retry, **own_options}
                         continue
                     reason = f"the solver found no solution: {_solver_failure(model)}"
+                    missing = request.objective == "rating" and missing_areas(
+                        structure,
+                        user_exchangers,
+                        lambda spec: factory(
+                            name="missing-areas",
+                            solver=solver,
+                            solver_arrays=arrays,
+                            spec=spec,
+                            minimisation_goal="retrofit",
+                            default_approach=request.min_approach_temperature,
+                            tol=float(hens.solve_tolerance),
+                            solver_options=stage_solver_options(hens, "evm", solver),
+                        ),
+                    )
+                    if missing:
+                        reason += f"; the network would run with {missing}"
                     if removed:
                         reason += (
                             " (after removing zero-duty exchangers: "
@@ -1508,6 +1525,47 @@ def _objective_value(objective: str, network: HeatExchangerNetwork) -> float | N
             network.summary_metrics["cold_utility_load"]
         )
     return network.total_annual_cost
+
+
+def missing_areas(structure: FixedNetworkStructure, exchangers, build) -> str:
+    """The exchangers that are too small for the network to run, with the m2
+    each lacks; empty when none is found.
+
+    ``build`` makes the "retrofit" model of a spec. Every unit may grow, and
+    the solve adds as little area as lets the network run.
+    """
+    spec = structure.spec
+    model = build(
+        replace(
+            spec,
+            enlargeable_recovery=frozenset(range(len(spec.recovery))),
+            enlargeable_utilities=frozenset(range(len(spec.utilities))),
+            max_added_area_fraction=None,
+            least_added_area=True,
+        )
+    )
+    model.failure_log_level = logging.DEBUG
+    try:
+        model.optimise(print_output=False)
+        if getattr(model, "mSuccess", 0) != 1:
+            return ""
+        results = structure.results(model)
+    except ValueError:
+        # Reading the solution found a duty past a profile's end.
+        return ""
+    finally:
+        model.cleanup()
+    installed = [exchangers[position] for position in structure.positions]
+    # What a unit adds comes on top of its area with the tolerance on it.
+    missing = [
+        (unit, result.added_area + float(spec.area_tolerance) * unit.area)
+        for unit, result in zip(installed, results, strict=True)
+        if result.added_area > 1e-3 * unit.area
+    ]
+    return ", ".join(
+        f"{area:.2f} m2 more on {_display_id(unit)} ({unit.area:.2f} m2 installed)"
+        for unit, area in missing
+    )
 
 
 def _solver_failure(model: Any) -> str:
