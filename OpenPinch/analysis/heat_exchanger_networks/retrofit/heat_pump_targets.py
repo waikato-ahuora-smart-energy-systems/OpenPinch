@@ -35,7 +35,11 @@ from ...heat_pumps.service import (
 )
 from ...targeting.cascade import get_process_heat_cascade
 from ...targeting.utilities import accounted_emission_factor
-from ..solver.arrays import annual_cost_scales, problem_to_solver_arrays
+from ..solver.arrays import (
+    annual_cost_scales,
+    named_streams,
+    problem_to_solver_arrays,
+)
 from .processes import process_zones
 from .search import RetrofitSettings, _existing_names, run_retrofit_search
 
@@ -77,7 +81,9 @@ def _relieved_price(
         approach = float(config.hpr.dt_cont)
     else:
         approach, dt_cont_multiplier = float(approach), 0.0
-    arrays = problem_to_solver_arrays(problem, 2.0 * config.thermal.dt_cont)
+    arrays = problem_to_solver_arrays(
+        problem, 2.0 * config.thermal.dt_cont, keep=named_streams(network)
+    )
     costs = arrays.arrays["hu_cost_period" if hot else "cu_cost_period"][period]
     weights = _utility_factors(problem, arrays, side, period) if factor else costs
     stage = (
@@ -593,7 +599,11 @@ def _network_prices(problem, network: HeatExchangerNetwork, period: int = 0) -> 
     index, the first by default); and the HPR electricity price."""
 
     config = problem.master_zone.config
-    arrays = problem_to_solver_arrays(problem, 2.0 * config.thermal.dt_cont)
+    arrays = problem_to_solver_arrays(
+        problem,
+        2.0 * config.thermal.dt_cont,
+        keep=named_streams(network),
+    )
     price_scale, _capital = annual_cost_scales(config.costing)
     return {
         "hot_utility_price": _utility_price(arrays, network, "hot", period),

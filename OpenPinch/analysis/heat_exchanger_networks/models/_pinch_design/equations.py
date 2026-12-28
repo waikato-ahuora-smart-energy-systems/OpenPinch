@@ -371,11 +371,14 @@ def set_obj(owner) -> None:
     elif goal == "cold utility":
         _set_utility_target(owner, "cold", owner.CU_target_by_period)
 
-    if goal in UTILITY_GOALS:
+    if goal in UTILITY_GOALS and choice:
+        cost = _utility_cost(owner)
+        if getattr(owner, "utility_cost_floor", None) is not None:
+            owner.m.Equation(cost >= owner.utility_cost_floor)
+        owner.m.Minimize(cost)
+    elif goal in UTILITY_GOALS:
         owner.m.Minimize(
-            _utility_cost(owner)
-            if choice
-            else _approach._weighted_state_average(
+            _approach._weighted_state_average(
                 owner, [_goal_duty(owner, n) for n in periods]
             )
         )

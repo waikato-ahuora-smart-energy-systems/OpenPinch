@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import warnings
 from contextlib import nullcontext
 from copy import deepcopy
 from functools import partial
@@ -16,8 +15,12 @@ from ..output.design_view import HeatExchangerNetworkDesignView
 from ._design_basis import _BasisDesign
 from ._design_common import (
     _FITTED_BASES,
+    _warn_of_pooling,
     component_electricity,
+    default_utilities_beside_given,
+    inner_design_runs,
     outcome_with_component_electricity,
+    warned_of_default_utilities,
     with_component_electricity,
 )
 from ._design_duties import _DutyDesign
@@ -186,6 +189,7 @@ class DesignAccessor(
                 for utility in utilities
             ],
             period_weights=self._period_weights(),
+            default_utilities=default_utilities_beside_given(isolated._master_zone),
             **self._emission_inputs(costing),
         )
         commit_problem(self._problem, isolated)
@@ -415,14 +419,16 @@ class DesignAccessor(
             )
             hens = self._effective_hens(configuration)
             search = resolve_search(hens)
-            return design_with_heat_pump(
-                problem,
-                heat_pump,
-                cost_per_kw=heat_pump_cost,
-                max_exchangers=hens.heat_pump_stream_exchangers,
-                multipliers=search.dt_cont_multipliers,
-                arguments=arguments,
-            )
+            with inner_design_runs():
+                view = design_with_heat_pump(
+                    problem,
+                    heat_pump,
+                    cost_per_kw=heat_pump_cost,
+                    max_exchangers=hens.heat_pump_stream_exchangers,
+                    multipliers=search.dt_cont_multipliers,
+                    arguments=arguments,
+                )
+            return warned_of_default_utilities(view)
         if zone is not None:
             target = self._problem._resolve_target_zone(zone)
             if target.address != self._problem._require_prepared_root_zone().address:
@@ -449,17 +455,7 @@ class DesignAccessor(
                 )
         from ....analysis.heat_exchanger_networks.utility_only import is_one_sided
 
-        if len(self._process_zones()) > 1:
-            warnings.warn(
-                "heat_exchanger_network() pools the streams of every process "
-                "zone, so it allows any inter-process match with no piping "
-                "cost and holds each utility at the target of the pooled streams. "
-                "Use design.total_site_heat_exchanger_network() for a network that "
-                "recovers heat within each process and pays only for the "
-                "site's net utility use.",
-                UserWarning,
-                stacklevel=2,
-            )
+        _warn_of_pooling(self._problem, "heat_exchanger_network")
         hens = self._effective_hens(options)
         margin = self._overdesign_margin(overdesign_percentage, hens)
         basis = self._design_basis(design_basis, period_id, hens)
@@ -485,18 +481,22 @@ class DesignAccessor(
             solve_tolerance=solve_tolerance,
         )
         if margin is None and basis not in _FITTED_BASES:
-            return self._synthesise(
-                basis=basis, period_id=period_id, record=record, **arguments
+            return warned_of_default_utilities(
+                self._synthesise(
+                    basis=basis, period_id=period_id, record=record, **arguments
+                )
             )
-        return self._design_finalised(
-            record,
-            basis=basis,
-            margin=margin,
-            hens=hens,
-            period_id=period_id,
-            basis_clusters=basis_clusters,
-            arguments=arguments,
-        )
+        with inner_design_runs():
+            view = self._design_finalised(
+                record,
+                basis=basis,
+                margin=margin,
+                hens=hens,
+                period_id=period_id,
+                basis_clusters=basis_clusters,
+                arguments=arguments,
+            )
+        return warned_of_default_utilities(view)
 
     def _synthesise(
         self,
@@ -570,12 +570,15 @@ class DesignAccessor(
         )
         # The call's period, as an argument or in its options.
         self._refuse_period_scope(runtime.get("period_id"), "pinch_design")
-        return self._run(
-            heat_exchanger_network_pinch_design_method_service,
-            surface="pinch_design",
-            runtime=runtime,
-            configuration=configuration,
-            workspace_variant=None,
+        _warn_of_pooling(self._problem, "pinch_design")
+        return warned_of_default_utilities(
+            self._run(
+                heat_exchanger_network_pinch_design_method_service,
+                surface="pinch_design",
+                runtime=runtime,
+                configuration=configuration,
+                workspace_variant=None,
+            )
         )
 
     def thermal_derivative(
@@ -603,13 +606,16 @@ class DesignAccessor(
         )
         # The call's period, as an argument or in its options.
         self._refuse_period_scope(runtime.get("period_id"), "thermal_derivative")
-        return self._run(
-            heat_exchanger_network_thermal_derivative_method_service,
-            surface="thermal_derivative",
-            runtime=runtime,
-            configuration=configuration,
-            initial_networks=initial_networks,
-            workspace_variant=None,
+        _warn_of_pooling(self._problem, "thermal_derivative")
+        return warned_of_default_utilities(
+            self._run(
+                heat_exchanger_network_thermal_derivative_method_service,
+                surface="thermal_derivative",
+                runtime=runtime,
+                configuration=configuration,
+                initial_networks=initial_networks,
+                workspace_variant=None,
+            )
         )
 
     def network_evolution(
@@ -651,23 +657,17 @@ class DesignAccessor(
         pooled = not seeds or any(
             not metadata(seed).get("site_processes") for seed in seeds
         )
-        if pooled and len(self._process_zones()) > 1:
-            warnings.warn(
-                "network_evolution() pools the streams of every process zone, "
-                "so it allows any inter-process match with no piping cost and "
-                "does not hold each process's utility levels, even when it is "
-                "given a site network. Use "
-                "design.total_site_heat_exchanger_network() to design the site.",
-                UserWarning,
-                stacklevel=2,
+        if pooled:
+            _warn_of_pooling(self._problem, "network_evolution")
+        return warned_of_default_utilities(
+            self._run(
+                heat_exchanger_network_evolution_method_service,
+                surface="network_evolution",
+                runtime=runtime,
+                configuration=configuration,
+                initial_networks=initial_networks,
+                workspace_variant=None,
             )
-        return self._run(
-            heat_exchanger_network_evolution_method_service,
-            surface="network_evolution",
-            runtime=runtime,
-            configuration=configuration,
-            initial_networks=initial_networks,
-            workspace_variant=None,
         )
 
     _STRUCTURE_KEYS = frozenset(

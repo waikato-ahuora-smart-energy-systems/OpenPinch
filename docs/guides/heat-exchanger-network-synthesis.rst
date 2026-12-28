@@ -171,6 +171,8 @@ cooler. The evolution model prices every heater and cooler it allows as a
 unit whatever its duty, so only that move drops one: on the four-stream
 example it takes a 160 kW cooler off Raw Milk, 0.27 % cheaper (154,436
 against 154,854). A unit taken out stays out in that branch's later steps.
+Where the smallest one has to stay, the step takes the next smallest it has
+not tried. Heaters and coolers between stages are not taken out.
 
 On a case with a segmented stream, the stage-wise model evolution works
 on cannot always keep a pinch design's splits on a segment, so an evolved
@@ -256,8 +258,40 @@ finished by the cheapest utility that reaches its target. In
   best costs 159,442.
   The main MILP network then drops stages that carry a small share of its
   recovery, which can move that recovery to utility.
-- The default ``HU`` and ``CU`` that input preparation adds as backups take
-  part only when they are the only utility on their side.
+- The default ``HU`` and ``CU`` that input preparation adds as backups serve
+  what the given utilities cannot: a design takes from them the duty its target
+  leaves there, at their own price (:doc:`input-formats-and-validation` gives
+  it), and one ``UserWarning`` for each names the duty the returned network
+  takes, the price and the utilities given beside it. No design takes more than
+  that, even where the default is the cheaper one, but for the cases below. A
+  design that finds no network within that duty raises, although one that took
+  a little more may exist. The defaults take no part where the given utilities
+  reach every target. Work on a network that runs on a default (evolution, the
+  thermal derivative, duty optimisation, a site step, the fit to every period)
+  holds it stream by stream: each stream may take the heat no given utility
+  reaches on it at the approach, or what the network already takes from the
+  default there if that is more, and none otherwise. A network designed on one
+  period may leave the default alone on a stream that a given utility serves in
+  part. Its fit to every period is then made a second time with that utility on
+  the stream, before the last match where it stops short of the end, and the
+  second fit is kept if there is one. Three cases take more than the target
+  leaves: a stream that no given utility can finish or serve between two
+  stages, as one with segments, takes all its utility duty from the default;
+  several streams that each need some may together need more than the whole
+  process; and a network that no second fit can bring within its limits keeps
+  the first. A rating and a retrofit keep the default units the network has and
+  do not hold their duty. Beside a given utility whose ``maximum_heat_flow`` is
+  below all the heat of the streams it could serve, the default has no limit
+  either, and may take more than the capped utility has to leave it.
+- A utility in segments that the target puts no duty on in any period is left
+  out of a design, unless the network worked on uses it. A design may take a
+  part of the range of a utility in segments, returning it warmer than its
+  outlet (a cold one colder), which its target does not; one that the target
+  uses can therefore still cost a design less than its target.
+- A stream that its only utility cannot finish, steam at 205 degC and a target
+  of 200 at a 10 K approach, say, takes the utility before its last match and
+  ends on a hotter stream. A pinch design tries that where it finds no network
+  otherwise; it is not offered to a stream with segments.
 - ``HENS_FORBIDDEN_MATCHES`` rules matches out, for layout, safety or
   operability reasons the stream data cannot show. Each entry is a pair of
   names, the hot side then the cold side, and either may be a process
@@ -454,9 +488,11 @@ levels by utility cost, as an isolated process would: a stream may still
 take one utility after another, cooling water and then chilled water for
 example, and price decides each duty. ``"auto"`` (the default) is
 ``"price"`` when the design covers one process zone, for example
-``heat_exchanger_network(zone="Hospital[S]")`` or a problem of one process.
-A design that covers more than one holds each level at its target in the
-case's own order (``DIRECT_UTILITY_ORDER``). A total site design starts from
+``heat_exchanger_network(zone="Hospital[S]")`` or a problem of one process. A
+process zone is one process however deep it lies in the zone tree and
+whatever it is cut into; two unit operations directly under a site are two.
+A design that covers more than one process holds each level at its target in
+the case's own order (``DIRECT_UTILITY_ORDER``). A total site design starts from
 a ``"price"`` and a ``"temperature"`` design of each process.
 
 A utility whose temperature slides, such as hot water from 90 to 70 C, is

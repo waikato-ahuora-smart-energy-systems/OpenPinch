@@ -16,8 +16,7 @@ from __future__ import annotations
 
 from .._base import approach as _approach
 from .._base import area as _area
-from .._base import piecewise as _piecewise
-from .._base import utility_axis as _utility_axis
+from .._base import default_utilities as _defaults
 from .._base import values as _values
 from . import free_streams as _free
 
@@ -183,8 +182,14 @@ def _allowed(owner, side: str) -> list:
             [[0 for _k in range(owner.K)] for _u in range(utilities)]
             for _s in range(streams)
         ]
+    without = _defaults.streams_without_defaults(owner, side)
+    defaults = _defaults.held_defaults(owner, side)
     flags = [
-        [_reachable(owner, side, s, u) for u in range(utilities)]
+        [
+            _defaults.staged_unit_fits(owner, side, s, u)
+            and not (s in without and u in defaults)
+            for u in range(utilities)
+        ]
         for s in range(streams)
     ]
     return [
@@ -197,46 +202,6 @@ def _allowed(owner, side: str) -> list:
         ]
         for s in range(streams)
     ]
-
-
-def _reachable(owner, side: str, s: int, u: int) -> bool:
-    """Whether utility ``u`` can serve stream ``s`` in every period it runs.
-
-    A stream that runs in no period (one absent from a pinch side) has no
-    staged unit, and nor does a pair ``HENS_FORBIDDEN_MATCHES`` names, as at
-    the stream end (``_base/approach.py:utility_match_feasibility``).
-    Segmentation is read from the solver arrays: the model's own flags are
-    set after the staged grids.
-    """
-    stream_side = "cold" if side == "hot" else "hot"
-    forbidden = getattr(
-        owner, "forbidden_hu" if side == "hot" else "forbidden_cu", None
-    )
-    if forbidden is not None and forbidden[u][s]:
-        return False
-    if _piecewise._solver_parent_is_segmented(
-        owner, stream_side, s
-    ) or _utility_axis._utility_is_segmented(owner, side, u):
-        return False
-    periods = [
-        n
-        for n in range(owner.N_periods)
-        if _approach._stream_active(owner, stream_side, n, s)
-    ]
-    if not periods:
-        return False
-    if side == "hot":
-        return all(
-            owner.T_hu_in_period[n][u] - owner.T_c_in_period[n][s]
-            > _approach._hot_utility_inlet_approach_temperature(owner, s, u, n)
-            + owner.tol
-            for n in periods
-        )
-    return all(
-        owner.T_h_in_period[n][s] - owner.T_cu_in_period[n][u]
-        > _approach._cold_utility_inlet_approach_temperature(owner, s, u, n) + owner.tol
-        for n in periods
-    )
 
 
 def _duty_variable(owner, upper: float):

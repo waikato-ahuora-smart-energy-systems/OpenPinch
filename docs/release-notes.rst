@@ -4,6 +4,88 @@ Pre-Release Notes
 Unreleased
 ----------
 
+Heat exchanger networks
+~~~~~~~~~~~~~~~~~~~~~~~
+
+- Network evolution takes a larger heater or cooler out where the smallest one
+  has to stay. It tried only the smallest, so a small duty that nothing but a
+  utility can serve kept every larger redundant unit in the network. Changed
+  results: the four-stream sample with its cooling water listed twice costs
+  154,436 $/y, as with it listed once (156,756 before), and with a 50 kW
+  stream that only steam can heat 164,367 (164,785 before). Together with the
+  next entry, a default design of one process with several utility levels a
+  side takes 2.2 times the processor time on average (30 random cases, 153 to
+  338 s in all) and 6.5 times at most (7.7 to 50 s).
+- A design that places its utilities by price, as one of a single process does,
+  runs several levels one after another along a stream after its last match, as
+  the guide says it does. The pinch design drew its matches before it placed
+  the utilities, so a stream could be left to take all its heat from the dear
+  level: 470 kW of chilled water where 320 kW of cooling water and 150 kW of
+  chilled water do. A side whose utilities cost more than the least they can is
+  now solved again with every match open, with more stages where a stream needs
+  more levels in series than the side has streams, and that design is ranked
+  with the others by total cost. That least cost is the side's own, whatever
+  ``DIRECT_UTILITY_ORDER`` its targets follow. Changed results: the pinch
+  design of that case costs 276,143 $/y (410,687 before) and its default design
+  228,328 (360,132 before). Of 150 random pinch designs with several levels a
+  side 76 are cheaper than before and none is dearer; they cost 8 % less on
+  average and 66 % at most, and take 79 s in all for 56, the slowest 2.2 s for
+  0.14. Of 30 random default designs 14 are cheaper and none is dearer. The
+  search starts from other networks, though, and can end slightly dearer: it
+  did by 0.35 % in one of the 30 when the further stages were added. One
+  utility a side gives the network it gave before. A pinch design over several
+  periods, and one on the basis ``"all"``, still leaves a cheap level out of
+  every period where it cannot reach the pinch side of a stream in one of them.
+- Most cases whose given utilities cannot serve all of their target get a
+  network. The target puts the rest on the default hot or cold utility, and a
+  design left that one out, so most such cases raised. A design now takes the
+  rest from the default at the default's price, with one warning that names the
+  duty the returned network takes and the price: steam at 640 K, a stream to
+  650 K and a 200 kW rest give 668,081 $/y. The same holds for a process that
+  only needs heat or only cooling, and for a total site one process of which
+  needs a default; evolution, duty optimisation and retrofit keep the default a
+  given network runs on, and a heat pump retrofit prices it instead of the
+  cheapest given utility. The default takes no more than the rest, also where
+  it is as cheap as a given utility or cheaper: a pinch design holds it to what
+  its target leaves, and evolution, the thermal derivative, duty optimisation,
+  a site step and the fit to every period hold it stream by stream (the guide
+  says where a design may take more). A design that finds no network within the
+  rest still raises, as in 1 to 2 % of random cases with a default. Changed
+  results: a few designs that already had a network at some approaches find a
+  cheaper one at another (3 of 56 designs of random cases, by 0.1 to 1.7 %).
+- A design over several periods gives a default utility no more than that in
+  the other periods too. Where the fit of its network to every period fails, or
+  takes more from the default, it is made again with a given utility on each
+  stream that has none, before the stream's last match where the utility stops
+  short of the end. Steam at 165 degC beside a stream to 180, where one of
+  three periods lacks recovered heat, gives 135,660 $/y with no default duty.
+- ``thermal_derivative`` on a network that runs on a default utility can take
+  minutes, and at most its limit of 300 s a solve, after which it returns the
+  network it was given. It may add a stage at each end of a network of one to
+  three stages, and to a larger one only beside a stream that the default
+  serves alone.
+- A stream that its utility cannot finish at the approach, as steam at 205 degC
+  cannot heat a stream to 200 at 10 K, gets a network: it takes the utility
+  before its last match and ends on a hotter stream. Such a case raised.
+- A utility in segments that the target leaves unused no longer stops a design.
+  Every task failed with "Segment heat flows must be finite and positive". A
+  design now leaves out such a utility where its target puts no duty on it in
+  any period (149,614.9 $/y with steam at 40 $/MWh beside hot oil at 90, as
+  with the oil written in one line): it could take a part of the utility's
+  range where the utility may only return at its outlet. One that the target
+  does use can still be used in part.
+- One process is placed by price however its zone is written. A process one
+  zone deeper (``Site > Works > Plant``) was placed by temperature, and two
+  unit operations directly under a site, which are two processes, by price.
+- ``pinch_design``, ``thermal_derivative`` and ``optimise_duties`` warn when
+  they pool the streams of several processes, as ``heat_exchanger_network`` and
+  ``network_evolution`` do, and all five see two processes that lie under one
+  zone of the site.
+- A ``maximum_heat_flow`` above all the heat a utility could serve no longer
+  brings the default utility into a design. Steam at 180 $/MWh with a limit of
+  50 MW lost its 2,272.5 kW to the cheaper default; it now gives the design it
+  gives without a limit.
+
 0.13.1 (2026-12-28)
 -------------------
 

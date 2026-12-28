@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Mapping, Sequence
+from typing import TYPE_CHECKING, Any, Mapping, Sequence
 
 import pandas as pd
 
@@ -36,8 +36,12 @@ class HeatExchangerNetworkDesignView:
         emission_factors: Mapping[str, Sequence[float]] | None = None,
         electricity_emission_factor: float = 0.0,
         annual_op_time: float = 0.0,
+        default_utilities: Sequence[Mapping[str, Any]] = (),
     ) -> None:
         self._result = result
+        # The case's default utilities beside given ones, which a design call
+        # warns of when the selected network takes duty from one.
+        self._default_utilities = tuple(default_utilities)
         # Each utility's accounted emission factor (kg/kWh) in each period, by
         # its network name, with the heat pumps' electricity factor and the
         # year's operating hours: what ``utility_emissions`` needs.

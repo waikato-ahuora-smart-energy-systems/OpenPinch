@@ -8,6 +8,8 @@ needs one.
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 
 from OpenPinch.analysis.heat_exchanger_networks.solver import backend
@@ -389,6 +391,7 @@ def test_the_all_period_fit_runs_with_the_calls_settings(monkeypatch):
 
     def capture(self, network, **kwargs):
         seen.update(kwargs)
+        return SimpleNamespace(selected_network=network)
 
     monkeypatch.setattr(DesignAccessor, "_optimise_duties", capture)
     raw, cip = "Process A.Raw Milk", "Process A.CIP Water"
@@ -718,8 +721,6 @@ def test_with_fixed_level_holds_every_network_is_fitted_at_its_level_targets():
 def test_a_fit_without_the_levels_still_records_the_targets_missed(monkeypatch):
     """The fit of a network that misses its level targets does not hold them,
     and the fitted network still says so rather than having none to miss."""
-    from types import SimpleNamespace
-
     from OpenPinch.analysis.heat_exchanger_networks import period_fit
     from OpenPinch.analysis.heat_exchanger_networks.reporting.ranking import (
         holds_utility_levels,
@@ -855,7 +856,7 @@ def test_the_fit_keeps_the_approach_the_network_was_designed_to(
 
     def fit(self, network, **kwargs):
         seen.append(kwargs)
-        return "fitted"
+        return SimpleNamespace(selected_network=network)
 
     def pad(problem, network, *, approach, dt_cont_multiplier, levels=frozenset()):
         padded.append((approach, dt_cont_multiplier))
