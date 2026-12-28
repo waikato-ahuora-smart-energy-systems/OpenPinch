@@ -2,8 +2,8 @@
 
 A place is a case, a zone of it and one, or all, of its periods. An answer is
 "adds up" when the call returned a result whose heat, power and money close,
-"no machine pays" when a heat pump or ORC call says so in its own error,
-"returns None", or the error's name and words.
+"answers" when it returned one that this file has no balance for, "returns
+None", or the error's name and words.
 """
 
 from __future__ import annotations
@@ -22,14 +22,12 @@ from OpenPinch.analysis.heat_pumps.targeting import (
     vapour_compression_mvr,
 )
 from OpenPinch.analysis.orc import search as orc_search
-from OpenPinch.analysis.orc.search import OrcTargetingError
 from OpenPinch.analysis.utility_placement.service import optimise_utility_placement
-from OpenPinch.contracts.hpr import HPRTargetingError
 from OpenPinch.optimisation.errors import NoOptimisationCandidatesError
 from OpenPinch.optimisation.models import OptimisationCandidate, OptimisationResult
 
 ADDS_UP = "adds up"
-NO_MACHINE = "no machine pays"
+UNCHECKED = "answers"
 NONE = "returns None"
 NO_ROW = "reports no machine of its own"
 
@@ -157,8 +155,6 @@ def answer(place: Place, problem: PinchProblem, method: str) -> str:
     """What ``method`` answers at ``place``."""
     try:
         result = place.call(problem, method)
-    except (HPRTargetingError, OrcTargetingError):
-        return NO_MACHINE
     except Exception as error:
         return f"{type(error).__name__}: {error}"
     if result is None:
@@ -168,23 +164,26 @@ def answer(place: Place, problem: PinchProblem, method: str) -> str:
         rows = {row.target_method for one in results for row in one.targets}
         if MACHINES[method] not in rows:
             return NO_ROW
-    gaps = [gap for one in results for gap in _gaps(problem, place, one)]
-    return "; ".join(gaps) or ADDS_UP
+    found = [_gaps(problem, place, one) for one in results]
+    if None in found:
+        return UNCHECKED
+    return "; ".join(gap for gaps in found for gap in gaps) or ADDS_UP
 
 
 def design_answer(problem: PinchProblem, method: str, *given) -> str:
     """What the design call ``method`` answers for the whole case."""
     try:
         result = getattr(problem.design, method)(*given, **_DESIGN.get(method, {}))
-    except HPRTargetingError:
-        return NO_MACHINE
     except Exception as error:
         return f"{type(error).__name__}: {error}"
     network = getattr(result, "selected_network", None)
     if hasattr(result, "frontier"):
         network = result.selected.network
+    if hasattr(result, "as_piped"):
+        machines = (result.ideal, result.as_piped)
+        return "; ".join(gap for m in machines for gap in _retrofit_gaps(m)) or ADDS_UP
     if network is None:
-        return ADDS_UP if result is not None else NONE
+        return UNCHECKED if result is not None else NONE
     return "; ".join(_network_gaps(problem, network)) or ADDS_UP
 
 
@@ -224,8 +223,8 @@ def plot_answer(problem: PinchProblem, plot: str) -> str:
     return "draws" if all(map(math.isfinite, points)) else "points not finite"
 
 
-def _gaps(problem, place, result) -> list[str]:
-    """The balances of ``result`` that do not close, in words."""
+def _gaps(problem, place, result) -> list[str] | None:
+    """The balances of ``result`` that do not close, in words; None without one."""
     if isinstance(result, PinchProblem):
         # Utility placement: the case with its new levels, targeted again.
         zone = {} if place.zone is None else {"zone": place.zone}
@@ -238,17 +237,30 @@ def _gaps(problem, place, result) -> list[str]:
             ("heating", after.hot_utility_target, before.hot_utility_target),
             ("cooling", after.cold_utility_target, before.cold_utility_target),
         ]
-        return [f"{name} {a:.2f} for {b:.2f}" for name, a, b in pairs if _off(a, b)]
+        gaps = [f"{name} {a:.2f} for {b:.2f}" for name, a, b in pairs if _off(a, b)]
+        return gaps + _target_gaps(result, place, after)
     if hasattr(result, "targets"):
-        return [gap for row in result.targets for gap in _row_gaps(row)]
+        zone = _zone(problem, place.zone)
+        return [gap for row in result.targets for gap in _row_gaps(zone, row)]
     if hasattr(result, "hot_utility_target"):
         return _target_gaps(problem, place, result)
-    return []
+    return None
 
 
-def _row_gaps(row) -> list[str]:
-    """A report row's utilities must add up to its heating and its cooling."""
-    gaps = []
+def _row_gaps(zone, row) -> list[str]:
+    """A report row's utilities must add up to its heating, cooling and bill."""
+    i = row.period_idx or 0
+    price = {
+        (side, u.name): _at(u.price, i)
+        for side in ("hot_utilities", "cold_utilities")
+        for u in getattr(zone, side)
+    }
+    utilities = sum(
+        _at(u.heat_flow, i) * price[side, u.name]
+        for side in ("hot_utilities", "cold_utilities")
+        for u in getattr(row, side)
+    )
+    gaps = _own_gaps(zone, row, i, utilities / 1000.0)
     for name, total, utilities in (
         ("heating", row.Qh, row.hot_utilities),
         ("cooling", row.Qc, row.cold_utilities),
@@ -276,25 +288,84 @@ def _target_gaps(problem, place, target) -> list[str]:
     # power in, and more where its evaporators cool the air.
     machine = -_at(getattr(target, "orc_net_power", None), i)
     if hasattr(target, "hpr_hot_streams"):
-        machine = sum(_at(s.heat_flow, i) for s in target.hpr_hot_streams) - sum(
-            _at(s.heat_flow, i) for s in target.hpr_cold_streams
-        )
-        # The motor of a simulated machine loses 5 % of its power to the room.
-        work = _at(target.hpr_work, i)
-        if not 0.95 * work - 0.01 <= machine <= work + 0.01:
-            gaps.append(f"power {work:.2f} for {machine:.2f} of heat")
-        machine += _at(target.hpr_ambient_hot, i)
+        machine = _machine_heat(target, i) + _at(target.hpr_ambient_hot, i)
     hot = sum(_at(s.heat_flow, i) for s in zone.hot_streams)
     cold = sum(_at(s.heat_flow, i) for s in zone.cold_streams)
     if _off(heating + hot + machine, cooling + cold):
         gaps.append(f"heat in {heating + hot + machine:.2f}, out {cooling + cold:.2f}")
-    bill = _at(getattr(target, "machine_electricity_cost", None), i) + sum(
-        _at(u.heat_flow, i) * _at(u.price, i) / 1000.0
+    utilities = sum(
+        _at(u.heat_flow, i) * _at(u.price, i)
         for u in (*target.hot_utilities, *target.cold_utilities)
     )
-    if _off(bill, _at(target.utility_cost, i)):
-        gaps.append(f"bill {bill:.3f} for {_at(target.utility_cost, i):.3f}")
+    gaps += _own_gaps(zone, target, i, utilities / 1000.0)
+    table = getattr(target, "heat_surplus_deficit_table", None)
+    if table is not None:
+        given = sum(line["total_delta_hnet"] for line in table)
+        if _off(given, cooling - heating):
+            gaps.append(f"surplus {given:.2f} for {cooling - heating:.2f}")
     return gaps
+
+
+def _own_gaps(zone, one, i: int, utilities: float) -> list[str]:
+    """The power and the money a target or a report row gives of its own."""
+
+    def own(name):
+        return _at(getattr(one, name, None), i)
+
+    def has(name):
+        return getattr(one, name, None) is not None
+
+    costing, power = zone.config.costing, zone.config.power
+    hours = costing.annual_op_time
+    gaps, pairs = [], []
+    bill = utilities
+    if has("hpr_work"):
+        # The motor of a simulated machine loses 5 % of its power to the room.
+        work, heat = own("hpr_work"), _machine_heat(one, i)
+        if not 0.95 * work - 0.01 <= heat <= work + 0.01:
+            gaps.append(f"power {work:.2f} for {heat:.2f} of heat")
+        bill += work * costing.hpr_ele_price / 1000.0
+    pairs.append(("bill", bill, own("utility_cost")))
+    if has("total_cost"):
+        yearly = own("annualized_capital_cost") + bill * hours
+        pairs.append(("yearly cost", yearly, own("total_cost")))
+    if has("orc_net_power"):
+        change = own("orc_annualized_capital_cost") + own("orc_cooling_cost_change")
+        change -= own("orc_net_power") * costing.orc_ele_price * hours / 1000.0
+        pairs.append(("ORC's gain", change, own("orc_total_annualized_cost_change")))
+    if has("work_target"):
+        turbine = one.turbine_result
+        work = turbine.mech_eff * sum(
+            stage.mass_flow_in * (stage.enthalpy_in - stage.enthalpy_out)
+            for stage in turbine.stages
+        )
+        steam = list(one.hot_utilities)[turbine.stages[0].source_index].name
+        (fuel,) = (_at(u.price, i) for u in zone.hot_utilities if u.name == steam)
+        worth = work * (power.ele_price - fuel / power.boiler_efficiency)
+        pairs.append(("turbine's work", work, own("work_target")))
+        pairs.append(
+            ("turbine's worth", worth * hours / 1000.0, own("power_value_change"))
+        )
+    if has("exergy_des_min"):
+        net = abs(own("exergy_sources") - own("exergy_sinks"))
+        curve = abs(own("exergy_req_min") - own("exergy_des_min"))
+        pairs.append(("net exergy", net, curve))
+    return gaps + [f"{name} {a:.2f} for {b:.2f}" for name, a, b in pairs if _off(a, b)]
+
+
+def _machine_heat(one, i: int) -> float:
+    """What a heat pump gives (kW) beyond the heat it takes."""
+    return sum(_at(s.heat_flow, i) for s in one.hpr_hot_streams) - sum(
+        _at(s.heat_flow, i) for s in one.hpr_cold_streams
+    )
+
+
+def _retrofit_gaps(machine) -> list[str]:
+    """What a retrofit's machine gives must be the heat and the work it takes."""
+    given = machine.heat_delivered
+    taken = machine.process_heat_absorbed + machine.ambient_heat + machine.work
+    pairs = (("machine", taken, given), ("COP", machine.cop * machine.work, given))
+    return [f"{name} {a:.2f} for {b:.2f}" for name, a, b in pairs if _off(a, b)]
 
 
 def _network_gaps(problem, network) -> list[str]:

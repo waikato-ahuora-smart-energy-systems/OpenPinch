@@ -8,7 +8,8 @@ a refusal in words, or a fault with the row of the 0.14.0 plan (review of 25
 December 2026) that mends it. A cell that changes its answer fails here until
 the table says so.
 
-No search runs: a machine or a set of levels is one of a few given designs.
+No search runs: a machine or a set of levels is one of a few given designs, so
+a refusal below says that none of these pays, not that no machine would.
 """
 
 from __future__ import annotations
@@ -28,11 +29,10 @@ from OpenPinch.contracts.hpr_performance_map import HprPerformanceMapRequest
 from OpenPinch.resources import list_sample_cases
 from tests.support.every_call import (
     ADDS_UP,
-    MACHINES,
-    NO_MACHINE,
     NO_ROW,
     NONE,
     PLOTS,
+    UNCHECKED,
     Place,
     answer,
     design_answer,
@@ -56,7 +56,7 @@ PLACES = {
     **{name: Place(lambda name=name: name) for name in list_sample_cases()},
 }
 
-# Row S7.3 gives these calls an answer in words.
+# Row S7.3 gives these calls an answer in words, and a report of their own.
 _NOTHING_TO_HEAT = {
     NONE: ("no heating", "zonal_site.json", "zonal_site_multiperiod.json")
 }
@@ -66,6 +66,27 @@ _NOTHING_TO_COOL = {
     NO_ROW: ("all periods",),
 }
 _NOT_AVAILABLE = {"is not available": tuple(PLACES)}
+_SMALL_CASES = (
+    "Five-stream-Ciric-and-Floudas-1989.json",
+    "Four-stream-Yee-and-Grossmann-1990-1.json",
+    "basic_pinch.json",
+    "crude_preheat_train.json",
+    "crude_preheat_train_multiperiod.json",
+)
+_ZONAL_SITES = ("zonal_site.json", "zonal_site_multiperiod.json")
+# What a machine's call says where none of the given designs pays or works.
+_DEARER = "improves on the baseline"
+_NO_MINIMUM = "failed to return any local minima"
+_NO_OPTIMUM = "failed to return an optimal result"
+_NO_ORC_GAIN = {
+    "No beneficial ORC": (
+        "region",
+        "community",
+        "no heating",
+        "Four-stream-Yee-and-Grossmann-1990-1.json",
+    )
+}
+_COLD_SURPLUS = ("chocolate_factory.json", "dairy_chilling_multiperiod.json")
 
 # By target method, what it answers where it does not add up: a part of the
 # error's words, and the places.
@@ -94,14 +115,58 @@ TABLE: dict[str, dict[str, tuple[str, ...]]] = {
         "require a Site, Process Zone, or Unit Operation": ("region", "community"),
         "has no heat pump sink duty": _NOTHING_TO_HEAT[NONE],
     },
-    "heat_pump_and_refrigeration": _NOTHING_TO_HEAT,
-    "carnot_heat_pump": _NOTHING_TO_HEAT,
-    "vapour_compression_heat_pump": _NOTHING_TO_HEAT,
-    "mvr_heat_pump": _NOTHING_TO_HEAT,
-    "carnot_refrigeration": _NOTHING_TO_COOL,
-    "vapour_compression_refrigeration": _NOTHING_TO_COOL,
-    "carnot_orc": _NOTHING_TO_COOL,
-    "organic_rankine_cycle": _NOTHING_TO_COOL,
+    "heat_pump_and_refrigeration": {**_NOTHING_TO_HEAT, _NO_MINIMUM: ("a unit",)},
+    "carnot_heat_pump": {
+        **_NOTHING_TO_HEAT,
+        _DEARER: ("site", "segmented", "one period", "all periods", "a unit"),
+        _NO_OPTIMUM: ("chocolate_factory.json",),
+    },
+    "vapour_compression_heat_pump": {
+        **_NOTHING_TO_HEAT,
+        _NO_MINIMUM: (
+            "region",
+            "community",
+            "process",
+            "a site's process",
+            "phase change",
+            *_SMALL_CASES,
+        ),
+        _NO_OPTIMUM: ("chocolate_factory.json", "pulp_mill.json"),
+    },
+    "mvr_heat_pump": {
+        **_NOTHING_TO_HEAT,
+        _NO_MINIMUM: (
+            "region",
+            "community",
+            "process",
+            "a site's process",
+            "phase change",
+            "chocolate_factory.json",
+            "pulp_mill.json",
+            *_SMALL_CASES,
+        ),
+        _NO_OPTIMUM: ("one period", "all periods", "a unit", "process_mvr.json"),
+    },
+    "carnot_refrigeration": {
+        **_NOTHING_TO_COOL,
+        _DEARER: _ZONAL_SITES,
+        _NO_OPTIMUM: ("chocolate_factory.json",),
+    },
+    "vapour_compression_refrigeration": {
+        **_NOTHING_TO_COOL,
+        _NO_MINIMUM: _ZONAL_SITES,
+        _NO_OPTIMUM: ("no heating", *_COLD_SURPLUS, *_SMALL_CASES),
+    },
+    "carnot_orc": {
+        **_NOTHING_TO_COOL,
+        **_NO_ORC_GAIN,
+        "is too cold for an ORC": _COLD_SURPLUS,
+    },
+    "organic_rankine_cycle": {
+        **_NOTHING_TO_COOL,
+        **_NO_ORC_GAIN,
+        "No configured ORC working fluid can evaporate": _COLD_SURPLUS,
+    },
     "brayton_heat_pump": _NOT_AVAILABLE,
     "brayton_refrigeration": _NOT_AVAILABLE,
     "cogeneration": {},
@@ -115,22 +180,14 @@ TABLE: dict[str, dict[str, tuple[str, ...]]] = {
     "utility_placement": {
         # Row S3.4: it searches first and fails afterwards.
         "Final utility allocation differs": ("region", "community"),
-        # Found with this table: a process that is the whole case, no parts.
+        # Row S7.5, both: it fails on a process that is the whole case, and
+        # does not find a unit that every other call finds.
         "Utility allocation adapter failed": ("process",),
         "was not found in this PinchProblem": ("a unit",),
     },
 }
-# A given design pays for itself here, so the balances of a machine are checked.
-PAYS = {
-    "heat_pump_and_refrigeration": ("region", "site", "segmented", "all periods"),
-    "carnot_heat_pump": ("region", "process", "phase change"),
-    "carnot_refrigeration": ("region", "process", "phase change"),
-    "vapour_compression_heat_pump": ("site", "segmented", "all periods"),
-    "vapour_compression_refrigeration": ("process", "phase change"),
-    "mvr_heat_pump": ("site", "segmented"),
-    "carnot_orc": ("process", "phase change"),
-    "organic_rankine_cycle": ("process", "phase change"),
-}
+# These give a temperature difference and a list of loads, no balance to check.
+NO_BALANCE = ("heat_recovery_dt_min", "hpr_load_kinks")
 
 
 def _agrees(method: str, place: str, found: str) -> bool:
@@ -138,8 +195,7 @@ def _agrees(method: str, place: str, found: str) -> bool:
     for words, places in TABLE[method].items():
         if place in places:
             return words in found
-    free = method in MACHINES and place not in PAYS[method]
-    return found == ADDS_UP or (free and found == NO_MACHINE)
+    return found == (UNCHECKED if method in NO_BALANCE else ADDS_UP)
 
 
 @pytest.mark.parametrize("name", PLACES)
@@ -159,6 +215,34 @@ def test_every_target_adds_up_or_says_why_not(name, monkeypatch) -> None:
             drawn = {plot: plot_answer(problem, plot) for plot in PLOTS.get(method, ())}
             surprises |= {plot: a for plot, a in drawn.items() if a != "draws"}
     assert surprises == {}
+
+
+@pytest.mark.parametrize(
+    ("name", "method", "figure"),
+    [
+        ("process", "isentropic_cogeneration", "work_target"),
+        ("process", "isentropic_cogeneration", "power_value_change"),
+        ("process", "heat_exchanger_area_and_cost", "total_cost"),
+        ("process", "exergy", "exergy_des_min"),
+        ("process", "carnot_orc", "orc_total_annualized_cost_change"),
+        ("process", "carnot_heat_pump", "hpr_work"),
+        ("all periods", "direct_heat_integration", "utility_cost"),
+        ("all periods", "vapour_compression_heat_pump", "hpr_work"),
+        ("all periods", "heat_exchanger_area_and_cost", "total_cost"),
+    ],
+)
+def test_a_figure_that_is_wrong_does_not_add_up(
+    name, method, figure, monkeypatch
+) -> None:
+    give_the_searches_a_few_designs(monkeypatch)
+    place = PLACES[name]
+    problem = place.problem()
+    result = place.call(problem, method)
+    one = result["low"].targets[-1] if name == "all periods" else result
+    setattr(one, figure, 1.5 * getattr(one, figure))
+    monkeypatch.setattr(Place, "call", lambda *_: result)
+
+    assert answer(place, problem, method) not in (ADDS_UP, UNCHECKED)
 
 
 # These take a machine or its levels, and name no zone and no period.
@@ -231,7 +315,7 @@ def _heating(result) -> list[float]:
 
 # By design method, what it answers where it does not add up.
 DESIGN_TABLE: dict[str, dict[str, tuple[str, ...]]] = {
-    # Found with this table: a case file that says "options": null.
+    # No row yet: a case file that says "options": null.
     "design_basis": {"'NoneType' object is not iterable": ("process_mvr.json",)},
     "network_record": {},
     "pinch_design": {},
@@ -244,12 +328,27 @@ DESIGN_TABLE: dict[str, dict[str, tuple[str, ...]]] = {
             "Five-stream-Ciric-and-Floudas-1989.json",
             "Four-stream-Yee-and-Grossmann-1990-1.json",
             "process_mvr.json",
+            "process, all periods",
         ),
         "design that site on its own": ("region",),
     },
-    "retrofit_heat_pumps": {},
+    "retrofit_heat_pumps": {
+        _NO_OPTIMUM: (
+            "Five-stream-Ciric-and-Floudas-1989.json",
+            "Four-stream-Yee-and-Grossmann-1990-1.json",
+        ),
+    },
 }
-# A pinch design of two processes together takes seconds; the rest are instant.
+# These describe a design and make none, so there is no balance to check.
+NO_NETWORK = ("design_basis", "network_record")
+# A pinch design of two processes together takes seconds, a network of several
+# periods needs a solver and its heat pumps take minutes; the rest are instant.
+_FROM_A_PINCH_DESIGN = ("pinch_design", "heat_exchanger_network", "retrofit_heat_pumps")
+NOT_RUN = {
+    "site": _FROM_A_PINCH_DESIGN,
+    "region": _FROM_A_PINCH_DESIGN,
+    "process, all periods": _FROM_A_PINCH_DESIGN[1:],
+}
 DESIGN_PLACES = {
     "process": PLACES["process"],
     "segmented process": Place(lambda: level_case("Process Zone", kind="segmented")),
@@ -265,29 +364,25 @@ DESIGN_PLACES = {
     "process_mvr.json": PLACES["process_mvr.json"],
     "site": PLACES["site"],
     "region": PLACES["region"],
+    "process, all periods": Place(lambda: level_case("Process Zone", periods=True)),
 }
 
 
+@pytest.mark.synthesis
+@pytest.mark.skipif("not _available('highs')", reason="needs highspy")
 @pytest.mark.parametrize("name", DESIGN_PLACES)
 def test_every_design_adds_up_or_says_why_not(name, monkeypatch) -> None:
     give_the_searches_a_few_designs(monkeypatch)
     problem = DESIGN_PLACES[name].problem()
-    methods = list(DESIGN_TABLE)
-    given = {}
-    if name in ("site", "region"):
-        methods = [
-            "design_basis",
-            "network_record",
-            "total_site_heat_exchanger_network",
-        ]
-    else:
-        given["retrofit_heat_pumps"] = [_pinch_network(problem)]
     surprises = {}
-    for method in methods:
-        found = design_answer(problem, method, *given.get(method, ()))
-        words = [w for w, places in DESIGN_TABLE[method].items() if name in places]
-        usual = (ADDS_UP, NO_MACHINE) if method in given else (ADDS_UP,)
-        if not (words[0] in found if words else found in usual):
+    for method, answers in DESIGN_TABLE.items():
+        if method in NOT_RUN.get(name, ()):
+            continue
+        given = [_pinch_network(problem)] if method == "retrofit_heat_pumps" else []
+        found = design_answer(problem, method, *given)
+        words = [w for w, places in answers.items() if name in places]
+        usual = UNCHECKED if method in NO_NETWORK else ADDS_UP
+        if not (words[0] in found if words else found == usual):
             surprises[method] = found
     assert surprises == {}
 
@@ -309,7 +404,9 @@ WITH_A_SOLVER = (
 
 
 @pytest.mark.solver
-@pytest.mark.skipif("not _ipopt_available()", reason="needs the ipopt binary")
+@pytest.mark.synthesis
+@pytest.mark.skipif("not _available('highs')", reason="needs highspy")
+@pytest.mark.skipif("not _available('ipopt-pyomo')", reason="needs the ipopt binary")
 @pytest.mark.parametrize("method", WITH_A_SOLVER)
 def test_every_design_with_a_solver_adds_up(method) -> None:
     problem = PLACES["process"].problem()
@@ -317,9 +414,9 @@ def test_every_design_with_a_solver_adds_up(method) -> None:
     assert design_answer(problem, method, _pinch_network(problem)) == ADDS_UP
 
 
-def _ipopt_available() -> bool:
+def _available(backend: str) -> bool:
     try:
-        require_solver_backend("ipopt-pyomo")
+        require_solver_backend(backend)
     except (MissingSynthesisDependencyError, MissingSynthesisSolverError):
         return False
     return True
