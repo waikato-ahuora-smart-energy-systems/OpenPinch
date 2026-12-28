@@ -1148,7 +1148,7 @@ class InternalHeatExchangerNetworkProblem:
         """A side's realised proposals, after one that buys cheaper utility.
 
         A proposal draws its matches before the utilities are placed, so its
-        streams may have to take a dearer level than their targets. When every
+        streams may have to take a dearer level than the side needs. When every
         proposal of a side placed by price does, the side is solved once more
         with all its matches open, then for the fewest units, and goes before
         the proposals if its utilities cost less. They stay: cheaper utility

@@ -15,6 +15,7 @@ from ..solver.dependencies import (
 from ..solver.pinch_design_decomposition import PinchDesignDecomposition
 from ._pinch_design import amalgamation as _amalgamation
 from ._pinch_design import equations as _equations
+from ._pinch_design import least_cost as _least_cost
 from ._pinch_design import postprocess as _postprocess
 from ._pinch_design import preprocessing as _preprocessing
 from .base import BaseHeatExchangerNetworkModel
@@ -101,9 +102,9 @@ class PinchDecompModel(BaseHeatExchangerNetworkModel):
         self._solve_nonlinear_models_with_couenne()
 
     def least_utility_cost(self) -> float | None:
-        """Return what this side's utilities cost at their level targets."""
+        """Return the least this side's utilities can cost, placed by price."""
 
-        return _equations.least_utility_cost(self)
+        return _least_cost.least_utility_cost(self)
 
     def used_units(self) -> dict[str, tuple[int, ...]]:
         """Return the solved side's used recovery, heater and cooler units."""

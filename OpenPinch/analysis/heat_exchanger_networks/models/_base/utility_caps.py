@@ -13,6 +13,8 @@ ones cannot serve is held to that duty by the same equations.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+
 import numpy as np
 
 from ...solver.utility_slices import utility_slices
@@ -26,6 +28,17 @@ _CAP_BAND = 1e-7
 
 def set_utility_cap_equations(owner) -> None:
     """Add ``duty <= cap`` for each capped utility in each period."""
+
+    for side, indices, n, cap in utility_limits(owner):
+        duty = sum(_duty(owner, side, n, u) for u in indices)
+        if isinstance(duty, int | float):
+            continue
+        owner.m.Equation(duty <= cap)
+
+
+def utility_limits(owner) -> Iterator[tuple[str, list[int], int, float]]:
+    """Yield each finite limit: its side, the utility's slices (or itself
+    alone), the period and the most they may carry together, kW."""
 
     arrays = getattr(owner, "solver_arrays", None)
     if arrays is None:
@@ -57,12 +70,8 @@ def set_utility_cap_equations(owner) -> None:
         for indices in groups.values():
             for n in range(owner.N_periods):
                 cap = float(caps[n][indices[0]])
-                if not np.isfinite(cap):
-                    continue
-                duty = sum(_duty(owner, side, n, u) for u in indices)
-                if isinstance(duty, int | float):
-                    continue
-                owner.m.Equation(duty <= cap + _CAP_BAND * max(1.0, cap))
+                if np.isfinite(cap):
+                    yield side, indices, n, cap + _CAP_BAND * max(1.0, cap)
 
 
 def _backup_limit_holds(owner, side: str) -> bool:
@@ -89,4 +98,4 @@ def _backup_limit_holds(owner, side: str) -> bool:
     )
 
 
-__all__ = ["set_utility_cap_equations"]
+__all__ = ["set_utility_cap_equations", "utility_limits"]

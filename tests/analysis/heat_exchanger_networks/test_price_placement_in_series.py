@@ -183,6 +183,31 @@ def test_a_stream_takes_two_levels_after_its_last_match():
     assert loads == pytest.approx({"HPS": 450.0, "CW": 320.0, "CHW": 150.0}, rel=2e-3)
 
 
+# The middle steam is the cheapest: a hotter utility is not the dearer one.
+CHEAP_MIDDLE_LEVEL = _process(
+    [("C1", 60.0, 210.0, 10.0), ("H1", 100.0, 40.0, 8.0)],
+    [
+        STEAM,
+        ("MPS", "Hot", 200.0, 199.0, 10.0),
+        ("LPS", "Hot", 150.0, 149.0, 30.0),
+        WATER,
+    ],
+)
+
+
+def test_targets_by_temperature_do_not_make_a_priced_design_dearer():
+    # The case's own targets take the low steam before the cheaper middle one.
+    # Their cost was held as the least a design could reach: 257,298 $/y of
+    # utilities in place of 164,340.
+    by_temperature = {"options": {"DIRECT_UTILITY_ORDER": "temperature"}}
+
+    dear_targets = _pinch_design(CHEAP_MIDDLE_LEVEL | by_temperature)
+
+    # The heuristic counts a load within 0.1 % as met.
+    least = _pinch_design(CHEAP_MIDDLE_LEVEL).utility_cost
+    assert dear_targets.utility_cost == pytest.approx(least, rel=1e-2)
+
+
 MEDIUM = ("MPS", "Hot", 185.0, 184.0, 30.0)
 LOW = ("LPS", "Hot", 140.0, 139.0, 20.0)
 COOLED = ("COOL", "Cold", 10.0, 12.0, 20.0)

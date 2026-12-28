@@ -19,9 +19,10 @@ Heat exchanger networks
   the guide says it does. The pinch design drew its matches before it placed
   the utilities, so a stream could be left to take all its heat from the dear
   level: 470 kW of chilled water where 320 kW of cooling water and 150 kW of
-  chilled water do. A side whose utilities cost more than their targets is now
-  solved once more with every match open, and that design is ranked with the
-  others by total cost. Changed results: the pinch design of that case costs
+  chilled water do. A side whose utilities cost more than the least they can is
+  now solved once more with every match open, and that design is ranked with the
+  others by total cost. That least cost is the side's own, whatever
+  ``DIRECT_UTILITY_ORDER`` its targets follow. Changed results: the pinch design of that case costs
   276,143 $/y (410,687 before) and its default design 228,328 (360,132
   before). None of 116 random pinch designs with two to four levels a side is
   dearer than before; they cost 3.7 % less on average and 63 % at most, for a

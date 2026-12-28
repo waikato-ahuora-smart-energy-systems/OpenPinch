@@ -418,56 +418,6 @@ def set_obj(owner) -> None:
         )
 
 
-# How far a side's cost may fall below its targets' cost, as a share of it:
-# more than the targets' rounding, less than the gap the solver stops at.
-_FLOOR_SLACK = 1e-5
-
-
-def least_utility_cost(owner) -> float | None:
-    """The utility cost of a side placed by price, each level at its target.
-
-    Targeting takes the cheapest level first, so no design of the side costs
-    less. ``None`` where the side has no choice to make or no units between
-    its stages, where it holds its levels, where a utility the targets use is
-    in segments, which have no single price, and where HiGHS cannot take the
-    model.
-    """
-
-    side = "hot" if owner.pinch_loc == "above" else "cold"
-    utilities = range(owner.NHU if side == "hot" else owner.NCU)
-    if (
-        not owner.staged_utilities
-        or owner.hold_utility_levels
-        or not _has_utility_choice(owner)
-        or owner.solver != "highs"
-    ):
-        return None
-    levels_by_period = [
-        getattr(target, f"{side}_utility_level_targets")
-        for target in owner.pinch_decomposition.period_targets
-    ]
-    segmented = {
-        u for u in utilities if _piecewise._utility_is_segmented(owner, side, u)
-    }
-    if any(levels[u] > owner.tol for levels in levels_by_period for u in segmented):
-        return None
-    totals = owner.HU_target_by_period if side == "hot" else owner.CU_target_by_period
-    floors = []
-    for n, levels in enumerate(levels_by_period):
-        prices = [
-            0.0
-            if u in segmented
-            else _piecewise._utility_cost_expression(owner, side, n, 1.0, utility=u)
-            for u in utilities
-        ]
-        costs = [price * duty for price, duty in zip(prices, levels, strict=True)]
-        # The side's own target may lie below the levels' sum, by the
-        # rounding of targeting (``_hold_targets_within_the_balance``).
-        lowered = max(map(abs, prices)) * abs(sum(levels) - totals[n])
-        floors.append(sum(costs) - _FLOOR_SLACK * sum(map(abs, costs)) - lowered)
-    return float(_approach._weighted_state_average(owner, floors))
-
-
 def _unit_index_sets(owner) -> dict[str, list[tuple[int, ...]]]:
     return {
         "z": [
