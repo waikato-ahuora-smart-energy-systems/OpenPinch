@@ -1504,9 +1504,9 @@ def test_a_shared_machine_running_in_every_period_can_be_freed():
     assert freeable(_shared_run())
 
 
-def test_a_moved_machine_keeps_the_token_duty_of_a_period_a_stream_is_off_in():
-    # A segmented stream holds 0.1 kW in a period it is off in, the least the
-    # solvers' tolerances allow: a machine of half the size halved it (K8).
+def test_a_moved_machine_leaves_a_stream_off_in_the_period_it_is_off_in():
+    # A stream off in a period has no heat there, and none after a move to
+    # half the size (S11.6: a segmented one held 0.1 kW, J6).
     from dataclasses import replace
 
     from OpenPinch.analysis.heat_pumps.design_point import period_points
@@ -1519,7 +1519,7 @@ def test_a_moved_machine_keeps_the_token_duty_of_a_period_a_stream_is_off_in():
         if (record["heat_pump"] or {}).get("role") == "condenser"
     )
     turndown, _base, peak = condenser["heat_flow"]["values"]
-    condenser["heat_flow"]["values"] = [turndown, 0.1, peak]
+    condenser["heat_flow"]["values"] = [turndown, 0.0, peak]
     run = replace(run, case=PinchProblem(source=source, project_name="periods"))
     start = period_points(run.target)
     point = tuple(
@@ -1537,7 +1537,7 @@ def test_a_moved_machine_keeps_the_token_duty_of_a_period_a_stream_is_off_in():
     moved = run_at_point(run, start, point, tuple(map(evaluate_design_point, point)))
 
     heat = _marked(moved.case)["condenser"]["heat_flow"]["values"]
-    assert heat == pytest.approx([0.5 * turndown, 0.1, 0.5 * peak], rel=1e-6)
+    assert heat == pytest.approx([0.5 * turndown, 0.0, 0.5 * peak], rel=1e-6)
 
 
 def test_a_refrigerator_can_be_freed():

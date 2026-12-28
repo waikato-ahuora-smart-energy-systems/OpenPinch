@@ -58,10 +58,12 @@ def modelled_ends(model, side: str, n: int, stream: int, u: int) -> tuple:
         # Imported here: free_streams reads this package, and piecewise
         # reads approach, which reads this module.
         from .._stagewise import free_streams as _free
-        from .piecewise import _solver_parent_is_segmented
+        from .piecewise import _off, _solver_parent_is_segmented
 
         kind = "cold" if side == "hot" else "hot"
         if _solver_parent_is_segmented(model, kind, stream):
+            if _off(model, kind, n, stream):
+                return leaves
             behind = [duties[v] for v in line[:passed]]
             return _point_on_curve(model, kind, n, stream, behind)
         # Read here: only a stream between two utilities needs its flow.

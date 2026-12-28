@@ -1,10 +1,9 @@
 """A segmented heat pump stream may be off in a period.
 
-A vapour compression machine's streams are segmented, and a segment without
-duty is refused as input. Since the machine stands still in a period where
-running costs more than it saves, prices alone switch it off (J6): its case
-then holds a token duty in that period, small beside any process and large
-enough for the network solvers' tolerances.
+A vapour compression machine's streams are segmented. The machine stands
+still in a period where running costs more than it saves, or whose process
+is off (J6, K7): its streams then carry no heat there, as any other stream
+that is off.
 """
 
 from __future__ import annotations
@@ -39,14 +38,18 @@ def test_a_segmented_stream_off_in_a_period_is_valid_input():
 
     root = problem._require_prepared_root_zone()
     stream = next(s for _key, s in root.hot_streams.items() if s.name == "Condenser")
-    assert stream.heat_flow.period_values == pytest.approx([188.0, 0.1])
+    # No heat at all, where a token 0.1 kW stood while a segment needed a duty:
+    # beside a process that is off, the token left the case no network (K7).
+    assert stream.heat_flow.period_values == pytest.approx([188.0, 0.0])
 
 
 @pytest.mark.solver
-def test_a_case_with_a_machine_off_in_a_period_is_designed():
-    # A token of 0.001 kW loads as well, but leaves this case no network: it is
-    # within the solvers' own tolerances.
+@pytest.mark.parametrize("cheap_heating", [188.0, 0.0])
+def test_a_case_with_a_machine_off_in_a_period_is_designed(cheap_heating):
+    # Off for its price, or with the process it heats: no cooler may take a
+    # condenser's heat, so a token duty had nowhere to go there (K7).
     record = _period_thermal_record([condenser(1.0), None])
+    record["heat_pump"] = {"machine": "HP", "role": "condenser"}
     problem = PinchProblem(
         {
             "streams": [
@@ -56,7 +59,7 @@ def test_a_case_with_a_machine_off_in_a_period_is_designed():
                     "name": "Heating",
                     "t_supply": 130,
                     "t_target": 131,
-                    "heat_flow": 188,
+                    "heat_flow": {"values": [188.0, cheap_heating], "unit": "kW"},
                     "dt_cont": 5,
                     "htc": 1,
                 },
@@ -92,4 +95,4 @@ def test_a_case_with_a_machine_off_in_a_period_is_designed():
         )
         for n in range(2)
     ]
-    assert recovered == pytest.approx([188.0, 0.1], abs=0.05)
+    assert recovered == pytest.approx([188.0, 0.0], abs=0.05)

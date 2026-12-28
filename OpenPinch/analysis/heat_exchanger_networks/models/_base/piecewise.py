@@ -167,7 +167,7 @@ def _set_piecewise_stage_heat_coordinates(model) -> None:
     ]
     for n in range(model.N_periods):
         for i in range(model.I):
-            if not model._segmented_hot_parents[i]:
+            if not _hot_parent_segmented(model, i, n):
                 continue
             if (
                 hasattr(model, "z_i_active_period")
@@ -242,7 +242,7 @@ def _set_piecewise_stage_heat_coordinates(model) -> None:
             )
 
         for j in range(model.J):
-            if not model._segmented_cold_parents[j]:
+            if not _cold_parent_segmented(model, j, n):
                 continue
             if (
                 hasattr(model, "z_j_active_period")
@@ -313,12 +313,30 @@ def _set_piecewise_stage_heat_coordinates(model) -> None:
             )
 
 
-def _hot_parent_segmented(model, index: int) -> bool:
-    return bool(getattr(model, "_segmented_hot_parents", [False] * model.I)[index])
+def _hot_parent_segmented(model, index: int, period: int | None = None) -> bool:
+    """Whether hot stream ``index`` is modelled on its heat curve; in a
+    ``period`` it is off in, it has none, as a stream of one line."""
+    return bool(
+        getattr(model, "_segmented_hot_parents", [False] * model.I)[index]
+    ) and not (period is not None and _off(model, "hot", period, index))
 
 
-def _cold_parent_segmented(model, index: int) -> bool:
-    return bool(getattr(model, "_segmented_cold_parents", [False] * model.J)[index])
+def _cold_parent_segmented(model, index: int, period: int | None = None) -> bool:
+    """``_hot_parent_segmented`` for a cold stream."""
+    return bool(
+        getattr(model, "_segmented_cold_parents", [False] * model.J)[index]
+    ) and not (period is not None and _off(model, "cold", period, index))
+
+
+def _off(model, side: str, period: int, index: int) -> bool:
+    """Whether a stream carries no heat in ``period``."""
+    # Imported here: the solver's piecewise module reads this package.
+    from ...solver.piecewise import carries_heat
+
+    arrays = getattr(model, "solver_arrays", None)
+    if arrays is None or f"{side}_segment_duty_period" not in arrays.arrays:
+        return False
+    return not carries_heat(arrays, side, index, period)
 
 
 def _solver_parent_is_segmented(model, side: str, index: int) -> bool:
@@ -339,6 +357,8 @@ def _parent_profile_duty(
 ) -> float:
     if not _solver_parent_is_segmented(model, side, parent_index):
         return abs(supply_temperature - target_temperature) * aggregate_cp
+    if _off(model, side, period_index, parent_index):
+        return 0.0
     from ...solver.piecewise import profile_from_solver_arrays
 
     return (
@@ -431,7 +451,7 @@ def _set_piecewise_match_outlet_equations(model) -> None:
             hot_profile = (
                 # A free tail's runs on past its target (R12).
                 _free.stream_profile(model, "hot", n, i)
-                if _hot_parent_segmented(model, i)
+                if _hot_parent_segmented(model, i, n)
                 and _free.tail(model, "hot", i) is not None
                 else profile_from_solver_arrays(
                     model.solver_arrays,
@@ -439,14 +459,14 @@ def _set_piecewise_match_outlet_equations(model) -> None:
                     parent_index=i,
                     period_index=n,
                 ).clipped(model.T_h_in_period[n][i], model.T_h_out_period[n][i])
-                if _hot_parent_segmented(model, i)
+                if _hot_parent_segmented(model, i, n)
                 else None
             )
             for j in range(model.J):
                 cold_profile = (
                     # A free tail's runs on past its target (R12 step 4).
                     _free.stream_profile(model, "cold", n, j)
-                    if _cold_parent_segmented(model, j)
+                    if _cold_parent_segmented(model, j, n)
                     and _free.tail(model, "cold", j) is not None
                     else profile_from_solver_arrays(
                         model.solver_arrays,
@@ -454,7 +474,7 @@ def _set_piecewise_match_outlet_equations(model) -> None:
                         parent_index=j,
                         period_index=n,
                     ).clipped(model.T_c_in_period[n][j], model.T_c_out_period[n][j])
-                    if _cold_parent_segmented(model, j)
+                    if _cold_parent_segmented(model, j, n)
                     else None
                 )
                 for k in range(model.S):

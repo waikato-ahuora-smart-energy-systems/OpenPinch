@@ -457,8 +457,7 @@ A period the machine is off in (an off season, or a load too small to run
 for) gives its streams no heat flow there and adds no work, while keeping
 its share of the year. A segmented (vapour compression) stream keeps its
 segments in every period, each with that period's temperatures and duty,
-and a segment absent in a period has no duty there. In a period the machine
-is off in, such a stream holds 0.1 kW in all, since a segment needs a duty.
+and a stream carries no heat in a period the machine is off in.
 The air an
 evaporator draws on is written in every period at that period's air duty:
 it is one stream at the ambient temperature, which is a single setting,

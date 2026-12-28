@@ -261,6 +261,14 @@ segment target temperature must equal the next segment supply temperature.
 OpenPinch preserves this order and rejects gaps, overlaps, reversals, and
 non-positive segment duties or heat-transfer coefficients.
 
+With several periods, a process stream may be off in one of them. Give every
+segment a heat flow of 0 in that period, or every point of a profile the same
+cumulative heat, and keep its temperatures. The stream then takes no part in
+that period, as a stream written in one line with a heat flow of 0: it adds
+nothing to the targets, and a network's units on it rest. A utility needs its
+shape in every period. Leave out a stream without heat in any period: targets
+take it, but a network over all periods needs a unit on every stream.
+
 .. code-block:: python
 
    from OpenPinch import PinchProblem

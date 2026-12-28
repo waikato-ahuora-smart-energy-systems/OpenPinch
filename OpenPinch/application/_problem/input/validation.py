@@ -227,6 +227,10 @@ class InputValidationWarning(UserWarning):
         self.issues = issues
 
 
+class InputValidationError(ValueError):
+    """Input refused by the semantic checks."""
+
+
 def validate_problem_semantics(
     problem_inputs: TargetInput,
     *,
@@ -244,7 +248,7 @@ def validate_problem_semantics(
     ]
 
     if fatal_issues:
-        raise ValueError(
+        raise InputValidationError(
             "Input validation failed with "
             f"{len(fatal_issues)} issue(s):\n" + "\n".join(fatal_issues)
         )

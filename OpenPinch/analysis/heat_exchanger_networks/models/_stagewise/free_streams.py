@@ -202,6 +202,8 @@ def _solved_tail(owner, side: str, n: int, index: int) -> tuple[float, float, fl
     more than given: a condenser's subcooling, an evaporator's superheat)
     in period ``n``."""
     shift = solved_shift(owner, side, n, index)
+    if _piecewise._off(owner, side, n, index):
+        return (shift, solved_scale(owner, side, n, index), 0.0)
     if side == "hot":
         given = owner.Qtot_sh_period[n][index]
         heat = float(owner.Q_coordinate_h_by_period[n][index][owner.S].value)
@@ -361,7 +363,10 @@ def create_scale_variables(owner) -> None:
 def duty(owner, side: str, n: int, index: int):
     """A stream's duty in period ``n``: a free stream's times its scale; a
     free tail's, the heat its profile gives up to its outlet."""
-    if tail(owner, side, index) is not None:
+    # A stream off in the period has no heat coordinates to read there.
+    if tail(owner, side, index) is not None and not _piecewise._off(
+        owner, side, n, index
+    ):
         if side == "hot":
             outlet = owner.Q_coordinate_h_by_period[n][index][owner.S]
         else:

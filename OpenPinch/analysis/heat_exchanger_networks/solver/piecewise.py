@@ -280,6 +280,14 @@ def branch_fractions(
     )
 
 
+def carries_heat(
+    arrays: PreparedSolverArrays, side: str, parent_index: int, period_index: int
+) -> bool:
+    """Whether a parent's segments carry any heat in the period."""
+    duties = arrays.arrays[f"{side}_segment_duty_period"]
+    return float(np.sum(duties[period_index, parent_index])) > tol
+
+
 def profile_from_solver_arrays(
     arrays: PreparedSolverArrays,
     *,
@@ -287,24 +295,30 @@ def profile_from_solver_arrays(
     parent_index: int,
     period_index: int,
 ) -> PiecewiseThermalProfile:
-    """Read one unpadded parent profile from prepared solver tensors."""
+    """Read one unpadded parent profile from prepared solver tensors.
+
+    A stream off in the period keeps its temperatures and films on 1 kW, for
+    a profile needs a flow; that it carries no heat is for the models to
+    know (``carries_heat``).
+    """
     count = int(arrays.arrays[f"{side}_segment_count"][parent_index])
     prefix = f"{side}_segment"
     identities = arrays.arrays[f"{prefix}_identities"][parent_index, :count]
+    at = (period_index, parent_index, slice(count))
+    temperatures_in = arrays.arrays[f"{prefix}_t_in_period"][at].astype(float)
+    temperatures_out = arrays.arrays[f"{prefix}_t_out_period"][at].astype(float)
+    duties = arrays.arrays[f"{prefix}_duty_period"][at].astype(float)
+    flowrates = arrays.arrays[f"{prefix}_cp_period"][at].astype(float)
+    if not carries_heat(arrays, side, parent_index, period_index):
+        spans = np.maximum(np.abs(temperatures_out - temperatures_in), tol)
+        flowrates = np.full(count, 1.0 / np.sum(spans))
+        duties = flowrates * spans
     return PiecewiseThermalProfile(
         identities=tuple(str(value) for value in identities),
-        temperatures_in=arrays.arrays[f"{prefix}_t_in_period"][
-            period_index, parent_index, :count
-        ].astype(float),
-        temperatures_out=arrays.arrays[f"{prefix}_t_out_period"][
-            period_index, parent_index, :count
-        ].astype(float),
-        duties=arrays.arrays[f"{prefix}_duty_period"][
-            period_index, parent_index, :count
-        ].astype(float),
-        heat_capacity_flowrates=arrays.arrays[f"{prefix}_cp_period"][
-            period_index, parent_index, :count
-        ].astype(float),
+        temperatures_in=temperatures_in,
+        temperatures_out=temperatures_out,
+        duties=duties,
+        heat_capacity_flowrates=flowrates,
         heat_transfer_coefficients=arrays.arrays[f"{prefix}_htc_period"][
             period_index, parent_index, :count
         ].astype(float),

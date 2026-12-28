@@ -1,0 +1,201 @@
+"""A stream that carries no heat in a period, beside or as one in segments."""
+
+from __future__ import annotations
+
+import pytest
+
+from OpenPinch import PinchProblem
+from OpenPinch.analysis.heat_exchanger_networks.models._stagewise import free_streams
+from OpenPinch.analysis.heat_exchanger_networks.models._stagewise.free_streams import (
+    FreeStream,
+)
+from OpenPinch.analysis.heat_exchanger_networks.models.stagewise import (
+    StageWiseModel,
+)
+from OpenPinch.analysis.heat_exchanger_networks.solver import backend
+from OpenPinch.analysis.heat_exchanger_networks.solver.arrays import (
+    problem_to_solver_arrays,
+)
+from OpenPinch.analysis.heat_exchanger_networks.solver.dependencies import (
+    MissingSynthesisDependencyError,
+    MissingSynthesisSolverError,
+)
+
+PERIODS = ("base", "low", "high")
+
+
+def _available(solver: str) -> bool:
+    try:
+        backend.require_solver_backend(solver)
+    except (MissingSynthesisDependencyError, MissingSynthesisSolverError):
+        return False
+    return True
+
+
+def _stream(name: str, *points, duties, cut: bool = False) -> dict:
+    """A stream from the first of ``points`` to the last, of one line, or cut
+    in two of the same line at the middle one."""
+    supply, middle, target = points
+    record = {"zone": "P", "name": name, "dt_cont": 5.0, "htc": 1.0}
+
+    def piece(start, end, share):
+        heats = [duty * share for duty in duties]
+        ends = {"t_supply": start, "t_target": end}
+        return {**ends, "heat_flow": {"values": heats, "unit": "kW"}}
+
+    if not cut:
+        return {**record, **piece(supply, target, 1.0)}
+    share = (supply - middle) / (supply - target)
+    return {
+        **record,
+        "segments": [
+            piece(supply, middle, share),
+            piece(middle, target, 1.0 - share),
+        ],
+    }
+
+
+def _problem(*streams, limited_steam: float | None = None) -> PinchProblem:
+    """The streams with steam and water, and ``limited_steam`` kW at most of
+    a second steam, cheaper and cooler."""
+
+    def utility(name, kind, supply, target, price):
+        ends = {"t_supply": supply, "t_target": target, "price": price}
+        return {"name": name, "type": kind, "dt_cont": 5.0, "htc": 1.0, **ends}
+
+    cooler = utility("Low", "Hot", 180.0, 179.0, 20.0)
+    cooler["maximum_heat_flow"] = limited_steam
+    return PinchProblem(
+        source={
+            "streams": list(streams),
+            "utilities": [
+                utility("Steam", "Hot", 260.0, 259.0, 40.0),
+                utility("Water", "Cold", 15.0, 25.0, 5.0),
+                *([] if limited_steam is None else [cooler]),
+            ],
+            "options": {
+                "PROBLEM_PERIOD_IDS": list(PERIODS),
+                "PROBLEM_PERIOD_WEIGHTS": [1.0, 1.0, 1.0],
+                "HENS_DT_CONT_MULTIPLIERS": [1.0],
+                "HENS_MAX_PARALLEL": 1,
+            },
+        }
+    )
+
+
+def _heat(network, stream: str) -> list[float]:
+    """The heat a network moves to or from ``stream`` in each period."""
+    return [
+        sum(
+            unit.state(period).duty
+            for unit in network.exchangers
+            if f"P.{stream}" in unit.exchanger_id
+        )
+        for period in PERIODS
+    ]
+
+
+@pytest.mark.synthesis
+@pytest.mark.skipif("not _available('highs')", reason="needs highspy")
+def test_a_stream_off_in_a_period_is_designed_beside_one_in_segments() -> None:
+    problem = _problem(
+        _stream("Hot", 200.0, 120.0, 60.0, duties=[1400.0, 1400.0, 1500.0], cut=True),
+        _stream("Cold", 40.0, 100.0, 160.0, duties=[900.0, 0.0, 1000.0]),
+    )
+
+    network = problem.design.pinch_design().selected_network
+
+    assert _heat(network, "Cold") == pytest.approx([900.0, 0.0, 1000.0], abs=1e-3)
+    assert _heat(network, "Hot") == pytest.approx([1400.0, 1400.0, 1500.0], abs=1e-3)
+
+
+@pytest.mark.synthesis
+@pytest.mark.skipif("not _available('highs')", reason="needs highspy")
+def test_a_stream_in_segments_off_in_a_period_costs_what_its_one_line_does() -> None:
+    def network(cut: bool):
+        problem = _problem(
+            _stream("Hot", 200.0, 120.0, 60.0, duties=[1400.0, 0.0, 1500.0], cut=cut),
+            _stream("Cold", 40.0, 100.0, 160.0, duties=[900.0, 900.0, 1000.0]),
+        )
+        return problem.design.pinch_design().selected_network
+
+    segmented = network(cut=True)
+
+    assert _heat(segmented, "Hot") == pytest.approx([1400.0, 0.0, 1500.0], abs=1e-3)
+    assert _heat(segmented, "Cold") == pytest.approx([900.0, 900.0, 1000.0], abs=1e-3)
+    assert segmented.total_annual_cost == pytest.approx(
+        network(cut=False).total_annual_cost, rel=1e-4
+    )
+
+
+@pytest.mark.solver
+@pytest.mark.synthesis
+@pytest.mark.skipif(
+    "not (_available('highs') and _available('ipopt-pyomo'))",
+    reason="needs highspy and ipopt",
+)
+def test_an_evolved_network_leaves_a_stream_in_segments_off() -> None:
+    problem = _problem(
+        _stream("Hot", 200.0, 120.0, 60.0, duties=[1400.0, 0.0, 1500.0], cut=True),
+        _stream("Cold", 40.0, 100.0, 160.0, duties=[900.0, 900.0, 1000.0]),
+        _stream("Cool", 30.0, 60.0, 80.0, duties=[500.0, 500.0, 500.0]),
+    )
+    seed = problem.design.pinch_design().selected_network
+
+    network = problem.design.network_evolution(seed).selected_network
+
+    assert "evolution" in network.method
+    assert _heat(network, "Hot") == pytest.approx([1400.0, 0.0, 1500.0], abs=1e-2)
+    assert _heat(network, "Cold") == pytest.approx([900.0, 900.0, 1000.0], abs=1e-2)
+
+
+@pytest.mark.solver
+@pytest.mark.synthesis
+@pytest.mark.skipif(
+    "not (_available('highs') and _available('ipopt-pyomo'))",
+    reason="needs highspy and ipopt",
+)
+def test_two_heaters_rest_at_the_end_of_a_stream_in_segments_that_is_off() -> None:
+    problem = _problem(
+        _stream("Hot", 120.0, 100.0, 60.0, duties=[600.0, 600.0, 600.0]),
+        _stream("Cold", 40.0, 100.0, 160.0, duties=[900.0, 0.0, 1000.0], cut=True),
+        limited_steam=200.0,
+    )
+    seed = problem.design.pinch_design().selected_network
+
+    network = problem.design.network_evolution(seed).selected_network
+
+    heaters = [u for u in network.exchangers if u.exchanger_id.startswith("hot-util")]
+    assert "evolution" in network.method
+    assert len(heaters) == 2
+    assert _heat(network, "Cold") == pytest.approx([900.0, 0.0, 1000.0], abs=1e-2)
+
+
+def test_a_free_tail_rests_in_a_period_its_stream_is_off_in() -> None:
+    # A level of a free cascade may be off in a period the machine runs in:
+    # its stream has no tail to move there, and gives no heat.
+    hot = _stream("Hot", 200.0, 120.0, 60.0, duties=[1400.0, 0.0, 1500.0], cut=True)
+    problem = _problem(
+        {**hot, "heat_pump": {"machine": "HP", "role": "condenser"}},
+        _stream("Cold", 40.0, 100.0, 160.0, duties=[900.0, 900.0, 1000.0]),
+    )
+    arrays = problem_to_solver_arrays(problem, 10.0)
+    model = StageWiseModel(
+        name="tail",
+        framework="ESM",
+        solver="ipopt-pyomo",
+        solver_arrays=arrays,
+        stages=1,
+        dTmin=10.0,
+        z_restriction=None,
+        min_dqda=0.0,
+        minimisation_goal="hot utility",
+        non_isothermal_model=True,
+        integers=False,
+        tol=1e-6,
+        free_streams={"P.Hot": FreeStream(tail=(0.01, 20.0))},
+    )
+    index = arrays.axis_maps["hot_process_streams"]["P.Hot"]
+
+    assert free_streams.duty(model, "hot", 1, index) == 0.0
+    assert free_streams.solved_point(model)["P.Hot"][1] == (0.0, 1.0, 0.0)

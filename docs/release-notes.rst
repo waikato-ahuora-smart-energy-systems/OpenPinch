@@ -165,6 +165,21 @@ Heat exchanger networks
   streams 21 are cheaper, by up to 26 %, none is dearer, and 10 still lose some
   of their evolutions (44 before). The warning and the error now give the
   solver's reason. Streams without bends keep their figures.
+- A stream in ``segments``, or given as a ``profile``, may be off in a period
+  of several: give every segment no heat there. Such input was refused, and a
+  stream in one line that was off in a period stopped every design over all
+  periods when another stream was in segments ("Piecewise profile duties must
+  be positive"). Targets, designs on every basis, a site design, a rating and a
+  retrofit now take both.
+- A vapour compression heat pump keeps its network when it is off in a period
+  because the process it serves is off. Its streams held 0.1 kW there, which no
+  stream could take, so only the network without the machine came back. With
+  1,000 kW of waste heat at 60 degC and of heating at 90 degC, the heating off
+  in the second of two periods, the machine's network now stands beside the
+  plain one, at 228,600 against 345,300 $/y. The streams now carry no heat in a
+  period the machine is off in.
+- A heat pump whose streams are refused as input is left out with a warning,
+  and the design without it is returned. The error stopped the whole design.
 
 0.13.1 (2026-12-28)
 -------------------
