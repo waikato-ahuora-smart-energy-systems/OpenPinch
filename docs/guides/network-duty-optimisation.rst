@@ -71,6 +71,12 @@ Utility exchangers
    coldest utility up, coolers from the warmest down. Each utility uses its own
    temperatures, heat-transfer coefficient and price.
 
+Utility limits
+   A utility's ``maximum_heat_flow`` holds over all its exchangers in every
+   period, under every objective. A network that needs more of a utility than
+   that stops with an error that names the utility, its limit and the heat it
+   would carry.
+
 Tube inserts
    An exchanger's ``enhancement_factor`` (1 for none) raises its heat transfer
    coefficient by that factor under every objective: a rating carries more

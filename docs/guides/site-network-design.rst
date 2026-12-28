@@ -64,9 +64,12 @@ plus heat let down to lower levels plus heat dumped equals generation plus
 heat let down from above plus imports, period by period. Imports enter hot
 levels and mains (a hot and a cold utility of one name) at the import price,
 within the hot utility's ``maximum_heat_flow`` when it has one; dumps leave
-cold levels and mains at the dump price, which is the ambient price: heat
+cold levels and mains, within the cold utility's ``maximum_heat_flow``, at the
+dump price, which is the ambient price: heat
 dumped ends at ambient (see "How utility prices are charged" in the input
-guide). So steam a process raises on a main offsets steam another process
+guide). Heat over a cold level's limit leaves through the next level that can
+take it, at that level's price. On a main the limit holds for what the site
+buys and, separately, for what it sends out. So steam a process raises on a main offsets steam another process
 uses there, and only the surplus is charged. The selected network's ``summary_metrics`` hold ``site_capital_cost``, ``site_operating_cost`` and
 ``site_total_annual_cost``, and its ``source_metadata["site_utility_balance"]``
 holds each level's use, generation, imports, letdowns and dumps per period.

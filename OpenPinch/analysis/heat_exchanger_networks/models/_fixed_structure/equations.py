@@ -4,10 +4,12 @@ utility exchangers, utility caps.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 from typing import Any
 
 from .._base import default_utilities as _defaults
+from .._base import utility_caps as _caps
 from ..thermal_profiles import smooth_clip
 from .areas import (
     _common_areas,
@@ -91,6 +93,7 @@ def build_fixed_structure_equations(owner) -> None:
             duty = sum(owner.q_u[n][e] for e in units)
             owner._at_least(duty, target - band)
             owner._at_least(target + band, duty)
+    _utility_limits(owner)
     if owner.minimisation_goal not in {"rating", "retrofit"}:
         _default_utility_limits(owner)
     if owner.minimisation_goal in {"total area", "total cost"}:
@@ -102,6 +105,23 @@ def build_fixed_structure_equations(owner) -> None:
     else:
         owner.area_r = None
         owner.area_u = None
+
+
+def _utility_limits(owner) -> None:
+    """Hold each utility, over all its exchangers and slices, to its
+    ``maximum_heat_flow`` in every period, as a new design is, or to what the
+    network at hand draws where that is more (``spec.utility_draws``)."""
+
+    draws = owner.spec.utility_draws
+    for side, utilities, n, most in _caps.utility_limits(owner):
+        duties = [
+            owner.q_u[n][e]
+            for e, m in enumerate(owner.spec.utilities)
+            if m.side == side and m.utility in utilities and not stream_off(owner, n, m)
+        ]
+        most = max(most, sum(draws.get((side, u, n), 0.0) for u in utilities))
+        if duties and math.isfinite(most):
+            owner._at_least(most, _sum(duties))
 
 
 def _default_utility_limits(owner) -> None:

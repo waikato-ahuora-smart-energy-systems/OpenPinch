@@ -252,6 +252,22 @@ def test_an_import_capacity_sends_the_rest_down_from_a_hotter_level():
     _closes(balance)
 
 
+def test_a_dump_capacity_sends_the_rest_to_the_next_level():
+    """River water at 1 $ takes 100 of the 400 kW, tower water at 5 the
+    rest."""
+    river = _level("River", "cold", 20.0, 15.0, dump=1.0)
+    levels = _levels(
+        CW=_level("Tower", "cold", 30.0, 25.0, dump=5.0),
+        River=river.model_copy(update={"dump_capacity": (100.0,)}),
+    )
+
+    balance = _balance(levels, {}, {"Tower": (300.0,), "River": (100.0,)})
+
+    assert balance.level("River").dump == pytest.approx(100.0, abs=1e-7)
+    assert balance.operating_cost == pytest.approx(1600.0, abs=1e-5)
+    _closes(balance)
+
+
 def test_a_balance_the_levels_cannot_close_fails_the_solve():
     capped = _level("VHPS", "hot", 250.1, 250.0, imp=40.0, cap=(1.0,))
 

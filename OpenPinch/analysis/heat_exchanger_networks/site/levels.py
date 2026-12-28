@@ -76,9 +76,9 @@ def site_utility_system(
 ) -> SiteUtilitySystem:
     """The site's levels from its (unsliced) solver arrays.
 
-    ``capacities`` maps a hot utility's identity to its maximum heat flow
-    per period (``None`` for no cap), which caps what the site buys into
-    its level.
+    ``capacities`` maps a utility's identity to its maximum heat flow per
+    period (``None`` for no cap), which caps what the site buys into a hot
+    utility's level and what it rejects from a cold one's.
     """
 
     values = solver_arrays.arrays
@@ -134,6 +134,7 @@ def site_utility_system(
                     import_price=entry["price"],
                     dump_price=partner["price"],
                     import_capacity=cap(entry),
+                    dump_capacity=cap(partner),
                 )
             )
             hot_members.append((entry["identity"], name))
@@ -164,6 +165,7 @@ def site_utility_system(
                 t_high=high,
                 t_low=low,
                 dump_price=entry["price"],
+                dump_capacity=cap(entry),
             )
         )
         cold_members.append((entry["identity"], label))
@@ -227,10 +229,10 @@ def priced_by_site_balance(network, system: SiteUtilitySystem):
 
 
 def utility_capacities(zone) -> dict[str, tuple[float | None, ...]]:
-    """Each hot utility's ``maximum_heat_flow`` (kW) in each of the zone's
+    """Each utility's ``maximum_heat_flow`` (kW) in each of the zone's
     periods, by identity; one value holds in every period."""
     caps = {}
-    for key, stream in zone.hot_utilities.items():
+    for key, stream in (*zone.hot_utilities.items(), *zone.cold_utilities.items()):
         value = getattr(stream, "maximum_heat_flow", None)
         if value is None:
             continue

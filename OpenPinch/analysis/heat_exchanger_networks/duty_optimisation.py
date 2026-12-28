@@ -61,6 +61,7 @@ from .execution.settings import (
     configured_stage_solver,
     stage_solver_options,
 )
+from .models._base.utility_caps import utility_limits
 from .models.fixed_structure import (
     COOLER,
     HEATER,
@@ -103,6 +104,9 @@ objectives when none is given, of a network that records no design rule, and
 of a fit that cannot hold the design approach. Areas, not an approach rule,
 then limit the network (decided 2026-12-01, review finding 43)."""
 
+# A solved network keeps a utility's limit within this share of it (at least
+# of 1 kW), the solver's rounding.
+LIMIT_TOLERANCE = 1e-4
 # A solve of an existing network ends dearer than the duties the network
 # records from this share on; its streams' duties agree to within the other.
 _DEARER_SHARE = 0.01
@@ -758,19 +762,30 @@ class FixedStructureDutyExecutor:
                         solver_options = {**retry, **own_options}
                         continue
                     reason = f"the solver found no solution: {_solver_failure(model)}"
-                    missing = request.objective == "rating" and missing_areas(
-                        structure,
-                        user_exchangers,
-                        lambda spec: factory(
-                            name="missing-areas",
+
+                    def build(spec, goal=request.minimisation_goal):
+                        return factory(
+                            name="why-not",
                             solver=solver,
                             solver_arrays=arrays,
                             spec=spec,
-                            minimisation_goal="retrofit",
+                            minimisation_goal=goal,
                             default_approach=request.min_approach_temperature,
+                            max_hot_utility=request.max_hot_utility,
+                            max_cold_utility=request.max_cold_utility,
                             tol=float(hens.solve_tolerance),
                             solver_options=stage_solver_options(hens, "evm", solver),
-                        ),
+                        )
+
+                    over = any(utility_limits(model)) and limits_exceeded(
+                        structure, arrays, build
+                    )
+                    if over:
+                        reason += f"; run without its utilities' limits, {over}"
+                    missing = request.objective == "rating" and missing_areas(
+                        structure,
+                        user_exchangers,
+                        lambda spec: build(spec, goal="retrofit"),
                     )
                     if missing:
                         reason += f"; the network would run with {missing}"
@@ -1525,6 +1540,102 @@ def _objective_value(objective: str, network: HeatExchangerNetwork) -> float | N
             network.summary_metrics["cold_utility_load"]
         )
     return network.total_annual_cost
+
+
+def drawn_over_limits(structure: FixedNetworkStructure, model) -> list[tuple]:
+    """What ``model``'s solution draws of each utility over its limit: the
+    side, the utility's solver indices, the period, the draw and the limit."""
+    drawn: dict[tuple[str, int, int], float] = {}
+    utilities = structure.spec.utilities
+    for (kind, index), result in zip(
+        structure.slots, structure.results(model), strict=True
+    ):
+        if kind == "utility":
+            for n, period in enumerate(result.periods):
+                key = (utilities[index].side, utilities[index].utility, n)
+                drawn[key] = drawn.get(key, 0.0) + period.duty
+    over = []
+    for side, indices, n, most in utility_limits(model):
+        draw = sum(drawn.get((side, u, n), 0.0) for u in indices)
+        if draw > most + LIMIT_TOLERANCE * max(1.0, most):
+            over.append((side, indices, n, draw, most))
+    return over
+
+
+def without_limits(structure: FixedNetworkStructure, periods: int):
+    """``structure`` with no utility held to its limit."""
+    draws = {
+        (match.side, match.utility, n): math.inf
+        for match in structure.spec.utilities
+        for n in range(periods)
+    }
+    return replace(structure, spec=replace(structure.spec, utility_draws=draws))
+
+
+def limits_exceeded(structure: FixedNetworkStructure, arrays, build) -> str:
+    """The utilities that the network needs more of than their limits allow,
+    with both figures; empty when none is found. ``build`` makes the model of
+    a spec, solved here with no limit held."""
+    released = without_limits(structure, len(arrays.axis_maps["periods"]))
+    model = build(released.spec)
+    model.failure_log_level = logging.DEBUG
+    try:
+        model.optimise(print_output=False)
+        if getattr(model, "mSuccess", 0) != 1:
+            return ""
+        over = drawn_over_limits(released, model)
+    except ValueError:
+        # Reading the solution found a duty past a profile's end.
+        return ""
+    finally:
+        model.cleanup()
+    return describe_draws(over, arrays)
+
+
+def describe_draws(over: list[tuple], arrays) -> str:
+    """``drawn_over_limits``'s draws in words."""
+    periods = list(arrays.axis_maps["periods"])
+    slices = utility_slices(arrays)
+
+    def name(side: str, utility: int) -> str:
+        axis = f"{side}_utilities"
+        own = arrays.utility_identities[axis][utility]
+        parent = slices.get(axis, {}).get(own, [own])[0]
+        return parent.split(".", 1)[-1]
+
+    return ", ".join(
+        f"{name(side, indices[0])} carries {draw:.2f} kW, over "
+        f"its limit of {most:.2f} kW"
+        + (f" in period {periods[n]!r}" if len(periods) > 1 else "")
+        for side, indices, n, draw, most in over
+    )
+
+
+def recorded_draws(network: HeatExchangerNetwork, arrays) -> dict:
+    """What ``network`` records its utilities to carry, by side, solver index
+    and period; empty when one of its units records no duty in some period."""
+    axes = arrays.axis_maps
+    drawn: dict[tuple[str, int, int], float] = {}
+    for exchanger in _structural_exchangers(network):
+        for side, (kind, _prices) in _UTILITY_SIDES.items():
+            if exchanger.kind is not kind:
+                continue
+            axis = axes[f"{side}_utilities"]
+            name = exchanger.source_stream if side == "hot" else exchanger.sink_stream
+            sliced = slice_label(exchanger)
+            index = _resolve_stream(
+                sliced if sliced in axis else name,
+                axis,
+                f"{side} utility",
+                _label(exchanger),
+            )
+            states = {str(s.period_id): s.duty for s in exchanger.period_states}
+            if any(states.get(period) is None for period in axes["periods"]):
+                return {}
+            for period, n in axes["periods"].items():
+                key = (side, index, n)
+                drawn[key] = drawn.get(key, 0.0) + float(states[period])
+    return drawn
 
 
 def missing_areas(structure: FixedNetworkStructure, exchangers, build) -> str:

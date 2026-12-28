@@ -438,8 +438,8 @@ class _SiteDesign:
         ``run_id`` (the enclosing result's, when given) and the task of the
         outcome it is recorded under, so a result that selects it verifies.
         With ``skip_unbalanced``, a network the site balance cannot close
-        (``ValueError``: a level beyond its import capacity) is left out
-        rather than raised, as an evolved result stands without it."""
+        (``ValueError``: a level beyond its import or dump capacity) is left
+        out rather than raised, as an evolved result stands without it."""
         from ....analysis.heat_exchanger_networks.execution.executor import (
             _site_letdown_price,
         )

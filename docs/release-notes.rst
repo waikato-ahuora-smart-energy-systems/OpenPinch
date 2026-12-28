@@ -116,6 +116,25 @@ Heat exchanger networks
   results: designs that lost their best network. With
   ``overdesign_percentage=0`` two review cases go from 326,519 to 203,620 $/y
   and from 866,144 to 809,215.
+- A network at hand keeps to a utility's ``maximum_heat_flow`` in every period,
+  as a new design of one period did. The limit was read by targets and by new
+  designs only: the fit of a design to every period, a rating, a duty
+  optimisation, an overdesign margin and a retrofit passed it, and so did a
+  site design for its cold utilities. A rating that needs more than the limit
+  now stops, and the error names the utility, its limit and the heat it would
+  carry. A retrofit shows such a plant as it runs, with a warning, and offers
+  only steps that keep to the limit or draw no more than the plant. A stream
+  whose utility may be held back in some period gets the next cheapest one too.
+  In a site design heat over a cold level's limit leaves through the next level
+  that takes it, and on a main the limit holds for what the site buys and,
+  separately, for what it sends out. Changed results, all for cases with a
+  limit: a two-period design with 300 kW of cheap steam costs 182,600 $/y in
+  utilities, as by hand (64,325 before, on up to 800 kW of that steam); a
+  rating of a plant with both steams 174,300 $/y (138,755 before, on 442.75 kW
+  of it); and a site of two processes on a river limited to 100 kW 13,280 $/y
+  (3,320 before, on 400 kW of the river). A site whose process networks reject
+  more to a limited level than it takes, and that no evolution can cure, now
+  raises and names the levels' limits.
 
 0.13.1 (2026-12-28)
 -------------------

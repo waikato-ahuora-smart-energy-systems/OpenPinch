@@ -96,6 +96,9 @@ class FixedStructureSpec:
     # duties): the duties of those utility exchangers, by index in
     # ``utilities``, sum to the level's target in every period.
     level_holds: tuple[tuple[tuple[int, ...], tuple[float, ...]], ...] = ()
+    # What the network at hand draws of a utility over its limit, by (side,
+    # utility, period): the limit there is the draw.
+    utility_draws: Mapping[tuple[str, int, int], float] = field(default_factory=dict)
     # Utility exchangers of the network that this solve leaves out, idle in an
     # earlier one: a default utility stays held on their streams.
     removed_utilities: tuple[UtilityMatch, ...] = ()
