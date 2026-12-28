@@ -9,6 +9,7 @@ from typing import Any
 import numpy as np
 
 from ...solver.arrays import pair_minimum_approach
+from . import end_utilities as _ends
 from . import utility_axis as _utility_axis
 from . import values as _values
 
@@ -306,7 +307,12 @@ def _set_multiperiod_utility_approach_equations(model) -> None:
 
 def _set_hot_utility_approach_equations(model, n: int, j: int, u: int) -> None:
     outlet_approach = _hot_utility_outlet_approach_temperature(model, j, u, n)
-    outlet_difference = model.T_hu_out_period[n][u] - model.T_c_by_period[n][j][0]
+    enters = model.T_c_by_period[n][j][0]
+    if model.T_hu_out_period[n][u] - model.T_c_out_period[n][j] < outlet_approach:
+        # A utility that clears the stream's outlet clears it anywhere on
+        # the way; this one faces the stream as the heater before it left it.
+        enters, _leaves = _ends.modelled_ends(model, "hot", n, j, u)
+    outlet_difference = model.T_hu_out_period[n][u] - enters
     maximum_approach = (
         _utility_max_temperature_contribution(model, "hot", n, u)
         + model.T_c_cont_period[n][j]
@@ -330,7 +336,10 @@ def _set_hot_utility_approach_equations(model, n: int, j: int, u: int) -> None:
 
 def _set_cold_utility_approach_equations(model, n: int, i: int, u: int) -> None:
     outlet_approach = _cold_utility_outlet_approach_temperature(model, i, u, n)
-    outlet_difference = model.T_h_by_period[n][i][model.S] - model.T_cu_out_period[n][u]
+    enters = model.T_h_by_period[n][i][model.S]
+    if model.T_h_out_period[n][i] - model.T_cu_out_period[n][u] < outlet_approach:
+        enters, _leaves = _ends.modelled_ends(model, "cold", n, i, u)
+    outlet_difference = enters - model.T_cu_out_period[n][u]
     maximum_approach = model.T_h_cont_period[n][
         i
     ] + _utility_max_temperature_contribution(model, "cold", n, u)

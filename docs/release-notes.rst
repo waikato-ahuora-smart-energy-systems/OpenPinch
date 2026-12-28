@@ -136,6 +136,22 @@ Heat exchanger networks
   more to a limited level than it takes, and that no evolution can cure, now
   raises and names the levels' limits.
 
+- **Changed results: heaters and coolers on one stream stand in a row.** Two
+  or more heaters at the end of a stream, or two or more coolers, were sized
+  side by side by network synthesis, each over the stream's whole end, but one
+  after the other by duty optimisation, ratings, overdesign and retrofits. A
+  new network could then be refused at its own areas. They now stand one after
+  the other everywhere: the stream meets the coolest heater first and the
+  warmest cooler first. Areas move, and so may the network chosen. A stream
+  that takes 300 kW from 230 degC steam and 400 kW from 260 degC steam on its
+  way from 130 to 200 degC gets heaters of 4.28 and 6.13 m2 (6.20 and 5.30 m2
+  before, or 4.28 and 4.41 m2 with the stream given in two segments) and the
+  network costs 293,006 $/y both ways (293,332 and 292,504 $/y before); one
+  with two steam levels under a limit costs 187,749 $/y (188,578 $/y before).
+  A network with one heater and one cooler per stream keeps its figures.
+  Exchanger records give each unit its own part of the stream and no split
+  fraction.
+
 0.13.1 (2026-12-28)
 -------------------
 

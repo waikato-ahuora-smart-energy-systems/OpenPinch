@@ -5,6 +5,7 @@ from __future__ import annotations
 from ....heat_transfer import chen_lmtd
 from ...indexing import build_index_grid
 from .._base import approach as _approach
+from .._base import end_utilities as _ends
 from .._base import piecewise as _piecewise
 from . import heat_pump_block as _heat_pumps
 from . import site_utilities as _site
@@ -192,17 +193,19 @@ def _utilities_cost_expression(owner, side: str, n: int, totals):
 
 def _heater_terminal_differences(owner, n: int, j: int, u: int):
     """Return a heater's (hot-end, cold-end) temperature differences."""
+    enters, leaves = _ends.modelled_ends(owner, "hot", n, j, u)
     return (
-        owner.T_hu_in_period[n][u] - owner.T_c_out_period[n][j],
-        owner.T_hu_out_period[n][u] - owner.T_c_by_period[n][j][0],
+        owner.T_hu_in_period[n][u] - leaves,
+        owner.T_hu_out_period[n][u] - enters,
     )
 
 
 def _cooler_terminal_differences(owner, n: int, i: int, u: int):
     """Return a cooler's (hot-end, cold-end) temperature differences."""
+    enters, leaves = _ends.modelled_ends(owner, "cold", n, i, u)
     return (
-        owner.T_h_by_period[n][i][owner.S] - owner.T_cu_out_period[n][u],
-        owner.T_h_out_period[n][i] - owner.T_cu_in_period[n][u],
+        enters - owner.T_cu_out_period[n][u],
+        leaves - owner.T_cu_in_period[n][u],
     )
 
 

@@ -229,12 +229,14 @@ finished by the cheapest utility that reaches its target. In
 
 - A utility whose inlet cannot meet its approach at a stream's target in some
   period is never matched with that stream.
-- Heaters and coolers at a stream's end run in parallel between the same
-  stream temperatures, each with its share of the duty (reported as a split
-  of the stream). With several hot or cold utilities, synthesis can also
-  place a heater or cooler between two stages, so one utility follows
-  another along a stream, and a sliding utility such as hot water is cut
-  into slices that run in series.
+- Several heaters or coolers at a stream's end stand one after the other:
+  the stream meets the coolest heater first and the warmest cooler first,
+  and each is sized over its own part of the end. A utility stands at the
+  end only when it could finish the stream alone. With several hot or cold
+  utilities, synthesis can also place a heater or cooler between two stages,
+  so a utility that cannot reach the target still serves the stream before
+  it, and a sliding utility such as hot water is cut into slices that run in
+  series.
 - The pinch design method solves each side of the pinch at its utility
   target. With ``HENS_UTILITY_PLACEMENT: "price"`` a side with a choice of
   utilities prefers the cheaper ones, in series on a stream where that is

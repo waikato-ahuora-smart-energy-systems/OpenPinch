@@ -290,6 +290,12 @@ def _hot_utility_period_state(
         period_idx,
         cold_index,
     )
+    sink_inlet, sink_outlet = _stream_ends(
+        solved_model,
+        "heater_ends_by_period",
+        (period_idx, cold_index, utility_index),
+        (sink_inlet, sink_outlet),
+    )
     active = _is_active(
         duty,
         _index(getattr(solved_model, "z_hu", None), cold_index, utility_index),
@@ -306,6 +312,14 @@ def _hot_utility_period_state(
         sink_inlet_temperature=sink_inlet,
         sink_outlet_temperature=sink_outlet,
     )
+
+
+def _stream_ends(solved_model: Any, name: str, unit: tuple, whole: tuple) -> tuple:
+    """Where a stream-end heater or cooler takes its stream in and lets it
+    go: its own part of the end, where several stand one after another
+    (``models/_base/end_utilities.py``), or the ``whole`` end."""
+    ends = _index(getattr(solved_model, name, None), *unit)
+    return whole if ends is None else tuple(float(value) for value in ends)
 
 
 def _cold_utility_period_state(
@@ -354,6 +368,12 @@ def _cold_utility_period_state(
         "T_cu_out",
         period_idx,
         utility_index,
+    )
+    source_inlet, source_outlet = _stream_ends(
+        solved_model,
+        "cooler_ends_by_period",
+        (period_idx, hot_index, utility_index),
+        (source_inlet, source_outlet),
     )
     active = _is_active(
         duty,

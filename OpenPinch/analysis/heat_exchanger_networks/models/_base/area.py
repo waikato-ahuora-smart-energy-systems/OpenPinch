@@ -6,6 +6,7 @@ import numpy as np
 
 from OpenPinch.analysis.heat_transfer import log_mean_temperature_difference
 
+from . import end_utilities as _ends
 from . import piecewise as _piecewise
 from . import utility_axis as _utility_axis
 from . import values as _values
@@ -222,6 +223,20 @@ def set_utility_lmtd_and_areas(model, q_h, q_c) -> None:
     each (stream, utility) pair is its own unit, and its design area is the
     largest over the periods.
     """
+    model.heater_ends_by_period = [
+        [
+            _ends.solved_ends(model, "hot", n, j, [float(q) for q in q_h[n][j]])
+            for j in range(model.J)
+        ]
+        for n in range(model.N_periods)
+    ]
+    model.cooler_ends_by_period = [
+        [
+            _ends.solved_ends(model, "cold", n, i, [float(q) for q in q_c[n][i]])
+            for i in range(model.I)
+        ]
+        for n in range(model.N_periods)
+    ]
     model.LMTD_hu_by_period = [
         [
             [
@@ -292,18 +307,18 @@ def set_utility_lmtd_and_areas(model, q_h, q_c) -> None:
 
 
 def _heater_terminal_differences(model, n: int, j: int, u: int):
+    enters, leaves = model.heater_ends_by_period[n][j][u]
     return (
-        model.T_hu_in_period[n][u] - model.T_c_out_period[n][j],
-        model.T_hu_out_period[n][u]
-        - model._active_binary_value(model.T_c_by_period[n][j][0]),
+        model.T_hu_in_period[n][u] - leaves,
+        model.T_hu_out_period[n][u] - enters,
     )
 
 
 def _cooler_terminal_differences(model, n: int, i: int, u: int):
+    enters, leaves = model.cooler_ends_by_period[n][i][u]
     return (
-        model._active_binary_value(model.T_h_by_period[n][i][model.S])
-        - model.T_cu_out_period[n][u],
-        model.T_h_out_period[n][i] - model.T_cu_in_period[n][u],
+        enters - model.T_cu_out_period[n][u],
+        leaves - model.T_cu_in_period[n][u],
     )
 
 
@@ -386,9 +401,7 @@ def _apply_segment_utility_areas(model, q_h, q_c) -> None:
                     ),
                     duty=duty,
                     hot_inlet_temperature=model.T_hu_in_period[n][u],
-                    cold_inlet_temperature=model._active_binary_value(
-                        model.T_c_by_period[n][j][0]
-                    ),
+                    cold_inlet_temperature=model.heater_ends_by_period[n][j][u][0],
                     period=period,
                     tolerance=model.tol,
                 )
@@ -436,9 +449,7 @@ def _apply_segment_utility_areas(model, q_h, q_c) -> None:
                     ),
                     cold_utility_profile,
                     duty=duty,
-                    hot_inlet_temperature=model._active_binary_value(
-                        model.T_h_by_period[n][i][model.S]
-                    ),
+                    hot_inlet_temperature=model.cooler_ends_by_period[n][i][u][0],
                     cold_inlet_temperature=model.T_cu_in_period[n][u],
                     period=period,
                     tolerance=model.tol,
