@@ -54,6 +54,11 @@ def steam_level_price(
     costs 1 + w of the inlet steam less w of ``POWER_ELE_PRICE``, and never
     more than through the valve. Its CO2 is the same sum with
     ``COSTING_ELE_EMISSION_FACTOR``; costs are compared with carbon priced in.
+
+    w is that of the case's turbine model at a stage of ``_LARGE_STAGE``
+    (1e9 kW), the work of one more kWh of heat. So a level has one price in a
+    period, whatever its duty, and the model's no-load loss, a fixed amount
+    per turbine, is left out.
     """
     costing, power = config.costing, config.power
 

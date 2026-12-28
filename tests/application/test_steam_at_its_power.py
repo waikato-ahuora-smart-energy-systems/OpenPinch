@@ -73,6 +73,21 @@ def test_only_steam_is_priced_at_its_power_and_only_with_a_turbine(enabled):
     assert (low[0] < high[0] < 40.0) is enabled
 
 
+@pytest.mark.parametrize("heat", [1e3, 1e4, 1e5])
+def test_steam_has_one_price_whatever_the_case_draws_of_it(heat):
+    # The default model, Medina-Flores, makes 0.021, 0.144 and 0.192 kWh of
+    # power per kWh of heat at 1, 10 and 100 MW, as it has a no-load loss. The
+    # price takes one more kWh, 0.198: 1.198 x 40 - 19.8 at 180 degC.
+    steam = _utility("Steam", "Hot", 180.5, 180.0, 40.0)
+
+    problem = _case([_stream("C", 20.0, 150.0, heat)], [steam, _WATER])
+    target = problem.target.direct_heat_integration()
+
+    drawn = next(u for u in target.hot_utilities if u.name == "Steam")
+    assert float(drawn.heat_flow.value) == pytest.approx(heat)
+    assert float(drawn.price.value) == pytest.approx(28.129, abs=1e-3)
+
+
 def test_hot_oil_keeps_the_price_of_each_of_its_segments():
     parts = [
         {"t_supply": 390.0, "t_target": 350.0, "heat_flow": 5.0, "price": 90.0},

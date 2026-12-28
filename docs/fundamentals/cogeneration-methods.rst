@@ -70,12 +70,15 @@ With inlet steam at 40 $/MWh, power at 100 $/MWh and an isentropic turbine at
   steam can still pass a valve. That is its price where power is worth less
   than the inlet steam.
 - Its CO2 is the same sum, with ``COSTING_ELE_EMISSION_FACTOR`` for the power.
-- w is the turbine model's at the level's own pressure, ``POWER_ETA_MECH``
-  included, for one more kWh of heat. The no-load loss of a turbine is left
-  out, as it does not change with the heat taken. A small turbine therefore
-  makes less than the price says: from the inlet above to 180 °C the default
-  model makes 0.02 kWh per kWh at 1 MW of heat, 0.14 at 10 MW and 0.20 for each
-  further kWh. Run a cogeneration target to see the work at the case's duty.
+- w is that of the default turbine model at the level's own pressure,
+  ``POWER_ETA_MECH`` included, for one more kWh of heat. A level so has one
+  price in a period, whatever its duty. The price uses this model also where a
+  cogeneration call names another one.
+- The no-load loss of the turbine, a fixed amount, is left out. A small site
+  therefore looks better than its cogeneration target shows. From 90 bar and
+  450 °C to 180 °C the default model makes 0.02 kWh of work per kWh of heat at
+  1 MW, 0.14 at 10 MW and 0.19 at 100 MW, and the price takes 0.20. Run a
+  cogeneration target to see the work at the case's duty.
 - Steam that a process raises is worth the same price wherever it replaces
   bought steam. Steam sold to a neighbour keeps the price it is sold at.
 - Hot water loops, hot oil and the default ``HU`` keep the price they are given.
