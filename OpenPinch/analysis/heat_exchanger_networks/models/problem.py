@@ -825,8 +825,9 @@ class InternalHeatExchangerNetworkProblem:
                     "solver_options": _with_time_limit(
                         self.solver, self.args.get("solver_options")
                     ),
-                    "pinch_decomposition": self.pinch_decompositions[name],
-                    "stage_selection": self.stage_selection,
+                    # Its own stages, which may be more than its proposals'.
+                    "pinch_decomposition": side.pinch_decomposition,
+                    "stage_selection": side.stage_selection,
                 }
             )
         )
@@ -1153,10 +1154,14 @@ class InternalHeatExchangerNetworkProblem:
 
         A proposal draws its matches before the utilities are placed, so its
         streams may have to take a dearer level than the side needs. When every
-        proposal of a side placed by price does, the side is solved once more
-        with all its matches open, then for the fewest units, and goes before
-        the proposals if its utilities cost less. They stay: cheaper utility
-        may take more exchangers, and the networks are ranked by total cost.
+        proposal of a side placed by price does, the side is solved again with
+        all its matches open, then for the fewest units, and goes before the
+        proposals if its utilities cost less. They stay: cheaper utility may
+        take more exchangers, and the networks are ranked by total cost.
+
+        A stream takes one level more in series for each stage, so while the
+        utilities still cost more than they need to, the side gets one stage
+        more, up to one for each level with a target beyond the first.
         """
 
         # As a share of the cost, above the gap the solver stops at.
@@ -1172,35 +1177,62 @@ class InternalHeatExchangerNetworkProblem:
             "pinch_design_method",
             default="PinchDecompModel",
         )
-        side = factory(
-            **(
-                self._side_args(name)
-                | {
-                    "name": f"{name} pinch {self.dTmin} cheapest utility",
-                    "pinch_loc": name,
-                    "minimisation_goal": template.minimisation_goal,
-                    "utility_cost_floor": floor,
-                    "pinch_decomposition": self.pinch_decompositions[name],
-                    "stage_selection": self.stage_selection,
-                    "solver_options": _with_time_limit(
-                        self.solver,
-                        self.args.get("solver_options"),
-                        seconds=backend.HEURISTIC_SIDE_TIME_LIMIT,
-                    ),
-                }
+        decomposition = self.pinch_decompositions[name]
+        targets = f"{'hot' if name == 'above' else 'cold'}_utility_level_targets"
+        by_level = zip(*(getattr(t, targets) for t in decomposition.period_targets))
+        levels = sum(max(duties) > self.tol for duties in by_level)
+        cheapest = None
+        for stages in range(template.S, template.S + max(levels, 1)):
+            side = factory(
+                **(
+                    self._side_args(name)
+                    | {
+                        "name": f"{name} pinch {self.dTmin} cheapest utility "
+                        f"{stages} stages",
+                        "pinch_loc": name,
+                        "minimisation_goal": template.minimisation_goal,
+                        "utility_cost_floor": floor,
+                        "pinch_decomposition": decomposition.model_copy(
+                            update={
+                                "S": stages,
+                                "K": stages + 1,
+                                "manual_stage_selection": (stages, stages),
+                            }
+                        ),
+                        "stage_selection": [stages, stages],
+                        "solver_options": _with_time_limit(
+                            self.solver,
+                            self.args.get("solver_options"),
+                            seconds=backend.HEURISTIC_SIDE_TIME_LIMIT,
+                        ),
+                    }
+                )
             )
-        )
-        # A side stopped at its time limit leaves the proposals standing.
-        side.failure_log_level = logging.DEBUG
-        side.optimise(print_output=False)
-        if (
-            side.mSuccess != 1
-            or not side.solver_run.converged
-            or _minimum_utility_cost(side) >= drawn - dearer * abs(drawn)
-        ):
-            _cleanup_model(side)
+            side.failure_log_level = logging.DEBUG
+            side.optimise(print_output=False)
+            if (
+                side.solver_run.termination_condition
+                in backend.LIMIT_TERMINATION_CONDITIONS
+            ):
+                # The others stand, and with more stages it would take longer.
+                _cleanup_model(side)
+                break
+            if (
+                side.mSuccess != 1
+                or not side.solver_run.converged
+                or _minimum_utility_cost(side) >= drawn - dearer * abs(drawn)
+            ):
+                _cleanup_model(side)
+                continue
+            if cheapest is not None:
+                _cleanup_model(cheapest)
+            cheapest = side
+            drawn = _minimum_utility_cost(side)
+            if drawn <= floor + dearer * abs(floor):
+                break
+        if cheapest is None:
             return realised
-        return [self._fewest_units_side(name, side), *realised]
+        return [self._fewest_units_side(name, cheapest), *realised]
 
     def _realise_proposals(
         self, name: str, proposals, alternates, report, deadline: float

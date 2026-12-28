@@ -11,9 +11,14 @@ than placing by temperature on one process.
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
 from OpenPinch import PinchProblem
+from OpenPinch.analysis.heat_exchanger_networks.models.pinch_decomposition import (
+    PinchDecompModel,
+)
 
 pytestmark = pytest.mark.solver
 
@@ -253,3 +258,42 @@ def test_pinch_design_by_price_offers_no_dearer_utility_than_by_temperature(
 
     # The heuristic counts a load within 0.1 % as met.
     assert price <= temperature * (1 + 1e-3)
+
+
+def test_a_stream_takes_more_levels_in_series_than_its_side_has_streams():
+    # By hand H1, alone below the pinch, runs on water to 30 degC, on the
+    # cooler level to 20 and on the chilled one to 10. The middle one was left
+    # out: 80 kW of the dear level, 150,562 $/y of utilities for 136,618 with
+    # three steams (review of #874).
+    loads = _utility_loads(_pinch_design(THREE_LEVELS_ON_ONE_STREAM))
+
+    assert loads == pytest.approx(
+        {"HPS": 450.0, "CW": 200.0, "COOL": 40.0, "CHW": 40.0}, rel=2e-3
+    )
+
+
+THREE_LEVELS_ON_ONE_STREAM = _process(
+    [("H1", 80.0, 10.0, 4.0), ("C1", 110.0, 160.0, 9.0)],
+    [STEAM, WATER, COOLED, ICY],
+)
+
+
+def test_a_side_stopped_at_its_time_limit_gets_no_more_stages(monkeypatch):
+    # A wider side takes longer still: on a large process each more would
+    # run its 10 s out as well.
+    optimise = PinchDecompModel.optimise
+    stopped = []
+
+    def stop_at_the_limit(side, *args, **kwargs):
+        optimise(side, *args, **kwargs)
+        if "cheapest utility" in side.name:
+            stopped.append(side.S)
+            side.solver_run = replace(
+                side.solver_run, termination_condition="maxTimeLimit"
+            )
+
+    monkeypatch.setattr(PinchDecompModel, "optimise", stop_at_the_limit)
+
+    _pinch_design(THREE_LEVELS_ON_ONE_STREAM)
+
+    assert len(stopped) == 1
