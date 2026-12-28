@@ -14,11 +14,13 @@ import numpy as np
 from scipy.optimize import linprog
 
 
-def least_site_bill(case: dict) -> float:
+def least_site_bill(case: dict, *, carbon_price: float = 0.0) -> float:
     """The least bill ($/h) of ``case``, a problem's streams and utilities.
 
     Streams and utilities are linear and one-period, in degC, kW and $/MWh; a
-    utility's type is Hot, Cold or Both.
+    utility's type is Hot, Cold or Both. ``carbon_price`` is in $/t, for an
+    ``emission_factor`` in kg/kWh, and a ``maximum_heat_flow`` limits what the
+    site buys.
     """
     programme = _Programme()
     sources = [u for u in case["utilities"] if u["type"] != "Cold"]
@@ -40,7 +42,10 @@ def least_site_bill(case: dict) -> float:
     system = []
     for levels, taken, sign in ((sources, used, 1.0), (sinks, raised, -1.0)):
         for u in levels:
-            bought = programme.variable(u["price"] / 1000.0)
+            carbon = u.get("emission_factor", 0.0) * carbon_price
+            bought = programme.variable(
+                (u["price"] + carbon) / 1000.0, most=u.get("maximum_heat_flow")
+            )
             heat = {bought: sign} | dict.fromkeys(taken[u["name"]], -sign)
             system.append((*_range(u, 0.0), heat))
     programme.cascade(system)
@@ -57,10 +62,12 @@ class _Programme:
 
     def __init__(self) -> None:
         self.costs: list[float] = []
+        self.bounds: list[tuple[float, float | None]] = []
         self.balances: list[dict] = []
 
-    def variable(self, cost: float = 0.0) -> int:
+    def variable(self, cost: float = 0.0, most: float | None = None) -> int:
         self.costs.append(cost)
+        self.bounds.append((0.0, most))
         return len(self.costs) - 1
 
     def cascade(self, pieces: list) -> None:
@@ -93,6 +100,8 @@ class _Programme:
                     given[row] = -value
                 else:
                     matrix[row, key] = value
-        solution = linprog(self.costs, A_eq=matrix, b_eq=given, method="highs")
+        solution = linprog(
+            self.costs, A_eq=matrix, b_eq=given, bounds=self.bounds, method="highs"
+        )
         assert solution.status == 0, solution.message
         return float(solution.fun)

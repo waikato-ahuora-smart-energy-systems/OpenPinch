@@ -23,6 +23,13 @@ from OpenPinch.analysis.heat_exchanger_networks.costing import network_costs
 from OpenPinch.analysis.heat_exchanger_networks.solver.arrays import (
     problem_to_solver_arrays,
 )
+from OpenPinch.analysis.heat_exchanger_networks.solver.backend import (
+    require_solver_backend,
+)
+from OpenPinch.analysis.heat_exchanger_networks.solver.dependencies import (
+    MissingSynthesisDependencyError,
+    MissingSynthesisSolverError,
+)
 from OpenPinch.analysis.heat_pumps import optimisation_adapter
 from OpenPinch.analysis.heat_pumps.targeting import (
     cascade_vapour_compression,
@@ -88,6 +95,14 @@ def _network(problem):
     return design.selected_network
 
 
+def _highs_available() -> bool:
+    try:
+        require_solver_backend("highs")
+    except (MissingSynthesisDependencyError, MissingSynthesisSolverError):
+        return False
+    return True
+
+
 def _utility_duties(network) -> Counter:
     """The heat (kW) a network takes from or gives to each utility."""
     duties = Counter()
@@ -104,6 +119,7 @@ _OIL = {
     "name": "Oil",
     "type": "Hot",
     "price": 50.0,
+    "emission_factor": 0.3,
     "dt_cont": 5.0,
     "htc": 1.0,
     "segments": [
@@ -114,32 +130,46 @@ _OIL = {
 
 
 # 555.6 kW of heating, of which the cheap steam can give 166.7 kW, and 455.6 kW
-# of cooling at 5 $/MWh.
+# of cooling at 5 $/MWh. At 100 $/t the two steams cost 95 and 40 $/MWh and the
+# oil 80.
+@pytest.mark.synthesis
+@pytest.mark.skipif("not _highs_available()", reason="needs highspy")
 @pytest.mark.parametrize(
     ("utilities", "duties", "bill"),
     [
         pytest.param(
             _two_steams(),
             {"HPS": 388.8889, "LPS": 166.6667, "CW": 455.5556},
-            32.8333,
+            45.8889,
             id="two steam prices",
         ),
         pytest.param(
             _two_steams(maximum_heat_flow=100.0),
             {"HPS": 455.5556, "LPS": 100.0, "CW": 455.5556},
-            36.1667,
+            49.5556,
             id="a limit on the cheap steam",
         ),
         pytest.param(
             [_OIL, *_two_steams()[1:]],
             {"Oil": 388.8889, "LPS": 166.6667, "CW": 455.5556},
-            25.0556,
+            40.0556,
             id="oil in two segments",
+        ),
+        # 30 and 50 $/MWh before carbon, 80 and 60 with it.
+        pytest.param(
+            [
+                _utility("Coal", "Hot", 250.0, 249.9, 30.0, emission_factor=0.5),
+                _utility("Gas", "Hot", 240.0, 239.9, 50.0, emission_factor=0.1),
+                _two_steams()[2],
+            ],
+            {"Gas": 555.5556, "CW": 455.5556},
+            35.6111,
+            id="carbon turns the order of two steams",
         ),
     ],
 )
 def test_a_target_and_a_pinch_design_buy_the_same_heat(utilities, duties, bill):
-    problem = _problem(_FOUR_STREAMS, utilities)
+    problem = _problem(_FOUR_STREAMS, utilities, COSTING_CARBON_PRICE=100.0)
 
     target = problem.target.direct_heat_integration(zone="P")
     network = _network(problem)
@@ -239,12 +269,13 @@ def given_design(monkeypatch):
 
 
 def _machine_target(call, arguments, streams, utilities):
-    # A carbon price, so that steam costs 60 $/MWh and not its 40.
+    # At this carbon price steam costs 60 $/MWh and not its 40, and power 110.
     problem = _problem(
         streams,
         utilities,
         HPR_OBJECTIVE="total_annualised_cost",
         COSTING_HPR_ELE_PRICE=100.0,
+        COSTING_ELE_EMISSION_FACTOR=0.1,
         COSTING_CARBON_PRICE=100.0,
     )
     return problem, getattr(problem.target, call)(zone="P", **arguments)
@@ -283,11 +314,14 @@ def test_a_machines_bill_is_the_process_with_its_streams_and_its_power(
     ).target.direct_heat_integration(zone="P")
 
     hours = problem.master_zone.config.costing.annual_op_time
-    power = float(machine.hpr_work) * 100.0 / 1000.0
-    bill = float(with_streams.utility_cost) + power
+    megawatts = float(machine.hpr_work) / 1000.0
+    bill = float(with_streams.utility_cost) + megawatts * 110.0
+    carbon = float(with_streams.utility_emissions) + megawatts * 0.1 * hours
     # What the search counts, and what the target reports.
     assert float(machine.hpr_operating_cost) / hours == pytest.approx(bill, rel=1e-6)
     assert float(machine.utility_cost) == pytest.approx(bill, rel=1e-6)
+    assert float(machine.hpr_emissions) == pytest.approx(carbon, rel=1e-6)
+    assert float(machine.utility_emissions) == pytest.approx(carbon, rel=1e-6)
     # The heat and work it takes in leave as heat; what its motors lose (the
     # last field) leaves by no stream. The simulated cycles close to 1e-5 kW.
     process = sum(
@@ -346,10 +380,10 @@ def _three_processes(seed: int) -> dict:
     return {
         "streams": streams,
         "utilities": [
-            _utility("HPS", "Hot", 250.0, 249.0, 45.0),
-            _utility("MPS", "Both", 190.0, 189.0, 36.0),
-            _utility("LPS", "Both", 130.0, 129.0, 28.0),
-            _utility("HW", "Both", 80.0, 60.0, 16.0),
+            _utility("HPS", "Hot", 250.0, 249.0, 45.0, emission_factor=0.25),
+            _utility("MPS", "Both", 190.0, 189.0, 36.0, emission_factor=0.2),
+            _utility("LPS", "Both", 130.0, 129.0, 28.0, emission_factor=0.18),
+            _utility("HW", "Both", 80.0, 60.0, 16.0, emission_factor=0.1),
             _utility("CW", "Cold", 20.0, 28.0, 3.0),
         ],
     }
@@ -357,13 +391,32 @@ def _three_processes(seed: int) -> dict:
 
 # On these sites no process gains by raising steam above its own pinch, which
 # a Total Site target leaves out, so both routes reach the same bill.
-@pytest.mark.parametrize("seed", [0, 2, 3, 8, 10, 13, 19, 22])
-def test_a_sites_bill_is_the_least_a_linear_programme_finds(seed):
+_SEEDS = [0, 2, 3, 8, 10, 13, 19, 22]
+
+
+@pytest.mark.parametrize("carbon_price", [0.0, 100.0])
+@pytest.mark.parametrize("seed", _SEEDS)
+def test_a_sites_bill_is_the_least_a_linear_programme_finds(seed, carbon_price):
     case = _three_processes(seed)
 
-    target = _problem(**case).target.total_site_heat_integration()
+    problem = _problem(**case, COSTING_CARBON_PRICE=carbon_price)
+    target = problem.target.total_site_heat_integration()
 
-    assert float(target.utility_cost) == pytest.approx(least_site_bill(case), rel=1e-6)
+    least = least_site_bill(case, carbon_price=carbon_price)
+    assert float(target.utility_cost) == pytest.approx(least, rel=1e-6)
+
+
+@pytest.mark.parametrize("seed", _SEEDS)
+def test_a_site_short_of_a_steam_buys_the_least_a_linear_programme_finds(seed):
+    case = _three_processes(seed)
+    free = _problem(**case).target.total_site_heat_integration()
+    (bought,) = (float(u.heat_flow) for u in free.hot_utilities if u.name == "MPS")
+    case["utilities"][1]["maximum_heat_flow"] = 0.5 * bought
+
+    limited = _problem(**case).target.total_site_heat_integration()
+
+    assert float(limited.utility_cost) > float(free.utility_cost)
+    assert float(limited.utility_cost) == pytest.approx(least_site_bill(case), rel=1e-6)
 
 
 @pytest.mark.parametrize("seed", [1, 4, 17])
@@ -382,15 +435,18 @@ def test_a_sites_bill_lies_between_the_least_and_its_processes_own(seed):
     assert site < own
 
 
+@pytest.mark.synthesis
+@pytest.mark.skipif("not _highs_available()", reason="needs highspy")
 def test_a_networks_bill_is_its_kilowatts_at_the_prices_it_is_read_at():
-    designed = _problem(_FOUR_STREAMS, _two_steams())
-    dearer = _problem(_FOUR_STREAMS, _two_steams(dear=90.0, cheap=35.0))
+    carbon = {"COSTING_CARBON_PRICE": 100.0}
+    designed = _problem(_FOUR_STREAMS, _two_steams(), **carbon)
+    dearer = _problem(_FOUR_STREAMS, _two_steams(dear=90.0, cheap=35.0), **carbon)
     network = _network(designed)
     duties = _utility_duties(network)
 
     for problem, prices in (
-        (designed, {"HPS": 70.0, "LPS": 20.0, "CW": 5.0}),
-        (dearer, {"HPS": 90.0, "LPS": 35.0, "CW": 5.0}),
+        (designed, {"HPS": 95.0, "LPS": 40.0, "CW": 5.0}),
+        (dearer, {"HPS": 115.0, "LPS": 55.0, "CW": 5.0}),
     ):
         costing = problem.master_zone.config.costing
         costs = network_costs(network, problem_to_solver_arrays(problem, 10.0), costing)
@@ -399,7 +455,7 @@ def test_a_networks_bill_is_its_kilowatts_at_the_prices_it_is_read_at():
         assert costs.utility_cost / costing.annual_op_time == pytest.approx(
             bill, rel=1e-6
         )
-    assert bill == pytest.approx(43.1111, abs=1e-4)
+    assert bill == pytest.approx(56.1667, abs=1e-4)
 
 
 def _destroyed(target) -> float:
