@@ -299,9 +299,13 @@ def _solver_endpoints(point, profiles) -> list[float]:
     return endpoints
 
 
-def _design_pair_slice_area(owner, hot_side, cold_side, duty: float) -> float:
+def _design_pair_slice_area(
+    owner, hot_side, cold_side, duty: float, *, utility: str = ""
+) -> float:
     """``_design_slice_area`` between two profiles, each side given as
-    ``(profile, flow fraction, inlet)``."""
+    ``(profile, flow fraction, inlet)``. The side (``"hot"`` or ``"cold"``)
+    of a ``utility`` runs from end to end of its profile, so the solve takes
+    its boundaries, numbers there, without rounding."""
 
     import numpy as np
 
@@ -309,16 +313,25 @@ def _design_pair_slice_area(owner, hot_side, cold_side, duty: float) -> float:
     cold, b, c_in = cold_side
     h_out = _rounded_temperature(hot, _rounded_heat(hot, h_in) + duty / a)
     c_out = _rounded_temperature(cold, _rounded_heat(cold, c_in) + duty / b)
+
+    def at_boundary(profile, k: int, inlet: float, outlet: float):
+        boundary = profile.breakpoints[k]
+        if profile.side == utility:
+            return np.array([boundary]), np.array([profile.heat(float(boundary))])
+        ends = sorted((inlet, outlet))
+        at = smooth_clip(np.array([boundary]), *ends, profile.rounding_widths[k])
+        return at, profile.heat(at) - _rounded_heat(profile, inlet)
+
     hot_bounds, cold_bounds = [], []
-    for k, boundary in enumerate(hot.breakpoints):
-        at = smooth_clip(np.array([boundary]), h_out, h_in, hot.rounding_widths[k])
-        given = a * (hot.heat(at) - _rounded_heat(hot, h_in))
+    for k in range(len(hot.breakpoints)):
+        at, heat = at_boundary(hot, k, h_in, h_out)
+        given = a * heat
         rest = (duty - given[0]) / b
         partner = _rounded_temperature(cold, _rounded_heat(cold, c_in) + rest)
         hot_bounds.append((given, at - partner))
-    for k, boundary in enumerate(cold.breakpoints):
-        at = smooth_clip(np.array([boundary]), c_in, c_out, cold.rounding_widths[k])
-        received = b * (cold.heat(at) - _rounded_heat(cold, c_in))
+    for k in range(len(cold.breakpoints)):
+        at, heat = at_boundary(cold, k, c_in, c_out)
+        received = b * heat
         rest = (duty - received[0]) / a
         partner = _rounded_temperature(hot, _rounded_heat(hot, h_in) + rest)
         cold_bounds.append((duty - received, partner - at))
@@ -383,7 +396,9 @@ def _design_utility_slice_area(owner, index: int, n: int, point) -> float | None
         utility = (own, scale, own.supply)
         stream = (profile, 1.0, sink_in if heater else source_in)
         hot_side, cold_side = (utility, stream) if heater else (stream, utility)
-        return _design_pair_slice_area(owner, hot_side, cold_side, float(point[0]))
+        return _design_pair_slice_area(
+            owner, hot_side, cold_side, float(point[0]), utility=own.side
+        )
     util_in, util_out = utility_side_temperatures(owner, n, index)
     duty = float(point[0])
     stream_in = sink_in if heater else source_in

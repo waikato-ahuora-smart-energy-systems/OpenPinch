@@ -15,6 +15,7 @@ import numpy as np
 from ...solver.piecewise import profile_from_solver_arrays
 from .._base import approach as _approach
 from .._base import piecewise as _piecewise
+from .._base import utility_axis as _utility_axis
 from .._base import utility_caps as _caps
 from .._base import utility_slices as _slices
 
@@ -46,7 +47,8 @@ def least_utility_cost(owner) -> float | None:
         prices, ranges = zip(*(_priced_range(owner, side, n, u) for u in range(count)))
         duties = _cheapest_duties(owner, side, n, prices, ranges)
         if duties is None or any(
-            duties[u] > owner.tol and _piecewise._utility_is_segmented(owner, side, u)
+            duties[u] > owner.tol
+            and _utility_axis._utility_is_segmented(owner, side, u)
             for u in range(count)
         ):
             return None
@@ -161,7 +163,7 @@ def _priced_range(owner, side: str, n: int, u: int):
 
     hot = side == "hot"
     inlet = (owner.T_hu_in_period if hot else owner.T_cu_in_period)[n][u]
-    if _piecewise._utility_is_segmented(owner, side, u):
+    if _utility_axis._utility_is_segmented(owner, side, u):
         profile = profile_from_solver_arrays(
             owner.solver_arrays,
             side=f"{side}_utility",
