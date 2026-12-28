@@ -51,6 +51,9 @@ processing tasks.
 .. automodule:: OpenPinch.analysis.numerics
    :members:
 
+.. automodule:: OpenPinch.analysis.settlement
+   :members:
+
 .. automodule:: OpenPinch.optimisation.service
    :members:
 

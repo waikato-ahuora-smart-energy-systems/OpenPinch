@@ -4,6 +4,31 @@ Pre-Release Notes
 Unreleased
 ----------
 
+Changed results
+
+- A Total Site target settles its site as one: the steam its processes raise
+  serves every use it is hot enough for, and the rest is bought at the cheapest
+  utility that is hot enough. It kept the best of three fixed ways and bought a
+  dearer, colder main where a hotter one was cheaper: 15.00 $/h where 10.00 is
+  right, on 1,000 kW of heating with 500 kW of steam raised beside it. A
+  ``maximum_heat_flow`` moves only the heat beyond it, to the next cheapest
+  utility that can take it, in the Subzone Aggregate too: 6.20 $/h for 6.65
+  with LPS limited to 130 kW. Sites whose hotter mains are the dearer ones do
+  not change; no packaged sample case does.
+- A chiller no longer takes over the heat beyond the limit of cooling water or
+  air. It goes to the other coolers, then to the default ``CU``, and the
+  warning says what the chiller would cost: with 1,400 kW to cool, water
+  limited to 700 kW and a brine beside it, 73.50 $/h for 14.98, in process
+  targets as well.
+- Beyond the limit of the cheapest cooler, the price of cooling at the margin
+  is that of the next cooler without a limit, before the default ``CU``.
+- No steam is bought to be sold. Where an outlet pays more than steam costs
+  the site is served first, and a warning gives its bill and the one with
+  steam bought and the heat sold (-22.50 against -27.50 $/h on one site, which
+  reported the second).
+- A segmented utility with no duty yet is ranked at the price of its segments;
+  it counted as free in a residual utility case.
+
 0.13.1 (2026-12-28)
 -------------------
 

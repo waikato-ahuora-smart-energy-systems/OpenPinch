@@ -272,7 +272,7 @@ def test_compute_indirect_integration_targets_auto_aligns_utility_profile_grids(
     monkeypatch.setattr(
         indirect,
         "_target_site_utilities",
-        lambda hot_utilities, cold_utilities, idx=None: (
+        lambda hot_utilities, cold_utilities, idx=None, **_order: (
             hot_utilities,
             cold_utilities,
         ),
@@ -695,3 +695,105 @@ def test_the_site_profile_takes_heat_at_the_levels_the_site_uses():
     above_200 = table[ProblemTableLabel.T] > 200.0
     assert np.ptp(taken) == pytest.approx(500.0, abs=1e-6)
     assert np.ptp(taken[above_200]) == pytest.approx(0.0, abs=1e-6)
+
+
+def test_a_site_buys_what_its_raised_steam_leaves_at_the_cheapest_supply():
+    # Row S2.1: one process raises 500 kW of MPS, the other needs 1,000 kW at
+    # its level. The 500 kW left were bought as MPS at 30 $/MWh, 15.00 $/h,
+    # though HPS is hotter and costs 20.
+    from OpenPinch import PinchProblem
+
+    problem = PinchProblem(
+        {
+            "streams": [
+                {
+                    "zone": zone,
+                    "name": zone,
+                    "t_supply": t_supply,
+                    "t_target": t_target,
+                    "heat_flow": heat_flow,
+                    "dt_cont": 5.0,
+                }
+                for zone, t_supply, t_target, heat_flow in (
+                    ("Gives", 220.0, 200.0, 500.0),
+                    ("Takes", 150.0, 160.0, 1000.0),
+                )
+            ],
+            "utilities": [
+                {
+                    "name": name,
+                    "type": kind,
+                    "t_supply": t_supply,
+                    "t_target": t_target,
+                    "dt_cont": 5.0,
+                    "price": price,
+                }
+                for name, kind, t_supply, t_target, price in (
+                    ("HPS", "Hot", 230.0, 229.0, 20.0),
+                    ("MPS", "Both", 180.0, 179.0, 30.0),
+                    ("CW", "Cold", 20.0, 25.0, 3.0),
+                )
+            ],
+        },
+        project_name="Site",
+    )
+    target = problem.target.total_site_heat_integration()
+
+    bought = {u.name: float(u.heat_flow[0]) for u in target.hot_utilities}
+    assert bought == pytest.approx({"HPS": 500.0, "MPS": 0.0}, abs=1e-6)
+    assert float(target.utility_cost) == pytest.approx(10.0)
+
+
+def test_a_site_is_served_before_an_outlet_that_pays_more_than_steam():
+    # Row S2.1, the user's answer of 2026-12-27: no steam is bought to be
+    # sold. "Gives" raises the 500 kW of LPS that "Takes" needs and sells the
+    # 600 kW left above 70 degC, -22.50 $/h. Each process for itself would
+    # sell 1,100 kW at 40 $/MWh and buy the LPS at 30, -27.50 $/h: a warning
+    # names both bills.
+    from OpenPinch import PinchProblem
+
+    problem = PinchProblem(
+        {
+            "streams": [
+                {
+                    "zone": zone,
+                    "name": zone,
+                    "t_supply": t_supply,
+                    "t_target": t_target,
+                    "heat_flow": heat_flow,
+                    "dt_cont": 5.0,
+                }
+                for zone, t_supply, t_target, heat_flow in (
+                    ("Gives", 180.0, 40.0, 1400.0),
+                    ("Takes", 60.0, 110.0, 500.0),
+                )
+            ],
+            "utilities": [
+                {
+                    "name": name,
+                    "type": kind,
+                    "t_supply": t_supply,
+                    "t_target": t_target,
+                    "dt_cont": 5.0,
+                    "price": price,
+                }
+                for name, kind, t_supply, t_target, price in (
+                    ("HPS", "Hot", 250.0, 249.0, 40.0),
+                    ("LPS", "Both", 120.0, 119.0, 30.0),
+                    ("Town", "Cold", 60.0, 70.0, -40.0),
+                    ("CW", "Cold", 15.0, 20.0, 5.0),
+                )
+            ],
+        },
+        project_name="Site",
+    )
+
+    with pytest.warns(
+        UserWarning,
+        match=r"Town pays 40 \$/MWh.*-22\.50 \$/h.*-27\.50 \$/h.*served first",
+    ):
+        target = problem.target.total_site_heat_integration()
+
+    bought = {u.name: float(u.heat_flow[0]) for u in target.hot_utilities}
+    assert bought == pytest.approx({"HPS": 0.0, "LPS": 0.0}, abs=1e-6)
+    assert float(target.utility_cost) == pytest.approx(-22.5)

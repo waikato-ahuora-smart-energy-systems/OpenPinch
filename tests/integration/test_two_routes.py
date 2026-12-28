@@ -419,6 +419,37 @@ def test_a_site_short_of_a_steam_buys_the_least_a_linear_programme_finds(seed):
     assert float(limited.utility_cost) == pytest.approx(least_site_bill(case), rel=1e-6)
 
 
+@pytest.mark.parametrize("seed", range(6))
+@pytest.mark.parametrize(
+    "changes",
+    [
+        pytest.param({"HPS": {"price": 20.0}}, id="a cheaper hotter main"),
+        pytest.param(
+            {"HPS": {"price": 24.0}, "MPS": {"price": 45.0}, "LPS": {"price": 17.0}},
+            id="prices in no order",
+        ),
+        pytest.param(
+            {"LPS": {"maximum_heat_flow": 300.0}, "MPS": {"price": 50.0}},
+            id="a limit below a dear main",
+        ),
+        pytest.param({"Town": {"price": -10.0}}, id="an outlet that pays"),
+    ],
+)
+def test_a_site_is_settled_at_the_least_its_processes_leave(changes, seed):
+    # Each process recovers what heat it can on its own first, so every seed
+    # is compared. At these prices the site paid up to 32.59 $/h more: a
+    # colder main was bought where a hotter one was cheaper (row S2.1).
+    case = _three_processes(seed)
+    case["utilities"].append(_utility("Town", "Cold", 60.0, 70.0, 3.0))
+    for utility in case["utilities"]:
+        utility.update(changes.get(utility["name"], {}))
+
+    target = _problem(**case).target.total_site_heat_integration()
+
+    least = least_site_bill(case, own_recovery=True)
+    assert float(target.utility_cost) == pytest.approx(least, rel=1e-6, abs=1e-6)
+
+
 @pytest.mark.parametrize("seed", [1, 4, 17])
 def test_a_sites_bill_lies_between_the_least_and_its_processes_own(seed):
     # Here the least bill needs a process to raise steam above its own pinch.

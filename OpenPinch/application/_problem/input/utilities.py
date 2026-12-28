@@ -13,6 +13,7 @@ from ....analysis.targeting.utilities import (
     ACCOUNTED_EMISSION_FACTOR,
     AMBIENT_ORDER,
     AMBIENT_SINK,
+    CHILLER,
     is_default_utility,
     mark_default_utility,
 )
@@ -188,9 +189,9 @@ def _price_rejection_at_ambient(
     ambient, through the first of the ``ambient_coolers``: cooling water or
     air, never a steam or hot water main. Its price is the ambient price,
     unless there is none or the case needs more cooling than its cap allows,
-    when heat beyond it leaves through the default CU (with none, the
-    cheapest uncapped one near ambient) and that one's price is the ambient
-    price at the margin; both keep their own price. ``cooling_need`` gives
+    when heat beyond it leaves through the cheapest uncapped one near ambient
+    (with none, the default CU) and that one's price is the ambient price at
+    the margin; they keep their own price. ``cooling_need`` gives
     the cooling (kW) the case needs in a period, before the work of any heat
     pump or refrigerator; where it is not known, every cap counts as reached.
     A cap that is not reached changes no other price, and the default CU
@@ -218,18 +219,18 @@ def _price_rejection_at_ambient(
     for u in utilities:
         setattr(u, _AMBIENT_SINK, {})
         setattr(u, AMBIENT_ORDER, {})
+        setattr(u, CHILLER, set())
     for n in range(periods):
         supply = {id(u): at(u.supply_temperature, "degC", n) for u in utilities}
         own = {id(u): at(u.price, "$/MW/h", n) for u in utilities}
         coolers = ambient_coolers(utilities, config, n)
         rejector = coolers[0] if coolers else None
-        # Heat beyond a capped rejector, or with none, leaves through the
-        # default CU: its price is then the ambient price at the margin.
-        # With no default CU, it leaves through the cheapest uncapped one
-        # near ambient (raised by the review of #605).
-        backup = next((u for u in utilities if is_default_utility(u)), None)
-        if backup is None:
-            backup = next((u for u in coolers if not _capped(u, n)), None)
+        # Heat beyond a capped rejector leaves through the cheapest uncapped
+        # one near ambient, whose price is then the ambient price at the
+        # margin; with none, or with no rejector, through the default CU (the
+        # other coolers, then the default; the user, 2026-12-27).
+        default = next((u for u in utilities if is_default_utility(u)), None)
+        backup = next((u for u in coolers if not _capped(u, n)), default)
         capped = rejector is not None and _capped(rejector, n)
         overflows = capped and (
             cooling_need is None or cooling_need(n) > _cap(rejector, n)
@@ -248,6 +249,8 @@ def _price_rejection_at_ambient(
             continue
         # Every cooler costs what it is given at.
         own_priced = {id(marginal), *map(id, coolers)}
+        if overflows and default is not None:
+            own_priced.add(id(default))
         # A default CU that cools no lower than a capped rejector is there
         # only for the heat beyond the cap, at its own price, also where the
         # case is not taken to need that much.
@@ -302,6 +305,7 @@ def _price_rejection_at_ambient(
                 factors[id(u)].append(factor)
             elif supply[id(u)] < max(t_env, chilled):
                 # Refrigeration: its work, then its heat and work rejected.
+                getattr(u, CHILLER).add(n)
                 work = own[id(u)] / electricity if electricity > 0.0 else 0.0
                 priced[id(u)].append(own[id(u)] + ambient * (1.0 + work))
                 factors[id(u)].append(factor + ambient_factor * (1.0 + work))
@@ -660,6 +664,7 @@ def _complete_utility_data(
                 np.max(np.maximum(t_supply_arr, t_target_arr) + effective_dt_cont_arr)
                 <= cu_t_max + thermal.dt_phase_change
             )
+            and not _is_chiller_beside_a_limited_cooler(utility, utilities, config)
         ):
             add_default_cu = False
     return utilities, add_default_hu, add_default_cu
@@ -671,6 +676,31 @@ def _has_finite_heat_flow_cap(utility: UtilitySchema, config: Configuration) -> 
     if cap is None:
         return False
     return bool(np.isfinite(np.asarray(cap.period_values, dtype=float)).any())
+
+
+def _is_chiller_beside_a_limited_cooler(
+    utility: UtilitySchema, utilities: List[UtilitySchema], config: Configuration
+) -> bool:
+    """Whether the cold ``utility`` starts colder than cooling water does and
+    than another cooler (no steam or hot water main) that has a limit. Heat
+    beyond that limit goes to the default CU, not to a chiller (the user,
+    2026-12-27), so such a chiller does not replace the default."""
+
+    def start(cooler: UtilitySchema) -> float:
+        supply, _target = _utility_temperature_arrays(
+            cooler, config, allow_missing_target=True
+        )
+        return float(np.max(supply.period_values))
+
+    ambient = float(config.environment.temperature)
+    hottest = max(ambient, _COOLING_WATER_START) + _AMBIENT_BAND
+    return start(utility) < min(ambient, _COOLING_WATER_START) and any(
+        other.type in [StreamType.Cold.value, StreamType.Both.value]
+        and other.active
+        and _has_finite_heat_flow_cap(other, config)
+        and start(utility) < start(other) <= hottest
+        for other in utilities
+    )
 
 
 def _add_default_utilities(

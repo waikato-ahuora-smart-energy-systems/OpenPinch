@@ -72,10 +72,22 @@ Compare zonal results by scope before comparing numbers:
 A process's own target uses the cheapest utility first. That is not always
 cheapest for the site: one process may buy a cheap hot utility while another
 cools away steam it could have raised for it. The Total Site target therefore
-also takes the processes' utilities by temperature, which recovers the most
-heat between them, and keeps the balance that costs the site less within its
-``maximum_heat_flow`` limits. Its utility levels can differ from those in the
-process rows.
+settles the site as one:
+
+1. The steam and hot water its processes raise serve every use they are hot
+   enough for.
+2. What is still wanted is bought at the cheapest utility that is hot enough,
+   and what is left over goes out at the cheapest that can take it, carbon
+   included. A cheap hotter main is bought before a dearer colder one.
+3. A ``maximum_heat_flow`` moves only the heat beyond it, to the next cheapest
+   utility that can take it. Beyond the limit of cooling water that is another
+   cooler, then the default ``CU``. A chiller does not take over from a cooler
+   at its limit, and a warning names what each costs.
+
+Its utility levels can differ from those in the process rows. No steam is
+bought to be sold: where an outlet such as district heating pays more than
+steam costs, the site is still served first, and a warning gives its bill
+beside the one with steam bought and the heat sold.
 
 On a case with several periods a target answers for one period, since a pinch
 and a composite curve belong to one; a network design answers for the year.

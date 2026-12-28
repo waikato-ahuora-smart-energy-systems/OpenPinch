@@ -244,7 +244,7 @@ def warn_on_default_utility_duty(targets, *, zones=None) -> None:
             ]
             if not given or not carrying:
                 continue
-            reasons = "; ".join(_why_not_more(u, idx) for u in given)
+            reasons = "; ".join(_why_not_more(u, idx, given) for u in given)
             for utility in carrying:
                 duty = _duty(utility, idx)
                 if side == "cold":
@@ -261,12 +261,20 @@ def warn_on_default_utility_duty(targets, *, zones=None) -> None:
                 )
 
 
-def _why_not_more(utility, idx: int) -> str:
-    """Why a given utility serves no more than it does."""
-    if utility.maximum_heat_flow is not None:
-        cap = float(StreamCollection._value_at_idx(utility._maximum_heat_flow, idx))
-        if np.isfinite(cap) and _duty(utility, idx) >= cap - _UNMET_DEMAND_ABS_TOL:
-            return f"{utility.name} is at its maximum_heat_flow, {cap:.6g} kW"
+def _why_not_more(utility, idx: int, given) -> str:
+    """Why a utility of the ``given`` ones serves no more than it does."""
+
+    def at_limit(u) -> bool:
+        return _duty(u, idx) >= _limit(u, idx) - _UNMET_DEMAND_ABS_TOL
+
+    if at_limit(utility):
+        limit = _limit(utility, idx)
+        return f"{utility.name} is at its maximum_heat_flow, {limit:.6g} kW"
+    if idx in getattr(utility, CHILLER, ()) and any(map(at_limit, given)):
+        return (
+            f"{utility.name} is refrigeration at {_price_at(utility, idx):g} $/MWh, "
+            "which does not take over from a cooler at its limit"
+        )
     return f"{utility.name}'s temperatures do not fit the rest of the demand"
 
 
@@ -412,8 +420,37 @@ def _calculate_assigned_utility_duties(
     idx: int | None,
     by_price: bool = True,
     carbon_price: float = 0.0,
+    limits: tuple[float, ...] | None = None,
 ) -> tuple[float, ...]:
-    """Return ordered utility duties using the canonical targeting algorithm."""
+    """Return ordered utility duties using the canonical targeting algorithm,
+    each within its ``limits`` (kW): by default its ``maximum_heat_flow``, and
+    for a chiller beside a limited cooler what no cooler could take if none
+    had a limit. A cooler at its limit leaves the rest to the other coolers
+    and the default CU (the user, 2026-12-27)."""
+    if limits is None:
+        limits = tuple(_limit(u, idx) for u in u_ls)
+        chillers = [(idx or 0) in getattr(u, CHILLER, ()) for u in u_ls]
+        coolers = [
+            np.inf if not chiller else limit
+            for limit, chiller in zip(limits, chillers, strict=True)
+        ]
+        if not is_hot_ut and any(chillers) and tuple(coolers) != limits:
+            needed = _calculate_assigned_utility_duties(
+                T_vals=T_vals,
+                H_vals=H_vals,
+                u_ls=u_ls,
+                pinch_row=pinch_row,
+                is_hot_ut=is_hot_ut,
+                is_real_temperatures=is_real_temperatures,
+                idx=idx,
+                by_price=by_price,
+                carbon_price=carbon_price,
+                limits=tuple(coolers),
+            )
+            limits = tuple(
+                duty if chiller else limit
+                for limit, chiller, duty in zip(limits, chillers, needed, strict=True)
+            )
     # Assisted heat transfer can keep a pocket below the pinch whose heating
     # demand still needs hot utility. Extend the hot segment to the last row of
     # the demand profile that has any, so the utility balance closes. Without
@@ -517,10 +554,7 @@ def _calculate_assigned_utility_duties(
             is_hot_ut,
             0.0,
         )
-        if u.maximum_heat_flow is not None:
-            maximum_duty = StreamCollection._value_at_idx(u._maximum_heat_flow, idx)
-            if np.isfinite(maximum_duty):
-                Q_ut_max = min(Q_ut_max, maximum_duty)
+        Q_ut_max = min(Q_ut_max, limits[utility_index])
         if Q_ut_max > tol:
             duties[utility_index] = float(Q_ut_max)
             Q_assigned += Q_ut_max
@@ -532,6 +566,15 @@ def _calculate_assigned_utility_duties(
             break
 
     return tuple(duties)
+
+
+def _limit(utility, idx: int | None) -> float:
+    """``utility``'s ``maximum_heat_flow`` (kW) in the period, infinite where
+    it has none."""
+    if utility.maximum_heat_flow is None:
+        return np.inf
+    limit = float(StreamCollection._value_at_idx(utility._maximum_heat_flow, idx))
+    return limit if np.isfinite(limit) else np.inf
 
 
 def _refined(T_segment, H_segment, temperatures):
@@ -752,11 +795,19 @@ def net_assisted_duties(
 def _price_at(utility, idx: int | None, carbon_price: float = 0.0) -> float:
     """``utility``'s price ($/MWh) in one period with its carbon priced in,
     as ``compute_utility_cost`` charges it; a utility with none ranks as
-    free, so temperature alone orders it."""
+    free, so temperature alone orders it. A segmented utility with no duty
+    yet has none of its own: it ranks at its segments' prices, each at the
+    share of the duty it would carry."""
     price = getattr(utility, "_price", None)
     if price is None:
         return 0.0
     price = float(StreamCollection._value_at_idx(price, idx))
+    if utility.has_segments and _duty(utility, idx or 0) <= tol:
+        shares = [share for *_ends, share in _pieces(utility, idx, True, default=None)]
+        price = sum(
+            share * _price_at(segment, idx)
+            for share, segment in zip(shares, utility.segments, strict=True)
+        )
     return price + float(carbon_price) * accounted_emission_factor(utility, idx or 0)
 
 
@@ -880,6 +931,9 @@ AMBIENT_SINK = "_ambient_sink"
 # sink has a limit too, holds its place in price order by period index here:
 # heat goes there first, up to the limit.
 AMBIENT_ORDER = "_ambient_order"
+
+# Refrigeration holds here the indices of the periods it is priced as such in.
+CHILLER = "_chiller"
 
 
 def ambient_sink(cold_utilities, period_idx: int):
