@@ -41,6 +41,7 @@ from ._stagewise.site_utilities import (
     priced_site_balance,
     with_site_cost,
 )
+from ._stagewise.warm_start import start_heat_positions
 from .stage_packing import add_recovery_stage_packing_constraints
 from .stagewise import StageWiseModel
 
@@ -418,15 +419,24 @@ class InternalHeatExchangerNetworkProblem:
 
         Each further try is a new model from the same starting values, with
         the next of ``backend.IPOPT_RETRIES`` under the task's own options.
-        The solves after it keep the task's own options alone.
+        With a stream in segments one try under the task's own options comes
+        first, and every try starts the stream's heats where the seed's
+        duties have them (``start_heat_positions``). The solves after it keep
+        the task's own options alone.
         """
 
         own_options = self.args["solver_options"] or {}
-        if self.solver != "ipopt-pyomo" or "mu_init" in own_options:
+        if self.solver != "ipopt-pyomo":
             return
-        for options in backend.IPOPT_RETRIES:
+        tries = () if "mu_init" in own_options else backend.IPOPT_RETRIES
+        segmented = bool(getattr(self.case, "_piecewise_active_mappings", None))
+        if segmented:
+            tries = ({}, *tries)
+        for options in tries:
             self.args["solver_options"] = {**options, **own_options}
             self._build_stage_wise(model_factories=model_factories)
+            if segmented:
+                start_heat_positions(self.case)
             self.case.optimise(print_output=print_output)
             if self.case.mSuccess == 1:
                 break

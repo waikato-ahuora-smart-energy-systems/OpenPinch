@@ -152,6 +152,20 @@ Heat exchanger networks
   Exchanger records give each unit its own part of the stream and no split
   fraction.
 
+- **Changed results: network evolution works on streams that condense or
+  boil.** Evolution was lost on many designs with a bent stream ("its initial
+  model was not solved") and the design returned its unevolved pinch network. A
+  failed first solve is now tried again with each stream's heat where the
+  starting network has it; a new limit at a bend no longer counts as going
+  round in circles; and the approach at a bend is held against the other
+  stream's temperature beside the bend, not against its outlet, so one
+  exchanger can run along a condensing stream down to the least approach. A
+  hot stream that gives 1,000 kW between 120 and 119 degC beside one cold
+  stream costs 58,596 $/y (89,590 $/y before). Of 59 random cases with bent
+  streams 21 are cheaper, by up to 26 %, none is dearer, and 10 still lose some
+  of their evolutions (44 before). The warning and the error now give the
+  solver's reason. Streams without bends keep their figures.
+
 0.13.1 (2026-12-28)
 -------------------
 

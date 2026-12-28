@@ -90,6 +90,10 @@ def _solve_and_post_process(model, print_output: bool) -> None:
         cuts_pending = add_cuts is not None and bool(add_cuts())
         if not cuts_pending:
             break
+        # The cut makes it another problem: a mapping back in a segment it
+        # left before the cut is not cycling.
+        for mapping in piecewise_mappings:
+            mapping.pop("left_segments", None)
     model.solve_time = total_solve_time
 
     if (

@@ -176,9 +176,11 @@ not tried. Heaters and coolers between stages are not taken out.
 
 On a case with a segmented stream, the stage-wise model evolution works
 on cannot always keep a pinch design's splits on a segment, so an evolved
-network can end dearer than the seed it started from (184,856 against
-124,652 on a three-segment condenser case). The seeds rank with the
-evolved networks, so the cheaper pinch design network is the one selected.
+network can end dearer than the seed it started from. The seeds rank with
+the evolved networks, so the cheaper pinch design network is the one
+selected. An evolution whose starting network finds no solution is tried
+again from that network's own heat positions; one still lost gives a warning
+with the solver's reason, and its seed stays in the ranking.
 
 ``HENS_MIN_EXCHANGER_APPROACH_SHARE`` is the share. It defaults to 0.25, so
 a match of two 5 K streams, held to 10 K in pinch design at a multiplier of

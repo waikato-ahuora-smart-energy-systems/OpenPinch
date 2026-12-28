@@ -100,6 +100,16 @@ def _update_piecewise_active_segments(model) -> bool:
     return changed
 
 
+def start_active_segments(model) -> None:
+    """Move each relaxed mapping to the segment its heat's value lies in."""
+    for mapping in model._piecewise_active_mappings:
+        heat = _values._solver_value(model, mapping["heat_coordinate"])
+        segment = mapping["profile"].segment_index_at_heat(heat)
+        for index, selector in enumerate(mapping["selectors"]):
+            _values._set_value(model, selector, 1.0 if index == segment else 0.0)
+        mapping["active_segment"] = segment
+
+
 def _hold_within(coordinate, lower: float, upper: float) -> None:
     """Bound ``coordinate`` to ``[lower, upper]`` within the bounds it has."""
     if coordinate.lb is not None:

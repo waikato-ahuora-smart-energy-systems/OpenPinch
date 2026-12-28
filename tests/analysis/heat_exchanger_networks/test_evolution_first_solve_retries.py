@@ -9,6 +9,11 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+import pytest
+
+from OpenPinch.analysis.heat_exchanger_networks.models import (
+    problem as problem_module,
+)
 from OpenPinch.analysis.heat_exchanger_networks.models.problem import (
     InternalHeatExchangerNetworkProblem,
 )
@@ -34,7 +39,7 @@ class _Case:
         return self
 
 
-def _evolved(**fields):
+def _evolved(factory=_Case, **fields):
     _Case.solved_with = []
     problem = InternalHeatExchangerNetworkProblem(
         solver_arrays=None,
@@ -43,7 +48,7 @@ def _evolved(**fields):
         **({"solver": "ipopt-pyomo", "solver_options": {"max_iter": 50}} | fields),
     )
     return problem.get_solution(
-        print_output=False, evolution=True, model_factories={"stagewise": _Case}
+        print_output=False, evolution=True, model_factories={"stagewise": factory}
     )
 
 
@@ -56,6 +61,30 @@ def test_an_evolution_whose_first_solve_fails_returns_a_network(monkeypatch):
     # The tries are those of a duty optimisation, kept beside the solver.
     tries = ({}, *backend.IPOPT_RETRIES)
     assert _Case.solved_with == [{**options, "max_iter": 50} for options in tries]
+
+
+@pytest.mark.parametrize("yours", [{}, {"mu_init": 0.1}])
+def test_a_stream_in_segments_is_first_tried_again_from_its_seeds_heats(
+    monkeypatch, yours
+):
+    # The model's own start spreads each stream's heat evenly over its stages.
+    placed = []
+
+    class Bent(_Case):
+        def __init__(self, **kwargs) -> None:
+            super().__init__(**kwargs)
+            self._piecewise_active_mappings = [{}]
+
+        def optimise(self, print_output=False) -> None:
+            self.solved_with.append(self.solver_options)
+            self.mSuccess = int(self in placed)
+
+    monkeypatch.setattr(problem_module, "start_heat_positions", placed.append)
+
+    case = _evolved(factory=Bent, solver_options={"max_iter": 50, **yours})
+
+    assert (case.mSuccess, case.solver_options) == (1, {"max_iter": 50, **yours})
+    assert _Case.solved_with == [{"max_iter": 50, **yours}] * 2
 
 
 def test_only_a_failed_ipopt_solve_with_no_mu_init_of_yours_is_tried_again(
