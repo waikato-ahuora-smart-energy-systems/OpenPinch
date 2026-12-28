@@ -433,6 +433,24 @@ def test_a_site_short_of_a_steam_buys_the_least_a_linear_programme_finds(seed):
             id="a limit below a dear main",
         ),
         pytest.param({"Town": {"price": -10.0}}, id="an outlet that pays"),
+        pytest.param(
+            {
+                "HPS": {"price": 60.0},
+                "MPS": {
+                    "type": "Hot",
+                    "t_supply": 240.0,
+                    "t_target": 120.0,
+                    "price": 25.0,
+                },
+                "HW": {
+                    "type": "Hot",
+                    "t_supply": 120.0,
+                    "t_target": 70.0,
+                    "price": 20.0,
+                },
+            },
+            id="hot oil and hot water",
+        ),
     ],
 )
 def test_a_site_is_settled_at_the_least_its_processes_leave(changes, seed):
@@ -445,6 +463,22 @@ def test_a_site_is_settled_at_the_least_its_processes_leave(changes, seed):
         utility.update(changes.get(utility["name"], {}))
 
     target = _problem(**case).target.total_site_heat_integration()
+
+    least = least_site_bill(case, own_recovery=True)
+    assert float(target.utility_cost) == pytest.approx(least, rel=1e-6, abs=1e-6)
+
+
+@pytest.mark.parametrize("seed", [2, 6, 9])
+def test_a_process_buys_sloping_utilities_at_the_least_cost(seed):
+    # Filling the cheapest first cost up to 22.50 $/h more on these (S2.3).
+    case = _three_processes(seed)
+    case["streams"] = [stream | {"zone": "P0"} for stream in case["streams"][:5]]
+    by_name = {utility["name"]: utility for utility in case["utilities"]}
+    by_name["HPS"].update(price=60.0)
+    by_name["MPS"].update(type="Hot", t_supply=240.0, t_target=120.0, price=25.0)
+    by_name["HW"].update(type="Hot", t_supply=120.0, t_target=70.0, price=20.0)
+
+    target = _problem(**case).target.direct_heat_integration()
 
     least = least_site_bill(case, own_recovery=True)
     assert float(target.utility_cost) == pytest.approx(least, rel=1e-6, abs=1e-6)

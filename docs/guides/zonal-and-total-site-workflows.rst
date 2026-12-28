@@ -84,6 +84,10 @@ settles the site as one:
    cooler, then the default ``CU``. A chiller does not take over from a cooler
    at its limit, and a warning names what each costs.
 
+Where a main slopes (hot oil, hot water, flue gas) the processes and the mains
+are settled together at the least cost, since what one process takes from such
+a main changes what is left for the others.
+
 Its utility levels can differ from those in the process rows. No steam is
 bought to be sold: where an outlet such as district heating pays more than
 steam costs, the site is still served first, and a warning gives its bill

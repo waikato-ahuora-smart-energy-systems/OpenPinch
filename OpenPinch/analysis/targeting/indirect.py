@@ -23,10 +23,11 @@ from ...domain.targets import IndirectIntegrationTarget, SubzoneAggregateTarget
 from ...domain.value import Value
 from ...domain.zone import Zone
 from ..numerics import get_period_index
-from ..settlement import net_heat
+from ..settlement import least_site_cost, net_heat
 from .cascade import get_process_heat_cascade
 from .direct import _create_net_hot_and_cold_stream_collections_for_site_analysis
 from .utilities import (
+    CHILLER,
     _apply_utility_duties,
     _calculate_utility_duties_for_load_profiles,
     _net_assisted_utilities,
@@ -34,6 +35,8 @@ from .utilities import (
     compute_utility_cost,
     compute_utility_emissions,
     is_default_utility,
+    process_demand,
+    site_mains,
     target_utilities_for_load_profiles,
 )
 
@@ -159,11 +162,11 @@ def compute_indirect_integration_targets(
     """
     idx, sid = get_period_index(period_ids=zone.period_ids, args=args)
     s_tzt = zone.targets[TargetType.SA.value]
-    duties, (hot_utilities, cold_utilities) = _cheapest_settlement(zone, idx)
+    children, (hot_utilities, cold_utilities) = _cheapest_settlement(zone, idx)
     net_hot_streams, net_cold_streams = _reconstruct_subzone_direct_profiles(
         zone,
         args,
-        duties=duties,
+        children=children,
     )
     if len(net_hot_streams) == 0 and len(net_cold_streams) == 0:
         return None
@@ -183,7 +186,7 @@ def compute_indirect_integration_targets(
         )
     )
     # The subzones' utility use and generation.
-    pooled_hot, pooled_cold = _pooled_utilities(zone, idx, duties)
+    pooled_hot, pooled_cold = _added_up(zone, children, idx)
     # Apply the problem table algorithm to subzone utility use
     pt.update(
         **_build_site_utility_profile(
@@ -256,14 +259,16 @@ def compute_indirect_integration_targets(
 
 def _cheapest_settlement(
     zone: Zone, idx: int | None
-) -> tuple[_Duties, tuple[StreamCollection, StreamCollection]]:
-    """The children's duties the zone settles, and what it buys and sends out.
+) -> tuple[list[tuple], tuple[StreamCollection, StreamCollection]]:
+    """The (hot, cold) utilities of each child that the zone settles, and those
+    it buys and sends out.
 
     By temperature processes recover the most heat from each other; what they
     lack is then bought for the site as a whole. Sites each hold their limits
     themselves, so by temperature they can buy dearer steam than their own
     results do: a zone of sites takes the cheaper of the two (by temperature
-    whatever it costs where ``DIRECT_UTILITY_ORDER`` says so).
+    whatever it costs where ``DIRECT_UTILITY_ORDER`` says so). Where a main
+    slopes, so may one of least cost (``_least_cost_settlement``).
     """
     by_price = zone.config.direct.utility_order == "price"
     carbon_price = zone.config.costing.carbon_price
@@ -271,14 +276,98 @@ def _cheapest_settlement(
     if by_price and _processes_and_sites(zone)[1]:
         ways.append(_Duties.OWN)
     settled = [
-        (way, _settled(zone, idx, way, by_price=by_price, carbon_price=carbon_price))
+        (
+            _children_utilities(zone, idx, way),
+            _settled(zone, idx, way, by_price=by_price, carbon_price=carbon_price),
+        )
         for way in ways
     ]
+    if by_price:
+        sloping = _least_cost_settlement(zone, idx, settled[0][1], carbon_price)
+        if sloping is not None:
+            return sloping
     return min(
         settled,
         key=lambda one: round(
             compute_utility_cost(*one[1], period_idx=idx, carbon_price=carbon_price), 6
         ),
+    )
+
+
+# A utility over a wider span than this (K) slopes; steam at 250 to 249 degC
+# is one level.
+_LEVEL_SPAN = 1.0 + 1e-6
+
+
+def _least_cost_settlement(
+    zone: Zone, idx: int | None, filled: tuple, carbon_price: float
+):
+    """The settlement of least cost where a main of the site slopes and it costs
+    less than the ``filled`` one; else None.
+
+    Taking each process by temperature and then the cheapest main first costs
+    the least for mains at one level. Hot oil or hot water uses up driving force
+    over its range, so which main each process uses matters, and a linear
+    programme settles the processes and the site at once
+    (``least_site_cost``). Not for a zone of sites, which settle their own, nor
+    with assisted heat transfer, whose duties are netted of a loop.
+    """
+    processes, sites = _processes_and_sites(zone)
+    mains = (*zone.hot_utilities, *zone.cold_utilities)
+    slopes = any(
+        high - low > _LEVEL_SPAN for low, high in (_span(u, idx) for u in mains)
+    )
+    if sites or not processes or not slopes or zone.config.direct.assisted_ht_enabled:
+        return None
+    targets = [child.targets[TargetType.DI.value] for child in processes]
+    hot = site_mains(filled[0], idx, carbon_price, is_hot=True)
+    cold = site_mains(filled[1], idx, carbon_price, is_hot=False)
+    if any(np.isfinite(main.limit) for main in cold):
+        # A chiller does not take over from a cooler at its limit.
+        cold = [
+            main._replace(limit=min(main.limit, float(utility.heat_flow[idx])))
+            if (idx or 0) in getattr(utility, CHILLER, ())
+            else main
+            for main, utility in zip(cold, filled[1], strict=True)
+        ]
+    best = least_site_cost(
+        [
+            (
+                process_demand(target, target.hot_utilities, idx, is_hot=True),
+                process_demand(target, target.cold_utilities, idx, is_hot=False),
+            )
+            for target in targets
+        ],
+        hot,
+        cold,
+    )
+    if best is None:
+        return None
+    costs = [main.cost for main in (*hot, *cold)]
+    spent, least = (
+        float(np.dot(costs, duties))
+        for duties in (
+            [float(u.heat_flow[idx]) for side in filled for u in side],
+            np.concatenate(best[-1]),
+        )
+    )
+    total = sum(float(np.sum(uses)) for uses, _raises in best[:-1])
+    if least >= spent - 1e-6 * max(map(abs, costs)) * max(total, 1.0):
+        return None
+
+    def carrying(utilities, duties) -> StreamCollection:
+        return _apply_utility_duties(deepcopy(utilities), tuple(duties), idx=idx)
+
+    children = [
+        (
+            carrying(target.hot_utilities, uses),
+            carrying(target.cold_utilities, raises),
+        )
+        for target, (uses, raises) in zip(targets, best[:-1], strict=True)
+    ]
+    return children, (
+        carrying(filled[0], best[-1][0]),
+        carrying(filled[1], best[-1][1]),
     )
 
 
@@ -324,15 +413,16 @@ def _reconstruct_subzone_direct_profiles(
     zone: Zone,
     args: dict | None = None,
     *,
-    duties: _Duties = _Duties.OWN,
+    children: list[tuple] | None = None,
 ) -> tuple[StreamCollection, StreamCollection]:
     """Build one Total Site layer from immediate-child Direct targets.
 
     A zone's ``net_hot_streams`` and ``net_cold_streams`` belong to its own
     Direct Integration target. Indirect targeting therefore reconstructs fresh
-    child profiles from the child targets, against the utility ``duties`` the
-    site balances, and stores them in the zone's dedicated immediate-subzone
-    collections. The zone's own Direct Integration profiles remain
+    child profiles from the child targets, against the (hot, cold) utilities of
+    each of the ``children`` the site balances (their own by default), and
+    stores them in the zone's dedicated immediate-subzone collections. The
+    zone's own Direct Integration profiles remain
     independent.
     """
     if not zone.subzones:
@@ -346,10 +436,13 @@ def _reconstruct_subzone_direct_profiles(
     net_hot_streams = zone.subzone_net_hot_streams
     net_cold_streams = zone.subzone_net_cold_streams
 
-    for subzone in zone.subzones.values():
-        # The utilities the site pools, so that its process and utility
-        # profiles are of one balance.
-        hot_utilities, cold_utilities = _child_utilities(subzone, period_idx, duties)
+    if children is None:
+        children = _children_utilities(zone, period_idx, _Duties.OWN)
+    # The utilities the site pools, so that its process and utility profiles
+    # are of one balance.
+    for subzone, (hot_utilities, cold_utilities) in zip(
+        zone.subzones.values(), children, strict=True
+    ):
         if _child_site_target(subzone) is not None:
             # A child Site takes part through its own Total Site result:
             # its cold utilities give heat and its hot utilities take it

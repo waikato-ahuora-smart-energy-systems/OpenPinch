@@ -10,6 +10,7 @@ Deterministic engineering calculations that sit between the domain model (`OpenP
 - `HX_Eff`, `HX_NTU`, `CalcAreaUE`, `MultiPassEff`, `MultiPassNTU`, `CrossflowUnmixedEff1`, `CrossflowUnmixedEff2`, `HX_NTU_Numerical`, `eNTU_slope_Numerical`, `Coth` (`heat_transfer.py`): effectiveness-NTU relations for the `HeatExchangerTypes` arrangements.
 - `get_period_index`, `delta_vals`, `delta_with_zero_at_start`, `linear_interpolation`, `interp_with_plateaus`, `make_monotonic`, `g_ineq_penalty`, `optional_float`, `is_finite_number` (`numerics.py`): period resolution, differences, interpolation and penalty helpers.
 - `net_heat(uses, raises)` (`settlement.py`): the heat still wanted below, and still on offer above, each temperature once the heat levels of a site have served each other.
+- `least_cost(demand, costs, limits)`, `least_site_cost(processes, hot, cold)`, `Demand`, `Main` (`settlement.py`): the utility duties of least cost for one side of a process, and for the processes and mains of a site together, as linear programmes; None where the utilities cannot serve them.
 - `supported_workers(requested)` (`parallelism.py`): returns 1 on Emscripten, otherwise the requested worker count.
 - Subdirectories:
   - [energy_transfer](./energy_transfer/README.md): energy transfer diagram and surplus/deficit table.

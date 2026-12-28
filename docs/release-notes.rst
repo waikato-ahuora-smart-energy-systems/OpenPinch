@@ -31,6 +31,16 @@ Changed results
   the site is served first, and a warning gives its bill and the one with
   steam bought and the heat sold (-22.50 against -27.50 $/h on one site, which
   reported the second).
+- Hot oil, hot water, flue gas and other utilities that slope are bought at the
+  least total cost, on a process and on a site. The cheapest was used first,
+  which could leave a dearer one no temperature difference to work with: 32.00
+  $/h where 23.43 is right on one process, and up to 44 % too much on others.
+  Utilities at one level do not change, and no packaged sample case does.
+- Cooling water still returns at the temperature it was given. A target now
+  warns when that is hotter than any heat on offer, so the water takes none
+  and a dearer cooler does its work: a return of 32.5 C for 32.0 can turn a
+  bill of 5.00 $/h into 78.50. The packaged ``dairy_chilling_multiperiod.json``
+  warns of 58 kW in its ``turndown`` period.
 - A segmented utility with no duty yet is ranked at the price of its segments;
   it counted as free in a residual utility case.
 

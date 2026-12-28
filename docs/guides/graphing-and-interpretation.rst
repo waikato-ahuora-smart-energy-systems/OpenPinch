@@ -89,9 +89,14 @@ the hottest cold one. ``"temperature"`` always goes by
 temperature, whatever the prices. They differ when a hotter utility is the
 cheaper one: on ``pulp_mill.json`` with HPS priced at $1/MWh, ordering by price
 takes all 155,529 kW of heating from HPS, and ordering by temperature gives
-the first 4,381 kW of it to LPS. A Total Site target lets the steam its
-processes raise serve the site first and buys the rest in this order
-(:doc:`zonal-and-total-site-workflows`).
+the first 4,381 kW of it to LPS. Hot oil, hot water or flue gas cools as it
+gives heat, so a cheap one used first can leave a dearer one no temperature
+difference to work with; by price the duties are then those of least total
+cost. Each utility keeps the supply and return temperatures it was given.
+Cooling water that returns hotter than any heat on offer therefore takes
+none, and a warning says what goes to a dearer cooler instead. A Total Site
+target lets the steam its processes raise serve the site first and buys the
+rest in this order (:doc:`zonal-and-total-site-workflows`).
 
 ``DIRECT_BALANCED_CC_ENABLED`` set to ``False`` skips the balanced composite
 curves, which include the utilities, when only targets are wanted. Area and

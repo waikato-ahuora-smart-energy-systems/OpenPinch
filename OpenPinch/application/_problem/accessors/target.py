@@ -28,7 +28,10 @@ from ....analysis.heat_pumps.performance_maps.targeting import (
     normalize_hpr_simulation_backend,
 )
 from ....analysis.parallelism import supported_workers
-from ....analysis.targeting.utilities import warn_on_default_utility_duty
+from ....analysis.targeting.utilities import (
+    warn_on_cooling_water_without_duty,
+    warn_on_default_utility_duty,
+)
 from ....contracts.hpr import (
     BraytonCycleOptions,
     CarnotCycleOptions,
@@ -692,6 +695,7 @@ class TargetAccessor:
             )
         zones = {item.address: item for item in self._problem._walk_zone_tree(root)}
         warn_on_default_utility_duty([result], zones=zones)
+        warn_on_cooling_water_without_duty([result])
         # Options the method selects itself (HPR_TYPE, ORC_MODEL and
         # _free_level_counts) cannot be passed back to it, so a replay leaves
         # them to the method.
@@ -931,6 +935,7 @@ class TargetAccessor:
         warn_on_default_utility_duty(
             selected.targets.values(), zones={selected.address: selected}
         )
+        warn_on_cooling_water_without_duty(selected.targets.values())
         self._problem._record_target_run(
             "all_heat_integration",
             options={**config_overrides, **runtime},
