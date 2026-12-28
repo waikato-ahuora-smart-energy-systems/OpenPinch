@@ -180,8 +180,6 @@ TABLE: dict[str, dict[str, tuple[str, ...]]] = {
     "exergy": {},
     "energy_transfer": {},
     "utility_placement": {
-        # Row S3.4: it searches first and fails afterwards.
-        "Final utility allocation differs": ("region", "community"),
         # Row S7.5, both: it fails on a process that is the whole case, and
         # does not find a unit that every other call finds.
         "Utility allocation adapter failed": ("process",),

@@ -283,7 +283,9 @@ EXPECTED_WARNINGS: dict[str, tuple[str, ...]] = {
         "is outside its range",
         "predicts an isentropic efficiency of",
     ),
-    "19_utility_placement_optimisation.ipynb": ("has no price",),
+    "19_utility_placement_optimisation.ipynb": (
+        "is hot enough for the placed level hot_iso_1",
+    ),
     "20_heat_pump_network_design.ipynb": (
         "stopped at its 50 evaluation budget",
         "to the process's limit",
