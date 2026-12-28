@@ -14,7 +14,8 @@ Heat exchanger networks
   154,436 $/y, as with it listed once (156,756 before), and with a 50 kW
   stream that only steam can heat 164,367 (164,785 before). Together with the
   next entry, a default design of one process with several utility levels a
-  side takes about twice the run time on average and up to 6 times.
+  side takes 2.2 times the processor time on average (30 random cases, 153 to
+  338 s in all) and 6.5 times at most (7.7 to 50 s).
 - A design that places its utilities by price, as one of a single process does,
   runs several levels one after another along a stream after its last match, as
   the guide says it does. The pinch design drew its matches before it placed
@@ -28,8 +29,11 @@ Heat exchanger networks
   design of that case costs 276,143 $/y (410,687 before) and its default design
   228,328 (360,132 before). Of 150 random pinch designs with several levels a
   side 76 are cheaper than before and none is dearer; they cost 8 % less on
-  average and 66 % at most. One utility a side gives the network it gave
-  before.
+  average and 66 % at most, and take 79 s in all for 56, the slowest 2.2 s for
+  0.14. Of 30 random default designs 14 are cheaper and none is dearer. The
+  search starts from other networks, though, and can end slightly dearer: it
+  did by 0.35 % in one of the 30 when the further stages were added. One
+  utility a side gives the network it gave before.
 - A case whose given utilities cannot serve all of its target gets a network.
   Its target puts the rest on the default hot or cold utility, and a design
   left that one out and failed. It now takes the rest from the default at the
