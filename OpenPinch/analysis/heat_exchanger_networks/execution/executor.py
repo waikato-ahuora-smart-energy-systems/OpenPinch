@@ -26,6 +26,7 @@ from ..models.problem import InternalHeatExchangerNetworkProblem
 from ..reporting.ranking import held_utility_levels
 from ..results.record import admit, recording_active
 from ..site.levels import site_utility_system, utility_capacities
+from ..site.sales import with_sale_limits
 from ..solver.arrays import (
     PreparedSolverArrays,
     annual_cost_scales,
@@ -599,11 +600,7 @@ class LocalSynthesisExecutor:
             site_utility_system=(
                 None
                 if site_processes is None
-                else site_utility_system(
-                    arrays,
-                    capacities=utility_capacities(problem.master_zone),
-                    letdown_price=_site_letdown_price(problem.master_zone.config),
-                )
+                else _site_utility_system(problem.master_zone, task, arrays)
             ),
         )
         # A seeded task has no parent problem to take its levels from: its
@@ -1222,6 +1219,21 @@ def _stage_packed_stagewise_factory():
     from ..models.packed_stagewise import StagePackedStageWiseModel
 
     return StagePackedStageWiseModel
+
+
+def _site_utility_system(site, task, arrays):
+    """The site's utility levels for ``task``, its paying outlets limited to
+    what the loads of the task's seed leave over (``site_loads``)."""
+
+    system = site_utility_system(
+        arrays,
+        capacities=utility_capacities(site),
+        letdown_price=_site_letdown_price(site.config),
+    )
+    loads = task.settings.get("site_loads")
+    if loads is None:
+        return system
+    return with_sale_limits(system, loads, arrays, task.settings["site_processes"])
 
 
 def _site_letdown_price(config) -> float:

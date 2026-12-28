@@ -91,6 +91,29 @@ def test_a_level_gives_out_no_more_than_its_limit():
     assert balance.operating_cost == pytest.approx(1600.0, abs=1e-5)
 
 
+def test_a_paying_outlet_pays_for_no_more_than_its_credit_capacity():
+    """500 kW go to district heating at 45 $/MWh, but only 50 kW of it is
+    left over on the site: the rest goes there for nothing."""
+    levels = SiteUtilityLevels(
+        levels=(
+            SiteUtilityLevel(
+                name="DH",
+                kind="cold",
+                t_high=(80.0,),
+                t_low=(60.0,),
+                dump_price=(-45.0,),
+                credit_capacity=(50.0,),
+            ),
+        )
+    )
+
+    balance = balance_of_loads(levels, {}, {"DH": (500.0,)})
+
+    assert balance.level("DH").dump == pytest.approx(500.0, abs=1e-6)
+    assert balance.level("DH").unsold == pytest.approx(450.0, abs=1e-6)
+    assert balance.operating_cost == pytest.approx(-2250.0, abs=1e-4)
+
+
 def test_loads_no_level_can_take_name_the_limits_in_their_way():
     levels = SiteUtilityLevels(
         levels=(

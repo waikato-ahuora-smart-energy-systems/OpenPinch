@@ -18,6 +18,7 @@ from ....domain.enums import HeatExchangerKind
 from ....domain.heat_exchanger_network import HeatExchangerNetwork
 from ..indexing import ordered_mapping_keys
 from ..reporting.ranking import holds_utility_levels
+from .sales import utility_loads
 
 
 class NoSiteRecoveryError(ValueError):
@@ -348,7 +349,12 @@ def _seed(
             "site_processes": {
                 process: process_level_duties(network)
                 for process, network in networks.items()
-            }
+            },
+            # What tells the heat the site has left to sell (``sales.py``):
+            # the seed keeps no heater or cooler at a stream's end.
+            "site_loads": [
+                load for network in networks.values() for load in utility_loads(network)
+            ],
         },
     )
 

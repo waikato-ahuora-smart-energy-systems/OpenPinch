@@ -202,6 +202,7 @@ def move_seed(case: "PinchProblem", network):
     heaters and coolers (as a site seed keeps them, so a stream keeps a
     stage for each level between its matches), with each process's level
     duties re-targeted at ``case``'s levels."""
+    from ...analysis.heat_exchanger_networks.site.sales import utility_loads
     from ...analysis.heat_exchanger_networks.site.seeds import (
         _multiplier,
         _recovery,
@@ -216,7 +217,10 @@ def move_seed(case: "PinchProblem", network):
         method="site_pinch_design",
         stage_count=network.stage_count,
         summary_metrics={"dt_cont_multiplier": multiplier, "site_seed": "level_move"},
-        source_metadata={"site_processes": level_duties(case, multiplier)},
+        source_metadata={
+            "site_processes": level_duties(case, multiplier),
+            "site_loads": utility_loads(network),
+        },
     )
 
 

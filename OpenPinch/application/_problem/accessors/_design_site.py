@@ -20,6 +20,7 @@ from ._design_common import (
     default_utilities_beside_given,
     inner_design_runs,
     warned_of_default_utilities,
+    warned_of_unsold_heat,
 )
 
 # Ranked networks each process offers a site design: enough to hold its best
@@ -174,7 +175,7 @@ class _SiteDesign:
                     ),
                     placement="utility",
                 )
-            return warned_of_default_utilities(view)
+            return warned_of_unsold_heat(warned_of_default_utilities(view))
         hens = self._effective_hens(options)
         levels = hens.site_levels if levels is None else levels
         if levels == "given":
@@ -197,7 +198,7 @@ class _SiteDesign:
                 )
             with evolution_deadline(wall_deadline), inner_design_runs():
                 view = self._site_design(width=width, depth=depth, options=options)
-            return warned_of_default_utilities(view)
+            return warned_of_unsold_heat(warned_of_default_utilities(view))
         if levels != "placed":
             raise ValueError('levels must be "given" or "placed".')
         deadline = (
@@ -257,19 +258,18 @@ class _SiteDesign:
             results.design = (
                 winner.view.result.model_copy(deep=True) if winner.given else previous
             )
-        return warned_of_default_utilities(
-            level_sweep_view(
-                self._problem,
-                runs,
-                settings={
-                    **dict(options or {}),
-                    "HENS_SITE_LEVELS": "placed",
-                    "HENS_SITE_LEVEL_COUNTS": list(counts),
-                    "placement": dict(placement or {}),
-                    "HENS_SITE_LEVEL_MOVES": [move.row() for move in moves],
-                },
-            )
+        view = level_sweep_view(
+            self._problem,
+            runs,
+            settings={
+                **dict(options or {}),
+                "HENS_SITE_LEVELS": "placed",
+                "HENS_SITE_LEVEL_COUNTS": list(counts),
+                "placement": dict(placement or {}),
+                "HENS_SITE_LEVEL_MOVES": [move.row() for move in moves],
+            },
         )
+        return warned_of_unsold_heat(warned_of_default_utilities(view))
 
     def _site_design(self, *, width, depth, options) -> HeatExchangerNetworkDesignView:
         """The site design with the case's utilities (``levels="given"``)."""
@@ -476,7 +476,7 @@ class _SiteDesign:
                     letdown_price=_site_letdown_price(config),
                 )
             try:
-                priced_network = priced_by_site_balance(network, system)
+                priced_network = priced_by_site_balance(network, system, arrays)
             except ValueError:
                 if skip_unbalanced:
                     continue

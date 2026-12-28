@@ -18,7 +18,7 @@ for its net utility use. There is no separate accounting problem.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from ....contracts.synthesis.site import (
@@ -34,7 +34,8 @@ class SiteBalancePeriod:
 
     ``use`` and ``generation`` are the model's expressions per level;
     ``imports`` and ``dumps`` map a level index to its variable, ``flows`` a
-    ``(hotter, colder)`` pair to its letdown variable. ``hot_cost`` is what
+    ``(hotter, colder)`` pair to its letdown variable, ``unsold`` a paying
+    level to the part of its dump that earns no credit. ``hot_cost`` is what
     the imports cost, ``cold_cost`` the dumps and letdowns.
     """
 
@@ -46,6 +47,7 @@ class SiteBalancePeriod:
     flows: dict[tuple[int, int], Any]
     hot_cost: Any
     cold_cost: Any
+    unsold: dict[int, Any] = field(default_factory=dict)
 
 
 def letdowns(levels: SiteUtilityLevels, n: int) -> list[tuple[int, int]]:
@@ -78,6 +80,7 @@ def add_site_balance(
     items = levels.levels
     imports = {}
     dumps = {}
+    unsold = {}
     for i, level in enumerate(items):
         if level.imports:
             capacity = level.import_capacity
@@ -92,6 +95,10 @@ def add_site_balance(
             # crediting it would let the site buy steam to sell it.
             if level.dump_price[n] < 0.0:
                 m.Equation(dumps[i] <= generation[i])
+                most = _credit_limit(level, n)
+                if most is not None:
+                    unsold[i] = m.Var(value=0.0, lb=0.0)
+                    m.Equation(dumps[i] - unsold[i] <= most)
     flows = {pair: m.Var(value=0.0, lb=0.0) for pair in letdowns(levels, n)}
     for i in range(len(items)):
         out = [flow for (h, _low), flow in flows.items() if h == i]
@@ -104,6 +111,8 @@ def add_site_balance(
     cold_cost = sum(items[i].dump_price[n] * var for i, var in dumps.items()) + sum(
         levels.letdown_price * flow for flow in flows.values()
     )
+    if unsold:
+        cold_cost -= sum(items[i].dump_price[n] * var for i, var in unsold.items())
     return SiteBalancePeriod(
         period_idx=n,
         use=tuple(use),
@@ -113,6 +122,7 @@ def add_site_balance(
         flows=flows,
         hot_cost=hot_cost,
         cold_cost=cold_cost,
+        unsold=unsold,
     )
 
 
@@ -122,6 +132,7 @@ def period_cost(levels: SiteUtilityLevels, block: SiteBalancePeriod) -> tuple:
     items = levels.levels
     hot = sum(items[i].import_price[n] * _value(v) for i, v in block.imports.items())
     cold = sum(items[i].dump_price[n] * _value(v) for i, v in block.dumps.items())
+    cold -= sum(items[i].dump_price[n] * _value(v) for i, v in block.unsold.items())
     cold += sum(levels.letdown_price * _value(f) for f in block.flows.values())
     return float(hot), float(cold)
 
@@ -141,6 +152,7 @@ def solved_balance(
         for i, level in enumerate(levels.levels):
             imported = _value(block.imports[i]) if i in block.imports else 0.0
             dump = _value(block.dumps[i]) if i in block.dumps else 0.0
+            unsold = _value(block.unsold[i]) if i in block.unsold else 0.0
             letdown_in = sum(
                 _value(f) for (_h, low), f in block.flows.items() if low == i
             )
@@ -149,7 +161,7 @@ def solved_balance(
             )
             cost = (
                 (level.import_price[n] * imported if level.imports else 0.0)
-                + (level.dump_price[n] * dump if level.dumps else 0.0)
+                + (level.dump_price[n] * (dump - unsold) if level.dumps else 0.0)
                 + levels.letdown_price * letdown_in
             )
             period_rows.append(
@@ -163,6 +175,7 @@ def solved_balance(
                     letdown_out=letdown_out,
                     dump=dump,
                     cost=float(cost),
+                    unsold=unsold,
                 )
             )
         rows += period_rows
@@ -170,6 +183,11 @@ def solved_balance(
         hot.append(sum(row.imported for row in period_rows))
         cold.append(sum(row.dump for row in period_rows))
     weights = [float(levels.period_weights[block.period_idx]) for block in blocks]
+    unsold_credit = -sum(
+        weight * levels.levels[i].dump_price[block.period_idx] * _value(heat)
+        for weight, block in zip(weights, blocks, strict=True)
+        for i, heat in block.unsold.items()
+    )
     return UtilitySystemBalance(
         balances=tuple(rows),
         period_costs=tuple(period_costs),
@@ -177,6 +195,7 @@ def solved_balance(
         / sum(weights),
         hot_utility=tuple(hot),
         cold_utility=tuple(cold),
+        unsold_credit=unsold_credit / sum(weights),
     )
 
 
@@ -227,6 +246,10 @@ def balance_of_loads(
                 if level.dump_price[n] < 0.0:
                     net = max(raised[i] - used[i], 0.0)
                     bound = net if bound is None else min(net, bound)
+                    most = _credit_limit(level, n)
+                    if most is not None and most < bound:
+                        columns.append(("unsold", i, 0.0, bound - most))
+                        bound = most
                 columns.append(("dump", i, level.dump_price[n], bound))
         columns += [
             ("flow", pair, levels.letdown_price, None) for pair in letdowns(levels, n)
@@ -236,7 +259,7 @@ def balance_of_loads(
         for c, (kind, key, _price, _bound) in enumerate(columns):
             if kind == "import":
                 rows[key][c] = -1.0
-            elif kind == "dump":
+            elif kind in ("dump", "unsold"):
                 rows[key][c] = 1.0
             else:
                 hotter, colder = key
@@ -273,13 +296,23 @@ def balance_of_loads(
                 use=tuple(used),
                 generation=tuple(raised),
                 imports={k: v for (kind, k), v in values.items() if kind == "import"},
-                dumps={k: v for (kind, k), v in values.items() if kind == "dump"},
+                dumps={
+                    k: v + values.get(("unsold", k), 0.0)
+                    for (kind, k), v in values.items()
+                    if kind == "dump"
+                },
+                unsold={k: v for (kind, k), v in values.items() if kind == "unsold"},
                 flows={k: v for (kind, k), v in values.items() if kind == "flow"},
                 hot_cost=0.0,
                 cold_cost=0.0,
             )
         )
     return solved_balance(levels, blocks)
+
+
+def _credit_limit(level, n: int) -> float | None:
+    """How much of ``level``'s dump earns its credit in period ``n``."""
+    return None if level.credit_capacity is None else level.credit_capacity[n]
 
 
 def _load(loads: Mapping[str, Sequence[float]], level: str, n: int) -> float:

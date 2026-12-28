@@ -89,13 +89,14 @@ class NetworkEmissions:
             # A site network emits for what it buys into each level and
             # dumps from it, net of steam it raises and reuses or lets down:
             # the basis it is costed on (``site/levels.py:priced_by_site_balance``).
+            # Heat a paying outlet takes for nothing (``unsold``) counts nothing.
             for row in balance.balances:
                 period = (
                     periods[row.period_idx] if row.period_idx < len(periods) else None
                 )
                 for prefix, flow in (
                     (HOT_PREFIX, row.imported),
-                    (COLD_PREFIX, row.dump),
+                    (COLD_PREFIX, row.dump - row.unsold),
                 ):
                     utility = level_utility(row.level, prefix, factors_by_name)
                     factors = factors_by_name.get(utility, ())

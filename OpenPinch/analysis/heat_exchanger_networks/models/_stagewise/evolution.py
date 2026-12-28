@@ -848,6 +848,7 @@ def _adopt_site_balance(owner, best_model) -> None:
             (block.imports, other.imports),
             (block.dumps, other.dumps),
             (block.flows, other.flows),
+            (block.unsold, other.unsold),
         ):
             for key, variable in mine.items():
                 if key in theirs:
