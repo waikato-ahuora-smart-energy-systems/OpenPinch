@@ -45,8 +45,11 @@ Objectives (all multi-period aware, weighted by period weights):
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from typing import Any, NamedTuple
+from typing import Any
 
+from ._base.utility_caps import (
+    utility_limits as utility_limits,
+)
 from ._fixed_structure.equations import (
     build_fixed_structure_equations,
 )
@@ -84,30 +87,15 @@ from ._fixed_structure.spec import (
     RecoveryMatch as RecoveryMatch,
 )
 from ._fixed_structure.spec import (
+    SolveTry as SolveTry,
+)
+from ._fixed_structure.spec import (
     UtilityMatch as UtilityMatch,
 )
 from ._fixed_structure.start import (
     initial_point as initial_point,
 )
 from .base import BaseHeatExchangerNetworkModel
-
-
-class SolveTry(NamedTuple):
-    """How one try of a solve on segmented streams is set up.
-
-    ``margin`` (K) widens the limits of the temperatures at the boundaries
-    inside an exchanger beyond their stream's own range: Ipopt can stop at a
-    limit that the answer touches. ``positions_started`` starts each
-    boundary's place along the duty where the start temperatures put it, not
-    at 0 kW. ``area_slack`` widens an installed area by that share: a unit
-    rated at its design area has no room at its cap, which Ipopt can find
-    infeasible; verification accepts areas 1e-4 short.
-    """
-
-    margin: float = 0.0
-    positions_started: bool = False
-    area_slack: float = 1e-6
-
 
 # The tries after a failed first one. Of 388 random networks rated at their
 # own areas the first try missed 94; 11 are left after these.

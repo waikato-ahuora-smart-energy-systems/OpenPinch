@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from typing import NamedTuple
 
 FIXED_STRUCTURE_GOALS = frozenset(
     {"total utility", "utility cost", "total area", "total cost", "rating", "retrofit"}
@@ -38,6 +39,23 @@ class UtilityMatch:
     stream: int
     utility: int
     after_stage: int
+
+
+class SolveTry(NamedTuple):
+    """How one try of a solve on segmented streams is set up.
+
+    ``margin`` (K) widens the limits of the temperatures at the boundaries
+    inside an exchanger beyond their stream's own range: Ipopt can stop at a
+    limit that the answer touches. ``positions_started`` starts each
+    boundary's place along the duty where the start temperatures put it, not
+    at 0 kW. ``area_slack`` widens an installed area by that share: a unit
+    rated at its design area has no room at its cap, which Ipopt can find
+    infeasible; verification accepts areas 1e-4 short.
+    """
+
+    margin: float = 0.0
+    positions_started: bool = False
+    area_slack: float = 1e-6
 
 
 @dataclass(frozen=True)

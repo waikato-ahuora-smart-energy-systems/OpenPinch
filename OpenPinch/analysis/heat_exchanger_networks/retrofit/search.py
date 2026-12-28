@@ -49,7 +49,7 @@ from ..duty_optimisation import (
 )
 from ..execution.settings import configured_stage_solver, stage_solver_options
 from ..heat_pump_cost import network_with_heat_pumps
-from ..models._base.utility_caps import utility_limits
+from ..models.fixed_structure import utility_limits
 from ..utility_only import checked_given_network, is_one_sided
 from .frontier import mark_dominated
 from .heat_pump_streams import with_heat_pump_matches

@@ -61,13 +61,13 @@ from .execution.settings import (
     configured_stage_solver,
     stage_solver_options,
 )
-from .models._base.utility_caps import utility_limits
 from .models.fixed_structure import (
     COOLER,
     HEATER,
     FixedStructureSpec,
     RecoveryMatch,
     UtilityMatch,
+    utility_limits,
 )
 from .prepared_problem import SynthesisProblem
 from .reporting.verification import _TEMPERATURE_ABS_TOL, verify_network_feasibility
