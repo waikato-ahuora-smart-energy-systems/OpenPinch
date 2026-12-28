@@ -161,6 +161,22 @@ def test_the_warning_names_the_default_cooler_that_takes_the_reject(given_design
     )
 
 
+def test_a_warning_names_the_default_cooler_that_a_case_needed_already(given_design):
+    # Water for 700 of the process's 1,000 kW: the default CU sets the cooling
+    # price of this case, and took the reject beyond the water in silence.
+    given_design(_AT_AMBIENT)
+    source = _problem(_stream("Hot load", 60, 90, 500)).to_problem_json()
+    source["utilities"][1]["maximum_heat_flow"] = {"value": 700, "unit": "kW"}
+    problem = PinchProblem(source=source, project_name="chiller")
+
+    with pytest.warns(UserWarning, match="default cold utility CU at") as caught:
+        target = problem.target.carnot_refrigeration(**_WHOLE)
+
+    booked = _duties(target)["CU"]
+    assert booked == pytest.approx(1000.0 + target.hpr_work - 700.0, abs=1e-3)
+    assert any(f"{booked:.6g} kW" in str(warning.message) for warning in caught)
+
+
 def test_each_period_of_a_shared_machine_books_its_own_reject(given_design):
     given_design(_AT_AMBIENT)
     source = _problem(_stream("Hot load", 60, 90, 500)).to_problem_json()

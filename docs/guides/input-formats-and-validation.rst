@@ -375,6 +375,9 @@ utility without a limit that rejects to ambient (or, with none, the default
 ``CU``), whose price is then the price at the margin. They keep their own
 price. A limit the processes do not reach changes no price; the work a heat
 pump or refrigerator adds to the heat it rejects is not counted against it.
+Nor is the cooling a machine saves: a heat pump that brings the processes back
+under the limit is still billed at that price, and chosen by it, so its target
+can cost twice what its residual case does.
 Any other cold utility above ambient costs the price at the margin: raising
 steam is not a cost in itself, and steam no
 one uses is vented or condensed on cooling water. Steam that another

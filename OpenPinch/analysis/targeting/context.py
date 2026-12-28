@@ -180,6 +180,14 @@ def prepare_enrichment_run(
     return runtime_args, compare_args, explicit_target_type
 
 
+def without_turbine(target):
+    """The heat target that ``target`` was before cogeneration put a turbine on
+    it, or itself. A cogeneration result takes the place of its base on the
+    zone and bills its steam at the turbine's inlet; a machine or an aggregate
+    that stands on the base pays the steam's own price."""
+    return getattr(target, "_before_turbine", None) or target
+
+
 def clone_target_with_zone_settings(target, zone: Zone, *, prefix: str):
     """Deep-copy ``target`` (sharing its parent zone) and apply ``zone``'s config
     values whose keys start with ``prefix``.

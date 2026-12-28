@@ -6,7 +6,7 @@ from types import MappingProxyType
 from typing import Any, ClassVar, Literal, Optional
 
 import numpy as np
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
 
 from .analysis import AnalysisProvenance
 from .configuration import Configuration
@@ -130,6 +130,9 @@ class BaseTargetModel(BaseModel):
     config: Configuration = Field(default_factory=Configuration)
     active: bool = True
     reportable: bool = Field(default=True, exclude=True, repr=False)
+    # The target that a turbine was put on, for a cogeneration result, which
+    # bills its steam at the turbine's inlet (``without_turbine``).
+    _before_turbine: Any = PrivateAttr(default=None)
 
     def provenance_settings(self) -> dict[str, Any]:
         """Effective calculation settings, including family-owned runtime choices."""

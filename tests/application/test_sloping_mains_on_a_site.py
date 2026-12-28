@@ -259,6 +259,98 @@ def _row_of_a_site_with_an_oil_tail():
     return site.targets[TargetType.II.value]
 
 
+# At 100 kW of HP steam and 200 kW of oil, 11.00 $/h, once assisted heat
+# transfer cuts its pocket between 160 and 200 degC.
+_A_POCKET = [
+    _stream("L", "L1", 200.0, 210.0, 300.0),
+    _stream("L", "L2", 190.0, 160.0, 400.0),
+    _stream("L", "L3", 100.0, 115.0, 400.0),
+]
+
+
+def _assisted_site(pocket):
+    # Oil heats A over its whole range, up to the 1,500 kW there is.
+    return _targeted(
+        [_stream("A", "C1", 100.0, 150.0, 1400.0), *pocket],
+        [
+            _STEAM,
+            _utility("Oil", "Hot", 240.0, 120.0, 25.0, maximum_heat_flow=1500.0),
+            _utility("LPS", "Both", 130.0, 129.9, 28.0),
+            _WATER,
+        ],
+        options={"DIRECT_ASSISTED_HT_ENABLED": True},
+    ).master_zone
+
+
+@pytest.mark.parametrize(
+    "pocket, bill, duties",
+    [
+        pytest.param([], 35.0, {"Oil": 1400.0}, id="A alone"),
+        pytest.param(
+            _A_POCKET, 46.3, {"HPS": 100.0, "Oil": 1500.0, "LPS": 100.0}, id="a pocket"
+        ),
+    ],
+)
+def test_a_site_with_assisted_heat_transfer_still_heats_with_oil(pocket, bill, duties):
+    # The site took A by temperature: 560 kW of HP steam and 840 of LP, 57.12
+    # $/h, and 75.12 with L.
+    site = _assisted_site(pocket)
+
+    assert _bill_and_duties(site.targets[TargetType.II.value]) == (bill, duties)
+
+
+def test_an_aggregate_with_assisted_heat_transfer_still_heats_with_oil():
+    # L's own duties stand and A has the rest of the oil. The limit on it was
+    # shared with each zone taken by temperature, at 75.12 $/h.
+    site = _assisted_site(_A_POCKET)
+
+    assert _bill_and_duties(site.targets[TargetType.SA.value]) == (
+        46.3,
+        {"HPS": 100.0, "Oil": 1500.0, "LPS": 100.0},
+    )
+
+
+def _two_pockets_that_share_water():
+    # Each is heated as L is, 11.00 $/h, and has 600 kW to cool: 1,200 kW, 200
+    # more than the water takes, so the air has them. By hand 2 x 11.00 + 1,000
+    # kW at 5 $/MWh + 200 at 9.
+    streams = [
+        stream | {"zone": zone, "name": f"{zone}{number}"}
+        for zone in ("L", "M")
+        for number, stream in enumerate(
+            [*_A_POCKET, _stream("L", "L4", 80.0, 60.0, 600.0)]
+        )
+    ]
+    return _targeted(
+        streams,
+        [
+            _STEAM,
+            _utility("Oil", "Hot", 240.0, 120.0, 25.0),
+            _utility("LPS", "Both", 130.0, 129.9, 28.0),
+            _WATER | {"maximum_heat_flow": 1000.0},
+            _utility("Air", "Cold", 30.0, 30.1, 9.0),
+        ],
+        options={"DIRECT_ASSISTED_HT_ENABLED": True},
+    ).master_zone
+
+
+_OF_TWO_POCKETS = (28.8, {"HPS": 200.0, "Oil": 400.0, "CW": 1000.0, "Air": 200.0})
+
+
+def test_a_limit_on_the_water_of_two_pockets_leaves_them_their_oil():
+    # Their own cooling breaks the limit, and their own heating went with it:
+    # 600 kW of HP steam and no oil, 42.80 $/h.
+    site = _two_pockets_that_share_water()
+
+    assert _bill_and_duties(site.targets[TargetType.II.value]) == _OF_TWO_POCKETS
+
+
+def test_an_aggregate_of_two_pockets_that_share_water_keeps_their_oil():
+    site = _two_pockets_that_share_water()
+
+    assert _bill_and_duties(site.targets[TargetType.SA.value]) == _OF_TWO_POCKETS
+
+
 def test_the_row_of_a_site_with_oil_adds_up_to_the_utilities_on_it():
     # The row gave the 700, 100 and 100 kW of a site whose steam could replace
     # the oil's tail.

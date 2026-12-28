@@ -1263,6 +1263,28 @@ def book_on_ambient_sink(cold_utilities, duty: float, *, period_idx: int) -> Non
     _apply_utility_duties(cold_utilities, tuple(booked.values()), idx=period_idx)
 
 
+def _default_beyond_limits(cold_utilities, period_idx: int) -> bool:
+    """Whether the ``ambient_sink`` is a default utility that carries heat with
+    the case's other ambient coolers at their limits."""
+    sink = ambient_sink(cold_utilities, period_idx)
+    if sink is None or not is_default_utility(sink):
+        return False
+    others = [
+        utility
+        for utility in cold_utilities
+        if utility is not sink
+        and period_idx in (getattr(utility, AMBIENT_ORDER, None) or {})
+    ]
+    return (
+        bool(others)
+        and _duty(sink, period_idx) > _UNMET_DEMAND_ABS_TOL
+        and all(
+            _duty(u, period_idx) >= _limit(u, period_idx) - _UNMET_DEMAND_ABS_TOL
+            for u in others
+        )
+    )
+
+
 def charge_rejected_heat(
     cold_utilities,
     duty: float,
@@ -1280,6 +1302,10 @@ def charge_rejected_heat(
     cold_utilities, overflow, default = move_overflow_to_default_cooler(
         cold_utilities, config, period_idx
     )
+    if default is None and _default_beyond_limits(cold_utilities, period_idx):
+        # The process needed that cooler before the machine.
+        default = ambient_sink(cold_utilities, period_idx)
+        overflow = _duty(default, period_idx)
     if default is not None:
         warnings.warn(
             f"The case's ambient coolers are at their maximum_heat_flow, so "

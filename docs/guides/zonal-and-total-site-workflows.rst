@@ -86,13 +86,23 @@ settles the site as one:
    targets: a heat exchanger network design may still use the chiller there.
 
 Where a main slopes (hot oil, hot water, flue gas) the processes and the mains
-are settled together at the least cost, since what one process takes from such
-a main changes what is left for the others. Oil bought to heat one process hot
-brings its cooler tail with it, which steam raised elsewhere does not replace.
-The site may then buy more heat than the least it needs, and send the rest out;
-its hot and cold utility targets are what it buys and sends out. What a process
-leaves to the default ``HU`` or ``CU`` stays there, since no given utility can
-serve it.
+are settled together, since what one process takes from such a main changes what
+is left for the others. Oil bought to heat one process hot brings its cooler
+tail with it, which steam raised elsewhere does not replace. The site may then
+buy more heat than the least it needs, and send the rest out; its hot and cold
+utility targets are what it buys and sends out. The bill is the least there is
+under four rules, so it is not always the least that a site could reach:
+
+- Each process takes such a main over its whole range, from supply to return. A
+  heat exchanger network that passes hot water from one process on to another
+  can cost less than its target: 4 % less on one site.
+- A site buys no more given heat than its processes use in all, so cheap flue
+  gas is not bought only to be cooled away. Where such a main is much cheaper
+  than the steam beside it, more of it could cost less.
+- What a process leaves to the default ``HU`` or ``CU`` stays there, since no
+  given utility can serve it.
+- With ``DIRECT_ASSISTED_HT_ENABLED``, a process whose pocket is cut keeps the
+  duties of its own target, or those it takes by temperature.
 
 Its utility levels can differ from those in the process rows. A target buys no
 steam to sell it: where an outlet such as district heating pays more than
@@ -105,8 +115,12 @@ one site's unused steam does not raise the limit of another, and the
 ``Subzone Aggregate`` row is the sum of the sites' results. The Region's Total
 Site target lets the steam one site has left over serve the others and never
 costs more than its sites together. It is the cheapest of a few balances and
-not always the least cost there is, so with limits that bind a wider one can
-raise it a little. Processes that stand beside the sites share
+not always the least cost there is, so a wider ``maximum_heat_flow``, or none,
+can raise it. Where a main slopes it can do so by half, and in a small Region
+the bill can double: a site that gives heat at 150 degC beside one heated by
+hot oil cost 20.90 $/h with 800 kW of oil to be had and 33.78 with no limit,
+where 15.61 is possible. Compare such a Region with its processes targeted as
+one site. Processes that stand beside the sites share
 one more limit between them. Its Direct Integration row treats the
 Region as one process, with one limit.
 

@@ -393,6 +393,62 @@ def test_a_cogeneration_target_counts_the_power_of_its_turbine_once():
     assert _cogeneration(enabled=True) == pytest.approx(_cogeneration(enabled=False))
 
 
+def _before_and_after_cogeneration(call):
+    """The $/h and t/y of the target that ``call`` makes on a fresh case, and
+    after cogeneration of its process P."""
+
+    def figures(cogeneration):
+        mains = [main | {"emission_factor": 0.2} for main in (_HP, _LP)]
+        problem = _case(
+            [
+                _stream("C", 20.0, 240.0, 3000.0),
+                _stream("H", 120.0, 50.0, 4000.0),
+                _stream("Hot", 230.0, 190.0, 1200.0, zone="Q"),
+                _stream("C2", 20.0, 100.0, 300.0, zone="Q"),
+            ],
+            [*mains, _WATER],
+            COSTING_HPR_ELE_PRICE=5.0,
+        )
+        if cogeneration:
+            problem.target.cogeneration(zone="P")
+        target = call(problem)
+        return float(target.utility_cost), float(target.utility_emissions.value)
+
+    return figures(False), figures(True)
+
+
+def test_an_aggregate_after_cogeneration_pays_the_steam_its_own_price():
+    # Cogeneration bills the steam at the turbine's inlet, as it earns the power
+    # itself, and took the place of the target that the aggregate adds up.
+    def aggregate(problem):
+        problem.target.total_site_heat_integration()
+        return problem.master_zone.targets[TargetType.SA.value]
+
+    before, after = _before_and_after_cogeneration(aggregate)
+
+    assert after == pytest.approx(before)
+
+
+def test_a_heat_pump_after_cogeneration_saves_steam_at_its_own_price(monkeypatch):
+    give_heat_pump_design(monkeypatch, (0.1, 0.45, 1.0))
+
+    before, after = _before_and_after_cogeneration(
+        lambda problem: problem.target.carnot_heat_pump(
+            zone="P", load_fraction=0.3, condensers=1, evaporators=1
+        )
+    )
+
+    assert after == pytest.approx(before)
+
+
+def test_an_orc_after_cogeneration_leaves_the_steam_its_own_price():
+    before, after = _before_and_after_cogeneration(
+        lambda problem: problem.target.carnot_orc(zone="P")
+    )
+
+    assert after == pytest.approx(before)
+
+
 def test_a_residual_case_does_not_take_the_power_off_a_second_time(monkeypatch):
     # Preparing the residual case prices its steam again, from what was given.
     give_heat_pump_design(monkeypatch, (0.45, 0.45, 1.0))

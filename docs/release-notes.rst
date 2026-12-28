@@ -34,13 +34,19 @@ Changed results
   steam bought and the heat sold (-22.50 against -27.50 $/h on one site, which
   reported the second).
 - Hot oil, hot water, flue gas and other utilities that slope are bought at the
-  least total cost, on a process and on a site. The cheapest was used first,
+  least total cost, on a process and on a site, where each process takes them
+  over their whole range and a site buys no more given heat than its processes
+  use. The cheapest was used first,
   which could leave a dearer one no temperature difference to work with: 32.00
   $/h where 23.43 is right on one process, and up to 44 % too much on others.
   A Subzone Aggregate shares a limit between its processes, and a Region
-  settles its sites, in the same way. A site can then buy more heat than the
-  least it needs and send the rest out, since oil brings its cooler tail with
-  it: its hot and cold utility targets are what it buys and sends out.
+  settles its sites, in the same way; with ``DIRECT_ASSISTED_HT_ENABLED`` a
+  process whose pocket is cut keeps its own duties. A Region holds its sites'
+  duties as they stand, so its bill is not always the least: a wider limit, or
+  none, can raise it by half where a main slopes, and double it in a small
+  Region. A site can buy more heat than the least it needs and send the rest
+  out, since oil brings its cooler tail with it: its hot and cold utility
+  targets are what it buys and sends out.
   Utilities at one level do not change, and no packaged sample case does.
 - A Region can be targeted with a utility given as ``segments`` that one of its
   sites does not use. It raised ``ValueError``.
@@ -72,7 +78,8 @@ Changed results
   turbine's power leaves of it: 28.76 $/MWh at 180 C for inlet steam at 40 and
   power at 100, with an isentropic turbine at 0.75 from 90 bar and 450 C.
   Targets, heat pump searches and designs all use that price; a cogeneration
-  target, which earns the power itself, bills the inlet steam. On the packaged
+  target, which earns the power itself, bills the inlet steam, and a heat pump,
+  ORC or Subzone Aggregate made after it does not. On the packaged
   pulp mill the site's bill falls from 7,892 to 6,943 $/h. A main with a
   ``maximum_heat_flow`` in a period sets no price but its own. The switch used
   to price nothing. It cannot be given to a single call; set it with

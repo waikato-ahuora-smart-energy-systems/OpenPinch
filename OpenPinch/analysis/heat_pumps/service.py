@@ -39,6 +39,7 @@ from ..targeting.cascade import (
     get_process_heat_cascade,
     get_utility_heat_cascade,
 )
+from ..targeting.context import without_turbine
 from ._multiperiod import preparation as _preparation
 from ._multiperiod.aggregation import with_idle_period_utilities
 from ._multiperiod.execution import get_multiperiod_hpr_targets
@@ -275,9 +276,9 @@ def _compute_single_period_hpr_target(
 ):
     idx, period_id = get_period_index(period_ids=zone.period_ids, args=args)
     is_refrigeration = not (is_heat_pumping)
-    base_target = zone.targets[
-        TargetType.DI.value if is_direct else TargetType.II.value
-    ]
+    base_target = without_turbine(
+        zone.targets[TargetType.DI.value if is_direct else TargetType.II.value]
+    )
     pt = deepcopy(base_target.pt)
     if is_direct:
         pt_target = pt

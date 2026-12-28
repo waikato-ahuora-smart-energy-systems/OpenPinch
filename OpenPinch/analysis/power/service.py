@@ -20,6 +20,7 @@ from ..targeting.context import (
     format_selected_period_suffix,
     prepare_enrichment_run,
     target_matches_requested_period,
+    without_turbine,
 )
 from ..targeting.utilities import (
     ACCOUNTED_EMISSION_FACTOR,
@@ -182,7 +183,9 @@ def run_power_cogeneration_service(
             f"{zone.name!r}{format_selected_period_suffix(runtime_args)}."
         )
 
+    base = without_turbine(target)
     target = clone_target_with_zone_settings(target, zone, prefix="POWER_")
+    target._before_turbine = base
     cogeneration_func(target, args=runtime_args)
     zone.add_target(target, invalidate_dependents=False)
     zone._selected_cogeneration_target_type = target_type

@@ -23,6 +23,7 @@ from ...domain.value import Value
 from ...domain.zone import Zone
 from ..economics import compute_capital_recovery_factor, effective_price
 from ..numerics import get_period_index
+from ..targeting.context import without_turbine
 from ..targeting.direct import compute_direct_integration_targets
 from ..targeting.grand_composite import (
     get_GCC_without_pockets,
@@ -187,7 +188,7 @@ def compute_direct_orc_target(
     ``OrcTargetingError`` when the surplus is too cold or no ORC pays.
     """
     idx, period_id = get_period_index(period_ids=zone.period_ids, args=args)
-    base_target = zone.targets[TargetType.DI.value]
+    base_target = without_turbine(zone.targets[TargetType.DI.value])
     pt = deepcopy(base_target.pt)
     source = orc_heat_source_from_gcc(
         np.asarray(pt[ProblemTableLabel.T], dtype=float),
