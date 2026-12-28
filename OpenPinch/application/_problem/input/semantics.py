@@ -576,16 +576,13 @@ def _enthalpy_direction(values: dict[str, Value | None], idx: int) -> float:
     return float(np.sign(target - supply))
 
 
-def _periods_off(
-    heats: Sequence[np.ndarray], num_periods: int, *, cumulative: bool = False
-) -> np.ndarray:
-    """The periods a stream is off in: of several, those without heat in any
-    row of ``heats``: a segment's duty each, or a profile point's
-    ``cumulative`` heat."""
+def _periods_off(heats: Sequence[np.ndarray], num_periods: int) -> np.ndarray:
+    """The periods a profile's stream is off in: of several, those in which
+    no point adds to its cumulative ``heats``."""
     if num_periods == 1 or any(len(row) not in {1, num_periods} for row in heats):
         return np.zeros(num_periods, dtype=bool)
     rows = np.array([np.broadcast_to(row, num_periods) for row in heats])
-    return np.all((np.diff(rows, axis=0) if cumulative else rows) == 0.0, axis=0)
+    return np.all(np.diff(rows, axis=0) == 0.0, axis=0)
 
 
 def _validate_segmented_stream_states(
@@ -701,11 +698,12 @@ def _validate_segmented_stream_states(
                     message="Segment temperature is below absolute zero.",
                 )
             )
-        # A utility's duties are its shape, which it needs in every period.
-        off = _periods_off([row[2].period_values for row in parsed], num_periods) & (
-            section == "streams"
-        )
-        if not np.isfinite(duty).all() or np.any((duty <= 0.0) & ~off):
+        # Of several periods, a stream's segment may rest in some. A utility's
+        # duties are its shape, which it needs in every period.
+        may_rest = section == "streams" and num_periods > 1
+        if not np.isfinite(duty).all() or np.any(
+            duty < 0.0 if may_rest else duty <= 0.0
+        ):
             issues.append(
                 _build_issue(
                     severity="error",
@@ -716,7 +714,7 @@ def _validate_segmented_stream_states(
                     field=f"segments[{index}].heat_flow",
                     message=(
                         "Segment heat flow must be finite and positive, or zero "
-                        "in every segment in a period the stream is off in."
+                        "in some of several periods for a stream."
                     ),
                 )
             )
@@ -951,9 +949,7 @@ def _validate_temperature_heat_profile_states(
         return value.period_values
 
     off = _periods_off(
-        [heat.period_values for heat, _temperature in parsed],
-        num_periods,
-        cumulative=True,
+        [heat.period_values for heat, _temperature in parsed], num_periods
     ) & (section == "streams")
     directions = np.zeros(num_periods, dtype=float)
     previous_heat: np.ndarray | None = None

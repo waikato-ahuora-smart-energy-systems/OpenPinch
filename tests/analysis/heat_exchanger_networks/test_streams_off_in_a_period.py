@@ -20,6 +20,9 @@ from OpenPinch.analysis.heat_exchanger_networks.solver.dependencies import (
     MissingSynthesisDependencyError,
     MissingSynthesisSolverError,
 )
+from OpenPinch.analysis.heat_exchanger_networks.solver.piecewise import (
+    profile_from_solver_arrays,
+)
 
 PERIODS = ("base", "low", "high")
 
@@ -169,6 +172,78 @@ def test_two_heaters_rest_at_the_end_of_a_stream_in_segments_that_is_off() -> No
     assert "evolution" in network.method
     assert len(heaters) == 2
     assert _heat(network, "Cold") == pytest.approx([900.0, 0.0, 1000.0], abs=1e-2)
+
+
+@pytest.mark.synthesis
+@pytest.mark.skipif("not _available('highs')", reason="needs highspy")
+def test_a_stream_enters_at_its_first_segment_with_heat() -> None:
+    # A vapour that arrives saturated has no superheat to give: from 200 degC
+    # in two periods, and from 120 degC in the other, as if written so there.
+    def network(low_supply: float, low_superheat: float, low_condensate: float):
+        def segment(supply, target, duties):
+            ends = {"t_supply": supply, "t_target": target}
+            return {**ends, "heat_flow": {"values": duties, "unit": "kW"}}
+
+        corner = 120.0 if low_supply == 200.0 else 90.0
+        middle = {"values": [120.0, corner, 120.0], "unit": "degC"}
+        supply = {"values": [200.0, low_supply, 200.0], "unit": "degC"}
+        hot = {
+            **{"zone": "P", "name": "Hot", "dt_cont": 5.0, "htc": 1.0},
+            "segments": [
+                segment(supply, middle, [800.0, low_superheat, 800.0]),
+                segment(middle, 60.0, [600.0, low_condensate, 600.0]),
+            ],
+        }
+        cold = _stream("Cold", 40.0, 100.0, 160.0, duties=[900.0, 900.0, 1000.0])
+        return _problem(hot, cold).design.pinch_design().selected_network
+
+    rested = network(200.0, 0.0, 600.0)
+    written = network(120.0, 300.0, 300.0)
+
+    assert _heat(rested, "Hot") == pytest.approx([1400.0, 600.0, 1400.0], abs=1e-3)
+    assert rested.total_annual_cost == pytest.approx(written.total_annual_cost)
+    # The recovery unit is as large as its 525 kW of the other period needs.
+    areas = [[unit.area for unit in n.exchangers] for n in (rested, written)]
+    assert areas[0] == pytest.approx(areas[1])
+
+
+@pytest.mark.parametrize(
+    ("resting", "line"),
+    [
+        (0, [(120.0, 119.0), (119.0, 60.0)]),
+        # The first reaches over the gap: its heat is no hotter than it is.
+        (1, [(200.0, 119.0), (119.0, 60.0)]),
+        (2, [(200.0, 120.0), (120.0, 119.0)]),
+    ],
+)
+def test_a_segment_without_heat_is_not_on_its_streams_line(resting, line) -> None:
+    corners = [200.0, 120.0, 119.0, 60.0]
+    segments = [
+        {
+            "t_supply": corners[k],
+            "t_target": corners[k + 1],
+            "heat_flow": {
+                "values": [500.0, 0.0 if k == resting else 500.0, 500.0],
+                "unit": "kW",
+            },
+        }
+        for k in range(3)
+    ]
+    problem = _problem(
+        {"zone": "P", "name": "Hot", "dt_cont": 5.0, "htc": 1.0, "segments": segments},
+        _stream("Cold", 40.0, 100.0, 160.0, duties=[900.0, 900.0, 1000.0]),
+    )
+
+    arrays = problem_to_solver_arrays(problem, 10.0)
+
+    ends = [arrays.arrays[f"T_h_{end}_period"][1, 0] - 273.15 for end in ("in", "out")]
+    assert ends == pytest.approx([line[0][0], line[-1][1]])
+    profile = profile_from_solver_arrays(
+        arrays, side="hot", parent_index=0, period_index=1
+    )
+    assert profile.temperatures_in - 273.15 == pytest.approx([a for a, _ in line])
+    assert profile.temperatures_out - 273.15 == pytest.approx([b for _, b in line])
+    assert profile.duties == pytest.approx([500.0, 500.0])
 
 
 def test_a_free_tail_rests_in_a_period_its_stream_is_off_in() -> None:

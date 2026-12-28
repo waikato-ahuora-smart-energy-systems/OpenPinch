@@ -268,6 +268,8 @@ def problem_to_solver_arrays(
                 carbon_price=float(getattr(costing, "carbon_price", 0.0)),
             )
         )
+    for side in ("hot", "cold"):
+        _rest_idle_segments(arrays, side)
     arrays.update(
         _forbidden_match_arrays(
             [
@@ -857,6 +859,29 @@ def _segment_profile_arrays(
             dtype=bool,
         ),
     }
+
+
+def _rest_idle_segments(arrays: dict[str, np.ndarray], side: str) -> None:
+    """Take the segments of a process stream that carry no heat in a period
+    out of its line there: the stream runs from its first segment with heat
+    to its last, and one before a gap reaches over it, which gives a hot
+    stream's heat no hotter, and a cold stream's no colder, than it is. A
+    stream off in the period keeps its line."""
+    ends = [f"T_{side[0]}_{end}_period" for end in ("in", "out")]
+    lines = [f"{side}_segment_{end}_period" for end in ("t_in", "t_out")]
+    duties = arrays[f"{side}_segment_duty_period"]
+    given = arrays[f"{side}_segment_mask_period"]
+    for n, s in np.ndindex(duties.shape[:2]):
+        runs = np.flatnonzero(given[n, s] & (duties[n, s] > tol))
+        if len(runs) in (0, np.count_nonzero(given[n, s])):
+            continue
+        starts, stops = (arrays[line][n, s] for line in lines)
+        stops[runs[:-1]] = starts[runs[1:]]
+        arrays[f"{side}_segment_cp_period"][n, s, runs] = duties[n, s, runs] / np.abs(
+            stops[runs] - starts[runs]
+        )
+        arrays[ends[0]][n, s] = starts[runs[0]]
+        arrays[ends[1]][n, s] = stops[runs[-1]]
 
 
 def _with_idle_profiles(

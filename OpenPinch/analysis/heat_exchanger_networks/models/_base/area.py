@@ -88,7 +88,11 @@ def _apply_segment_recovery_areas(model, q_r) -> None:
             hot_profile = _free.profile(model, "hot", n, i)
             for j in range(model.J):
                 cold_profile = _free.profile(model, "cold", n, j)
-                if len(hot_profile.duties) == len(cold_profile.duties) == 1:
+                if (
+                    arrays["hot_segment_count"][i]
+                    == arrays["cold_segment_count"][j]
+                    == 1
+                ):
                     for k in range(model.S):
                         area_grid[n][i][j][k] = model.area_r_by_period[n][i][j][k]
                     continue

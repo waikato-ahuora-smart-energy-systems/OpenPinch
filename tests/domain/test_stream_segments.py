@@ -1290,6 +1290,37 @@ def test_a_stream_in_segments_may_be_off_in_a_period():
     assert hot_utility == pytest.approx([570.0, 700.0])
 
 
+def test_one_segment_of_a_stream_may_rest_in_a_period():
+    # A vapour that arrives saturated in the second period has no superheat
+    # to give there: its condensing is all of its heat.
+    def segment(supply, target, duties):
+        ends = {"t_supply": supply, "t_target": target}
+        return {**ends, "heat_flow": {"values": duties, "unit": "kW"}}
+
+    inputs = TargetInput.model_validate(
+        {
+            "streams": [
+                {
+                    "zone": "Site",
+                    "name": "Vapour",
+                    "segments": [
+                        segment(150.0, 120.0, [50.0, 0.0]),
+                        segment(120.0, 119.0, [80.0, 90.0]),
+                    ],
+                }
+            ]
+        }
+    )
+
+    stream = next(
+        iter(
+            prepare_problem(streams=inputs.streams, project_name="Site").process_streams
+        )
+    )
+
+    np.testing.assert_allclose(stream.heat_flow.period_values, [130.0, 90.0])
+
+
 def test_a_stream_given_as_a_profile_may_be_off_in_a_period():
     # Off, it keeps the temperatures given there, and its corner: where it
     # gives no heat, the running period's heats say where that lies.

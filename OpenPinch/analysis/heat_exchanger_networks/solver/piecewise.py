@@ -313,23 +313,27 @@ def profile_from_solver_arrays(
         spans = np.maximum(np.abs(temperatures_out - temperatures_in), tol)
         flowrates = np.full(count, 1.0 / np.sum(spans))
         duties = flowrates * spans
+        runs = np.ones(count, dtype=bool)
+    else:
+        # A segment of several without heat here is not on the line.
+        runs = (duties > tol) | (count == 1)
     return PiecewiseThermalProfile(
-        identities=tuple(str(value) for value in identities),
-        temperatures_in=temperatures_in,
-        temperatures_out=temperatures_out,
-        duties=duties,
-        heat_capacity_flowrates=flowrates,
+        identities=tuple(str(value) for value in identities[runs]),
+        temperatures_in=temperatures_in[runs],
+        temperatures_out=temperatures_out[runs],
+        duties=duties[runs],
+        heat_capacity_flowrates=flowrates[runs],
         heat_transfer_coefficients=arrays.arrays[f"{prefix}_htc_period"][
             period_index, parent_index, :count
-        ].astype(float),
+        ][runs].astype(float),
         prices=arrays.arrays.get(
             f"{prefix}_price_period",
             np.zeros((period_index + 1, parent_index + 1, count), dtype=float),
-        )[period_index, parent_index, :count].astype(float),
+        )[period_index, parent_index, :count][runs].astype(float),
         temperature_contributions=arrays.arrays.get(
             f"{prefix}_dt_cont_period",
             np.zeros((period_index + 1, parent_index + 1, count), dtype=float),
-        )[period_index, parent_index, :count].astype(float),
+        )[period_index, parent_index, :count][runs].astype(float),
     )
 
 

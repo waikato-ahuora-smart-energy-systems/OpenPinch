@@ -180,6 +180,10 @@ Heat exchanger networks
   period the machine is off in.
 - A heat pump whose streams are refused as input is left out with a warning,
   and the design without it is returned. The error stopped the whole design.
+- One segment of a stream may carry no heat in a period, as the superheat of a
+  vapour that arrives saturated there; it was refused as input. A design takes
+  the stream in at its first segment with heat in that period, and out at its
+  last.
 
 0.13.1 (2026-12-28)
 -------------------

@@ -134,16 +134,17 @@ def validate_segments(
         dtype=float,
     )
     all_positive = np.all(duty_profiles > tolerance, axis=0)
-    # Of several periods, one without any heat is one the stream is off in.
-    off = np.all(np.abs(duty_profiles) <= tolerance, axis=0) & (state_size > 1)
     targeting_nonnegative = np.all(duty_profiles >= -tolerance, axis=0)
+    # Of several periods, a segment, or the whole stream, may rest in some.
     valid_duties = (
-        targeting_nonnegative if allow_targeting_duties else all_positive | off
+        targeting_nonnegative
+        if allow_targeting_duties or state_size > 1
+        else all_positive
     )
     if not np.isfinite(duty_profiles).all() or not np.all(valid_duties):
         raise ValueError(
-            "Segment heat flows must be finite and positive within each operating "
-            "period, or all zero in one the stream is off in."
+            "Segment heat flows must be finite and positive, or zero in some of "
+            "several operating periods."
         )
     direction: int | None = None
     for index, segment in enumerate(segments):
