@@ -96,7 +96,7 @@ def sensible_profile_start(
             desired_cold_supply = final_cold_lower
         else:
             supply = values[supply_key]
-            target_fraction = 0.28 * (len(sensible_templates) - rank - 1) / denominator
+            target_fraction = 0.34 * (len(sensible_templates) - rank - 1) / denominator
             desired_cold_supply = final_cold_lower + target_fraction * cold_range
         values[supply_key] = supply
         values[span_coordinate.coordinate] = _clamp(

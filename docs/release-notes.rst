@@ -103,6 +103,20 @@ Utility placement
   site of two processes that can serve each other bought 9.0 kW and rejected
   9.0 kW with two levels, and found no placement with four; it now buys nothing
   (0.0261 kW/K for 0.0370).
+- Every placed level has a temperature contribution of ``THERMAL_DT_CONT``
+  (5 K), times the zone's ``dt_cont`` multiplier. On a site the levels had none,
+  so they could sit at the shifted temperature of what they serve; on a process
+  they were tried without one and moved outwards afterwards, by the given
+  utility's own, so the headline entropy was not that of the returned case. The
+  returned case now targets to the headline's duties and entropy. Steam levels
+  move about 5 K up and coolers 5 K down, and the entropy generated rises: with
+  two levels ``pulp_mill`` goes from 187.4 to 192.4 degC and from 97.6 to
+  118.7 kW/K, ``basic_pinch`` from 0.823 to 0.875 kW/K, ``zonal_site`` from
+  0.155 to 0.164 kW/K. Do not compare a placement made before this change with
+  one made after it, nor a site design on placed levels.
+- A set of levels on a site is no longer refused for the rounding of the site's
+  own duties, up to 0.0002 % of them, which refused 20 to 40 % of the good sets
+  on the packaged sites.
 
 Heat exchanger networks
 ~~~~~~~~~~~~~~~~~~~~~~~

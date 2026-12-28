@@ -69,6 +69,8 @@ class PreparedUtilityLoadProfile:
     pt: ProblemTable
     hot_utility_target: float
     cold_utility_target: float
+    # The zone's, which its utilities' approaches are scaled by.
+    dt_cont_multiplier: float
     # With assisted heat transfer, the column of the curve without it, which
     # the duties are netted against; None without.
     net_column: ProblemTableLabel | None = None
@@ -263,6 +265,7 @@ def prepare_utility_load_profile(
         cold_utility_target=float(
             prepared_profile.zonal_targets["cold_utility_target"]
         ),
+        dt_cont_multiplier=zone.dt_cont_multiplier,
         net_column=(ProblemTableLabel.H_NET_NP if direct.assisted_ht_enabled else None),
     )
 

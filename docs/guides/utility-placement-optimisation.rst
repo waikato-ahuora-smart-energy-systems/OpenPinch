@@ -149,6 +149,15 @@ let down to colder ones, and a duty limit holds once for the whole site. With
 levels at 185 and 110 degC, a process that raises 1,000 kW on the upper one,
 400 kW used there and 1,500 kW needed on the lower one, the site buys 900 kW.
 
+Every placed level carries the temperature contribution ``THERMAL_DT_CONT``
+(5 K), times the ``dt_cont`` multiplier of the zone it serves, as other
+utilities do; the contributions of the case's own utilities are not used. A
+reboiler at 138 to 138.5 degC with a contribution of 5 K is met by a level from
+148.5 degC up. The levels are reported, and stand in the returned case, at the
+temperatures the search tried, so that case targeted again gives the same
+duties and entropy generation. Set ``THERMAL_DT_CONT`` before placing the
+levels to give them another approach.
+
 The return value is an already solved detached :class:`OpenPinch.PinchProblem`.
 The baseline remains unchanged. Inspect the cached result immediately:
 

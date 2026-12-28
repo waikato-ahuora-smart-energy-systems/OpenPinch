@@ -99,7 +99,9 @@ heating and cooling, as a steam main does. The case's sensible utilities (a
 utility whose temperature changes by more than 1 K, such as hot water) stay
 sensible while two isothermal levels remain, so on ``zonal_site``, with hot
 water as its one sensible utility, count 2 places two isothermal levels and
-count 4 three isothermal and one sensible. The site is designed with each
+count 4 three isothermal and one sensible. Each level is placed with the
+contribution ``THERMAL_DT_CONT`` (5 K), times each process's ``dt_cont``
+multiplier, and the networks are designed with it. The site is designed with each
 count's levels, and the cheapest design over the counts is selected (its site total annual cost, from site utility
 accounting). A count whose
 placement is infeasible, or whose design fails, is recorded and skipped.

@@ -57,11 +57,11 @@ def _three_processes() -> PinchProblem:
     )
 
 
-def _tried(problem, supplies, maximum_duties=None):
+def _tried(problem, supplies, maximum_duties=None, zone=None):
     """The duties that the search gives isothermal levels at ``supplies``."""
     request = placement._build_problem_placement_request(
         problem,
-        selected_zone=placement._resolve_placement_zone(problem, None),
+        selected_zone=placement._resolve_placement_zone(problem, zone),
         isothermal=len(supplies),
         sensible=None,
         period_ids=("0",),
@@ -111,3 +111,69 @@ def test_the_limit_of_a_tried_level_holds_for_the_site_not_for_each_process():
     tried = _tried(problem, (140.0, 110.0), maximum_duties={"hot_iso_2": 400.0})
 
     assert tried.hot_duties == pytest.approx((0.0, 400.0))
+
+
+def _with_b_counted_twice() -> PinchProblem:
+    """The three processes, with a dt_cont multiplier of 2 on B."""
+    source = _three_processes().to_problem_json()
+    for stream in source["streams"]:
+        stream["zone"] = stream["name"][0]
+    source["zone_tree"] = {
+        "name": "Site",
+        "type": "Site",
+        "children": [
+            {"name": name, "type": "Process Zone", "dt_cont_multiplier": multiplier}
+            for name, multiplier in (("A", 1.0), ("B", 2.0), ("C", 1.0))
+        ],
+    }
+    return PinchProblem(source, project_name="Site")
+
+
+def test_a_tried_level_is_shifted_by_each_processs_own_multiplier():
+    # B's 165 degC is met from 185 degC up, 10 K for the stream and 10 K for
+    # the level. A level at 180 serves A's 1,000 kW but not B, whose 400 kW the
+    # fallback gives; C takes A's heat at 110 degC and buys the other 500 kW.
+    tried = _tried(_with_b_counted_twice(), (180.0, 110.0))
+
+    assert tried.hot_fallback_duty == pytest.approx(400.0)
+    assert tried.hot_duties == pytest.approx((0.0, 500.0))
+
+
+def test_a_sites_curve_draws_each_process_with_its_own_multiplier():
+    # The curve checks each trial against the second law. The site's target
+    # draws B's 400 kW from 180 to 185 degC, where a level may serve it; the
+    # trials drew it 5 K colder.
+    tried = _tried(_with_b_counted_twice(), (186.0, 110.0))
+
+    curve = tried.target_snapshot
+    drawn = dict(zip(curve.real_temperatures, curve.real_cold_composite, strict=True))
+    assert drawn[185.0] - drawn[180.0] == pytest.approx(400.0)
+
+
+def test_a_level_tried_on_a_process_is_shifted_by_its_own_multiplier():
+    # The site's multiplier of 1 put B's 165 degC within reach of 180 degC.
+    tried = _tried(_with_b_counted_twice(), (180.0, 110.0), zone="B")
+
+    assert tried.hot_fallback_duty == pytest.approx(400.0)
+
+
+@pytest.mark.parametrize("zone", [None, "B"], ids=["site", "process"])
+def test_a_level_may_sit_where_the_most_demanding_process_needs_it(zone):
+    # The given steam reaches B's 165 degC at 176, with no approach of its own.
+    # A placed level, whose approach counts twice there, needs 185 degC.
+    source = _with_b_counted_twice().to_problem_json()
+    source["utilities"][0] = _utility("Steam", "Hot", 176.0, 175.5, 30.0, approach=0.0)
+    for stream in source["streams"]:
+        stream["zone"] = stream["name"][0]
+    problem = PinchProblem(source, project_name="Site")
+    request = placement._build_problem_placement_request(
+        problem,
+        selected_zone=placement._resolve_placement_zone(problem, zone),
+        isothermal=2,
+        sensible=None,
+        period_ids=("0",),
+    )
+
+    _, context = placement.build_problem_placement_context(problem, request)
+
+    assert context.periods[0].coordinate_bounds[0].bounds.upper >= 185.01

@@ -34,7 +34,7 @@ from ..targeting.indirect import (
     _shift_site_process_profiles,
     _target_site_utilities,
 )
-from .allocation import AllocationAdapterResult, _build_stream, _fallback_stream
+from .allocation import AllocationAdapterResult, _fallback_stream, _level_streams
 from .context import PlacementPeriodInput, PlacementTargetSnapshot
 from .errors import PlacementContextError
 from .profiles import calibrate_profile, finite_tuple, load_profiles
@@ -51,8 +51,12 @@ class PreparedAggregateComposite:
 
 def build_aggregate_composite(
     profiles: Iterable[tuple[str, PreparedUtilityLoadProfile]],
+    *,
+    approach: float,
 ) -> PreparedAggregateComposite:
-    """Build the shifted Total Site process composite from child-zone profiles."""
+    """Build the shifted Total Site process composite from child-zone profiles,
+    drawn as the site's target draws it: at the temperatures of utilities that
+    carry ``approach`` (K)."""
     net_hot_streams = StreamCollection()
     net_cold_streams = StreamCollection()
     for address, profile in profiles:
@@ -66,7 +70,8 @@ def build_aggregate_composite(
                     supply_temperature=maximum_temperature + 1.0,
                     target_temperature=maximum_temperature,
                     heat_flow=profile.hot_utility_target,
-                    delta_t_contribution=0.0,
+                    delta_t_contribution=approach,
+                    delta_t_contribution_multiplier=profile.dt_cont_multiplier,
                     is_process_stream=False,
                 )
             ]
@@ -78,7 +83,8 @@ def build_aggregate_composite(
                     supply_temperature=minimum_temperature - 1.0,
                     target_temperature=minimum_temperature,
                     heat_flow=profile.cold_utility_target,
-                    delta_t_contribution=0.0,
+                    delta_t_contribution=approach,
+                    delta_t_contribution_multiplier=profile.dt_cont_multiplier,
                     is_process_stream=False,
                 )
             ]
@@ -127,28 +133,15 @@ def placement_utility_collections(
     placement: DecodedPlacement,
 ) -> tuple[StreamCollection, StreamCollection]:
     """Build utility streams for a placement plus the period fallback streams."""
-    limits = dict(period.maximum_duties)
     hot = StreamCollection(
         [
-            *(
-                _build_stream(
-                    level,
-                    maximum_duty=limits.get(level.template_key.name),
-                )
-                for level in placement.hot
-            ),
+            *_level_streams(period, placement.hot),
             _fallback_stream(period, UtilitySide.HOT),
         ]
     )
     cold = StreamCollection(
         [
-            *(
-                _build_stream(
-                    level,
-                    maximum_duty=limits.get(level.template_key.name),
-                )
-                for level in placement.cold
-            ),
+            *_level_streams(period, placement.cold),
             _fallback_stream(period, UtilitySide.COLD),
         ]
     )
@@ -264,6 +257,10 @@ def allocate_from_aggregate_profiles(
 
     try:
         for profile in profiles:
+            for utilities in (hot_base, cold_base):
+                utilities.set_common_stream_attribute(
+                    "delta_t_contribution_multiplier", profile.dt_cont_multiplier
+                )
             targeted_hot, targeted_cold = _target_prepared_utility_load_profile_duties(
                 profile,
                 hot_utilities=hot_base,

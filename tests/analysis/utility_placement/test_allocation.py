@@ -106,6 +106,20 @@ def test_allocation_uses_fresh_adapter_result_and_preserves_stable_keys() -> Non
     assert result.cold_coverage_residual == pytest.approx(0.0)
 
 
+def test_allocation_accepts_the_rounding_of_a_sites_target() -> None:
+    # A site's target adds up the duties of its processes and misses its own
+    # total by up to 0.0002 % of it, which rejected 20 to 40 % of the levels
+    # tried on the packaged sites. The returned case is held to 0.001 %.
+    result = allocate_placement_period(
+        request=UtilityPlacementRequest(isothermal_level_count=2),
+        period=_period(),
+        placement=_placement(),
+        adapter=_RecordingAdapter(hot=(60.0, 39.9995), cold=(0.0, 80.0)),
+    )
+
+    assert result.feasible
+
+
 def test_allocation_uses_candidate_local_targets_snapshot_and_exact_fallback() -> None:
     period = _period()
     exact_snapshot = period.snapshot.model_copy(
@@ -142,7 +156,7 @@ def test_allocation_uses_candidate_local_targets_snapshot_and_exact_fallback() -
 def test_allocation_uses_combined_tolerance_without_clipping() -> None:
     request = UtilityPlacementRequest(
         isothermal_level_count=2,
-        tolerances={"coverage": 1e-6, "relative": 1e-3},
+        tolerances={"coverage": 1e-6, "coverage_share": 1e-3},
     )
     adapter = _RecordingAdapter(hot=(50.0, 49.900001), cold=(40.0, 40.0))
     result = allocate_placement_period(
