@@ -297,6 +297,36 @@ def test_a_cascade_of_one_fluid_is_one_circuit_with_no_cascade_exchanger():
     )
 
 
+def test_machines_share_the_evaporator_area_by_the_heat_they_draw():
+    # Both machines give 100 kW, so each has 10 of the 20 m2 of condenser.
+    # They draw 80 and 20 kW, so of 30 m2 of evaporator they have 24 and 6.
+    from types import SimpleNamespace
+
+    def stage(drawn):
+        return SimpleNamespace(
+            process_heat=100.0,
+            Q_cool=drawn,
+            suction_volume_flow=100.0,
+            refrigerant="Ammonia",
+            shaft_power=100.0 - drawn,
+            Ps=(1.0e6, 2.0e6),
+        )
+
+    machines = machine_components(
+        [[stage(80.0)], [stage(20.0)]],
+        process_areas=(20.0, 30.0, 0.0, 0.0),
+        args=_base_args(
+            dt_cascade_hx=5.0, u_two_phase=2000.0, u_liquid=1000.0, u_gas=400.0
+        ),
+    )
+
+    areas = [
+        sorted(area for area in machine.exchanger_areas if area > 0.0)
+        for machine in machines
+    ]
+    assert areas == [pytest.approx([10.0, 24.0]), pytest.approx([6.0, 10.0])]
+
+
 def test_a_heat_pumps_capital_is_its_components_installed_capital():
     args = _target_inputs({})
     args.refrigerant_ls = ["Ammonia"]

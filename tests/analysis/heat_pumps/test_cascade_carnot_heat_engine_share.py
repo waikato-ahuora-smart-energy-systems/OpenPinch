@@ -82,6 +82,37 @@ def _scanned_least_work(state) -> float:
     return float(min(work(x) for x in np.concatenate((coarse, fine))))
 
 
+def test_a_heat_engine_makes_its_share_of_the_heat_it_draws():
+    """An engine from 160 to 60 degC at half the Carnot efficiency:
+    0.5 x (1 - 333.15 / 433.15) = 0.11543. To give 100 kW at 60 degC it draws
+    100 / (1 - 0.11543) = 113.05 kW and makes 13.05 kW of work; 0.11543 of
+    the heat it gives, not of what it draws, would be 11.54."""
+    from OpenPinch.analysis.heat_pumps.cycles.carnot_cycles import ParallelCarnotCycles
+
+    cycle = ParallelCarnotCycles()
+    cycle.solve(
+        T_cond=np.array([60.0]),
+        T_evap=np.array([160.0]),
+        eta_ii_hpr_carnot=0.5,
+        eta_ii_he_carnot=0.5,
+        args=SimpleNamespace(
+            T_hot=np.array([200.0, 100.0]),
+            T_cold=np.array([80.0, 40.0]),
+            eta_ii_hpr_carnot=0.5,
+            eta_ii_he_carnot=0.5,
+        ),
+        duty_allocation=DutyAllocationRequest(
+            heat=StageDutyRequest(
+                Q_base=100.0, x_split=np.ones(1), Q_available=np.array([100.0])
+            ),
+            cool=StageDutyRequest(Q_available=np.array([1000.0])),
+        ),
+    )
+
+    assert cycle.w_he.sum() == pytest.approx(13.0497, abs=1e-4)
+    assert cycle.Q_evap_he.sum() == pytest.approx(113.0497, abs=1e-4)
+
+
 def test_a_cycle_with_no_heat_engine_duty_scans_no_share(monkeypatch):
     # The 120 degC evaporator could feed the 80 degC condenser, but it has
     # nothing to give, so no pair takes heat-engine or recovery duty and the
