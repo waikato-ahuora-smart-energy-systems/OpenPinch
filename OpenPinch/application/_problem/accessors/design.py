@@ -15,6 +15,7 @@ from ..output.design_view import HeatExchangerNetworkDesignView
 from ._design_basis import _BasisDesign
 from ._design_common import (
     _FITTED_BASES,
+    _warn_of_default_utilities,
     _warn_of_pooling,
     component_electricity,
     outcome_with_component_electricity,
@@ -175,6 +176,7 @@ class DesignAccessor(
             )
             if isolated._results is not None:
                 isolated._results.design = result
+            _warn_of_default_utilities(isolated._master_zone, result.network)
         view = HeatExchangerNetworkDesignView(
             deepcopy(result),
             utility_names=[

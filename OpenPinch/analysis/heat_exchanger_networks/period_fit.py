@@ -15,6 +15,7 @@ from ...domain.enums import HeatExchangerKind
 from ...domain.heat_exchanger_network import HeatExchangerNetwork
 from .solver.arrays import (
     MINIMUM_PAIR_APPROACH,
+    named_streams,
     nominal_approach_temperature,
     problem_to_solver_arrays,
 )
@@ -54,7 +55,9 @@ def with_stream_end_utilities(
     root = problem._require_prepared_root_zone()
     arrays = with_named_slices(
         problem_to_solver_arrays(
-            problem, nominal_approach_temperature(root.config, dt_cont_multiplier)
+            problem,
+            nominal_approach_temperature(root.config, dt_cont_multiplier),
+            keep=named_streams(network),
         ),
         slice_labels(network.exchangers),
     )

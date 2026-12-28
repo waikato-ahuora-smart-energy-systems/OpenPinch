@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -14,7 +14,12 @@ from ....domain.stream_value_state import resolve_period_weights
 from ....domain.value import Value
 from ....domain.zone import Zone
 from ...economics import compute_capital_recovery_factor
-from ...targeting.utilities import accounted_emission_factor, is_default_utility
+from ...targeting.utilities import (
+    _UNMET_DEMAND_ABS_TOL,
+    _outside_air_duty,
+    accounted_emission_factor,
+    is_default_utility,
+)
 from ..indexing import ordered_mapping_keys
 from ..prepared_problem import PreparedProblem
 
@@ -23,6 +28,33 @@ SEGMENT_PROFILE_VERSION = 2
 # No match is held to a smaller approach than this, K. It is a floor on the
 # pair, not on a stream, and the dt_cont multiplier does not scale it.
 MINIMUM_PAIR_APPROACH = 0.1
+
+
+def sides_with_a_stream_out_of_reach(arrays: PreparedSolverArrays) -> frozenset[str]:
+    """The sides of the pinch, ``above`` and ``below``, with a stream that no
+    utility can finish in some period at the arrays' approach. Such a stream
+    takes its utility before its last match, if at all."""
+
+    values = arrays.arrays
+    sides = set()
+    for side, utility, stream, sign in (
+        ("above", "hu", "c", 1.0),
+        ("below", "cu", "h", -1.0),
+    ):
+        ends = values[f"T_{stream}_out_period"]
+        runs = np.abs(ends - values[f"T_{stream}_in_period"]) > 0.0
+        approach = sign * (
+            values[f"T_{utility}_in_period"][:, :, None] - ends[:, None, :]
+        )
+        least = np.maximum(
+            values[f"T_{utility}_cont_period"][:, :, None]
+            + values[f"T_{stream}_cont_period"][:, None, :],
+            MINIMUM_PAIR_APPROACH,
+        )
+        reached = np.any(approach >= least - tol, axis=1)
+        if np.any(runs & ~reached):
+            sides.add(side)
+    return frozenset(sides)
 
 
 def pair_minimum_approach(
@@ -122,8 +154,18 @@ class PreparedSolverArrays:
 def problem_to_solver_arrays(
     problem: PreparedProblem,
     dTmin: float,
+    *,
+    target_approach: float | None = None,
+    keep: Collection[str] = (),
 ) -> PreparedSolverArrays:
     """Build the private solver-array data from a prepared ``PinchProblem``.
+
+    ``dTmin`` scales the contributions. A default utility is offered beside
+    the given ones where the target at ``target_approach`` (``dTmin`` when it
+    is ``None``) puts duty on it: a step at a smaller approach passes that of
+    the pinch design it starts from. ``keep`` names default utilities offered
+    whatever the target says: a network at hand runs on them, as a site's may
+    on one that only a process of it needs.
 
     The adapter intentionally accepts only a live ``PinchProblem`` so raw fixture
     rows, raw ``TargetInput`` dictionaries, heat exchanger network schemas, cached
@@ -149,8 +191,16 @@ def problem_to_solver_arrays(
     # zone, switched off; targeting skips inactive streams, and so does this.
     hot_items = _ordered_stream_items(problem, _active_items(zone.hot_streams))
     cold_items = _ordered_stream_items(problem, _active_items(zone.cold_streams))
-    hot_utility_items = _ordered_utility_items(problem, zone.hot_utilities.items())
-    cold_utility_items = _ordered_utility_items(problem, zone.cold_utilities.items())
+    default_duties = _default_duties(
+        problem, dTmin if target_approach is None else target_approach
+    )
+    offered = {*default_duties, *keep}
+    hot_utility_items = _ordered_utility_items(
+        problem, zone.hot_utilities.items(), offered
+    )
+    cold_utility_items = _ordered_utility_items(
+        problem, zone.cold_utilities.items(), offered
+    )
 
     if not hot_items or not cold_items:
         raise ValueError("prepared PinchProblem must contain hot and cold streams.")
@@ -174,6 +224,10 @@ def problem_to_solver_arrays(
         period_weights=period_weights,
         zone=zone,
     )
+    for name, items in (("hu", hot_utility_items), ("cu", cold_utility_items)):
+        arrays[f"Q_{name}_backup_period"] = _backup_limits(
+            items, default_duties, num_periods
+        )
     reference_dt_cont = config.thermal.dt_cont
     for prefix, items in (
         ("hot", hot_items),
@@ -997,7 +1051,88 @@ def _ordered_stream_items(problem: PreparedProblem, items) -> list[_PreparedItem
     return _items_in_input_order(item_list, input_streams)
 
 
-def _ordered_utility_items(problem: PreparedProblem, items) -> list[_PreparedItem]:
+def named_streams(*networks) -> frozenset[str]:
+    """Every stream and utility the ``networks`` name at an exchanger."""
+    return frozenset(
+        name
+        for network in networks
+        for e in network.exchangers
+        for name in (e.source_stream, e.sink_stream)
+    )
+
+
+def _default_duties(
+    problem: PreparedProblem, approach: float
+) -> dict[str, list[float]]:
+    """The duty (kW) per period that the given utilities leave of the target
+    at ``approach`` to the default beside them, by the default's key; nothing
+    where they leave none, or one of them is capped.
+
+    Outside air a heat pump leaves unused lands on the default cold utility
+    though nothing has to cool it, so it does not count.
+    """
+
+    from .pinch_design_decomposition import _calculate_openpinch_targets
+
+    zone = problem.master_zone
+    sides = {
+        "hot": list(zone.hot_utilities.items()),
+        "cold": list(zone.cold_utilities.items()),
+    }
+    backups = {
+        side: [n for n, (_key, u) in enumerate(items) if is_default_utility(u)]
+        for side, items in sides.items()
+    }
+    for side, items in sides.items():
+        given = [u for _key, u in items if not is_default_utility(u)]
+        if not given or any(_has_finite_cap(u) for u in given):
+            backups[side] = []
+    if not any(backups.values()):
+        return {}
+    targets = _calculate_openpinch_targets(
+        problem,
+        dTmin=approach,
+        hot_utilities=tuple(key for key, _u in sides["hot"]),
+        cold_utilities=tuple(key for key, _u in sides["cold"]),
+    )
+    duties = {}
+    for side, indices in backups.items():
+        by_period = []
+        for target in targets:
+            # All the given utilities leave, not the default's own level: at
+            # another multiplier the default moves to reach every stream,
+            # and the target's stays where it was placed.
+            left = getattr(target, f"{side}_utility_target") - sum(
+                duty
+                for n, duty in enumerate(
+                    getattr(target, f"{side}_utility_level_targets")
+                )
+                if n not in indices
+            )
+            if side == "cold":
+                left -= _outside_air_duty(zone, target.period_idx)
+            by_period.append(left if left > _UNMET_DEMAND_ABS_TOL else 0.0)
+        if any(by_period):
+            duties.update({sides[side][n][0]: by_period for n in indices})
+    return duties
+
+
+def _backup_limits(
+    items: list[_PreparedItem], default_duties: dict[str, list[float]], periods: int
+) -> np.ndarray:
+    """Each period's most duty (kW) on each utility as a backup: what the
+    target leaves a default beside given, uncapped utilities
+    (``_default_duties``), and no limit on the others."""
+    limits = np.full((periods, len(items)), np.inf)
+    for u, (key, _stream, _record) in enumerate(items):
+        if key in default_duties:
+            limits[:, u] = default_duties[key]
+    return limits
+
+
+def _ordered_utility_items(
+    problem: PreparedProblem, items, used_defaults: Collection[str] = ()
+) -> list[_PreparedItem]:
     item_list = list(items)
     input_utilities = getattr(
         getattr(problem, "_validated_data", None), "utilities", ()
@@ -1006,13 +1141,20 @@ def _ordered_utility_items(problem: PreparedProblem, items) -> list[_PreparedIte
     if len(ordered) <= 1:
         return ordered
     # Input preparation adds a default HU or CU as a backup where the given
-    # utilities fall short; synthesis uses it only when it is the only one,
-    # or when a given utility is capped, since synthesis holds a cap and the
-    # backup then takes what the capped ones cannot (review finding 53).
-    real_utilities = [item for item in ordered if not is_default_utility(item[1])]
-    if any(_has_finite_cap(stream) for _key, stream, _record in real_utilities):
+    # utilities fall short; synthesis uses it when it is the only one, when
+    # the target puts duty on it (``used_defaults``), or when a given utility
+    # is capped, since synthesis holds a cap and the backup then takes what
+    # the capped ones cannot (review finding 53).
+    given = [item for item in ordered if not is_default_utility(item[1])]
+    if not given or any(_has_finite_cap(stream) for _key, stream, _record in given):
         return ordered
-    return real_utilities or ordered
+    # A user's network may name a utility without its zone.
+    return [
+        item
+        for item in ordered
+        if not is_default_utility(item[1])
+        or any(f".{item[0]}".endswith(f".{name}") for name in used_defaults)
+    ]
 
 
 def _has_finite_cap(stream: Stream) -> bool:

@@ -8,6 +8,11 @@ from __future__ import annotations
 
 import warnings
 
+import numpy as np
+
+# The duty (kW) on a default utility a design is quiet about.
+_DEFAULT_DUTY_TOL = 1e-3
+
 # Design bases synthesised on a derived case, whose networks are then fitted
 # to every period.
 _FITTED_BASES = ("median", "period")
@@ -31,6 +36,43 @@ def _warn_of_forbidden_units(problem, network, pairs, tool: str) -> None:
             UserWarning,
             stacklevel=3,
         )
+
+
+def _warn_of_default_utilities(zone, network) -> None:
+    """Warn of the duty ``network`` takes from a default utility beside a
+    given one of its side, in the period it takes the most: a backup at
+    ``COSTING_UTILITY_PRICE`` the user did not ask for. For the run the
+    design accessor's methods share, whose caller the warning points at."""
+    from ....analysis.targeting.utilities import is_default_utility
+
+    for side in ("hot", "cold"):
+        utilities = getattr(zone, f"{side}_utilities")
+        given = [u.name for u in utilities if not is_default_utility(u)]
+        for key, utility in utilities.items():
+            if not given or not is_default_utility(utility):
+                continue
+            duties = [
+                sum(states)
+                for states in zip(
+                    *(
+                        [state.duty for state in e.period_states]
+                        for e in network.exchangers
+                        if key in (e.source_stream, e.sink_stream)
+                    )
+                )
+            ]
+            duty = max(duties, default=0.0)
+            if duty <= _DEFAULT_DUTY_TOL:
+                continue
+            price = np.atleast_1d(np.asarray(utility.price.value, dtype=float))
+            warnings.warn(
+                f"{zone.name}: the design takes {duty:.6g} kW from the default "
+                f"{side} utility {utility.name} at "
+                f"{price[min(duties.index(duty), price.size - 1)]:g} $/MWh beside "
+                f"the {side} utilities given ({', '.join(given)}).",
+                UserWarning,
+                stacklevel=4,
+            )
 
 
 def _warn_of_pooling(problem, method: str) -> None:

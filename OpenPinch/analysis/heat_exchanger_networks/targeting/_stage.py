@@ -12,6 +12,7 @@ from ....contracts.synthesis.task import (
 )
 from ....domain.enums import HeatExchangerNetworkDesignMethod
 from ....domain.heat_exchanger_network import HeatExchangerNetwork
+from ...targeting.utilities import is_default_utility
 from ..execution.executor import SynthesisExecutor
 from ..execution.settings import SynthesisWorkflowSettings
 from ..execution.task_builders import (
@@ -25,6 +26,7 @@ from ..results.assembly import (
     demote_infeasible_outcomes,
 )
 from ..results.record import admit
+from ..solver.arrays import named_streams
 from .topology import (
     canonical_stage_count,
     canonical_topology_restrictions,
@@ -95,6 +97,37 @@ def run_single_method_workflow(
         accepted_result=build_synthesis_result(method_settings, tasks, outcomes),
         total_run_time=perf_counter() - start,
     )
+
+
+def with_default_utilities(
+    tasks: Sequence[HeatExchangerNetworkSynthesisTask],
+    seed_networks: Sequence[HeatExchangerNetwork],
+    problem,
+) -> tuple[HeatExchangerNetworkSynthesisTask, ...]:
+    """Seeded ``tasks``, each told which default utilities its seed runs on
+    (the setting ``default_utilities``).
+
+    A task offers a default beside the given utilities where its own target
+    puts duty on it. A seed may run on one its target does not need: a site
+    network on the default one of its processes takes.
+    """
+
+    zone = problem.master_zone
+    defaults = {
+        key
+        for utilities in (zone.hot_utilities, zone.cold_utilities)
+        for key, utility in utilities.items()
+        if is_default_utility(utility)
+    }
+
+    def told(task):
+        used = named_streams(seed_networks[task.seed_network_index]) & defaults
+        if not used:
+            return task
+        settings = task.settings | {"default_utilities": tuple(sorted(used))}
+        return task.model_copy(update={"settings": settings})
+
+    return tuple(told(task) for task in tasks)
 
 
 def build_seeded_quality_tasks(

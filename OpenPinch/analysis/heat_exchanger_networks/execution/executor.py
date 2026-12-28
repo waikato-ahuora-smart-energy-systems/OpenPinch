@@ -464,6 +464,9 @@ class LocalSynthesisExecutor:
             nominal_approach,
             min_approach_share=config.hens.min_exchanger_approach_share,
         )
+        # A site seed's task holds each process's levels within the process
+        # as HENS_SITE_LEVEL_HOLDS says (not at all when relaxed).
+        site_processes = task.settings.get("site_processes")
         arrays = problem_to_solver_arrays(
             problem,
             _task_array_approach_temperature(
@@ -471,10 +474,17 @@ class LocalSynthesisExecutor:
                 nominal_approach,
                 min_approach_share=config.hens.min_exchanger_approach_share,
             ),
+            target_approach=nominal_approach,
+            keep={
+                *task.settings.get("default_utilities", ()),
+                *(
+                    name
+                    for levels in (site_processes or {}).values()
+                    for name, duties in levels.items()
+                    if any(duties)
+                ),
+            },
         )
-        # A site seed's task holds each process's levels within the process
-        # as HENS_SITE_LEVEL_HOLDS says (not at all when relaxed).
-        site_processes = task.settings.get("site_processes")
         stage_selection = _pdm_stage_selection(problem, task)
         decompositions = None
         is_evolution = task.method == HeatExchangerNetworkDesignMethod.NetworkEvolution

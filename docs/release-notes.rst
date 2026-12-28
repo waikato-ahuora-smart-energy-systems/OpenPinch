@@ -26,6 +26,20 @@ Heat exchanger networks
   before). None of 116 random pinch designs with two to four levels a side is
   dearer than before; they cost 3.7 % less on average and 63 % at most, for a
   fifth more run time. One utility a side gives the network it gave before.
+- A case whose given utilities cannot serve all of its target gets a network.
+  Its target puts the rest on the default hot or cold utility, and a design
+  left that one out and failed. It now takes the rest from the default at the
+  default's price, with a warning that names the duty and the price: steam at
+  640 K, a stream to 650 K and a 200 kW rest give 668,081 $/y where the design
+  raised. The same holds for a process that only needs heat or only cooling,
+  and for a total site one process of which needs a default; evolution, duty
+  optimisation and retrofit keep the default a given network runs on, and a
+  heat pump retrofit prices it instead of the cheapest given utility. Changed
+  results: a few designs that already had a network at some approaches find a
+  cheaper one at another (3 of 56 designs of random cases, by 0.1 to 1.7 %).
+- A stream that its utility cannot finish at the approach, as steam at 205 degC
+  cannot heat a stream to 200 at 10 K, gets a network: it takes the utility
+  before its last match and ends on a hotter stream. Such a case raised.
 - One process is placed by price however its zone is written. A process one
   zone deeper (``Site > Works > Plant``) was placed by temperature, and two
   unit operations directly under a site, which are two processes, by price.

@@ -21,7 +21,12 @@ from ..execution.task_builders import (
     required_topology_restrictions_from_outcome,
 )
 from ..results.assembly import SynthesisWorkflowResult, demote_infeasible_outcomes
-from ._stage import build_seeded_quality_tasks, run_single_method_workflow, run_stage
+from ._stage import (
+    build_seeded_quality_tasks,
+    run_single_method_workflow,
+    run_stage,
+    with_default_utilities,
+)
 from .thermal_derivative_method import _seed_outcomes
 
 
@@ -80,7 +85,11 @@ def execute_seeded_network_evolution_method_stage(
     given.
     """
     tasks, outcomes = run_stage(
-        build_seeded_network_evolution_method_tasks(settings, seed_networks),
+        with_default_utilities(
+            build_seeded_network_evolution_method_tasks(settings, seed_networks),
+            seed_networks,
+            problem,
+        ),
         problem=problem,
         settings=settings,
         executor=executor,

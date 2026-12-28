@@ -14,6 +14,7 @@ from OpenPinch.analysis.heat_exchanger_networks.solver.arrays import (
     problem_to_solver_arrays,
 )
 from OpenPinch.application.problem import PinchProblem
+from OpenPinch.domain.heat_exchanger_network import HeatExchangerNetwork
 from tests.support.paths import FIXTURES_ROOT
 
 _YEE = FIXTURES_ROOT / "openhens" / "Four-stream-Yee-and-Grossmann-1990-1.json"
@@ -134,7 +135,9 @@ def test_a_retrofits_electricity_price_carries_its_carbon(monkeypatch):
     monkeypatch.setattr(heat_pump_targets, "_utility_factor", lambda *_a: 0.0)
     problem = _yee(COSTING_CARBON_PRICE=100.0, COSTING_ELE_EMISSION_FACTOR=0.4)
 
-    prices = heat_pump_targets._network_prices(problem, None)
+    prices = heat_pump_targets._network_prices(
+        problem, HeatExchangerNetwork(exchangers=())
+    )
 
     assert prices["electricity_price"] == pytest.approx(140.0)
 

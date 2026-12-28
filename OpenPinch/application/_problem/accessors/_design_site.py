@@ -441,6 +441,7 @@ class _SiteDesign:
             utility_capacities,
         )
         from ....analysis.heat_exchanger_networks.solver.arrays import (
+            named_streams,
             nominal_approach_temperature,
             problem_to_solver_arrays,
         )
@@ -455,6 +456,9 @@ class _SiteDesign:
                     nominal_approach_temperature(
                         config, network.summary_metrics["dt_cont_multiplier"]
                     ),
+                    # Those of its default utilities the site's target does
+                    # not need among them.
+                    keep=named_streams(network),
                 )
                 system = site_utility_system(
                     arrays,

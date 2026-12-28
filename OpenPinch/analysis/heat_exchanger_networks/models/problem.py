@@ -17,7 +17,10 @@ from ..extraction.service import (
     extract_network_synthesis_result,
 )
 from ..solver import backend
-from ..solver.arrays import PreparedSolverArrays
+from ..solver.arrays import (
+    PreparedSolverArrays,
+    sides_with_a_stream_out_of_reach,
+)
 from ..solver.dependencies import (
     MissingSynthesisDependencyError,
     MissingSynthesisSolverError,
@@ -103,6 +106,10 @@ class InternalHeatExchangerNetworkProblem:
     # (``_stagewise/staged_utilities.py``). A stage-wise task also takes them
     # on when its parent's network has them.
     staged_utilities: bool = False
+    # PDM with staged utilities: the sides of the pinch that take them.
+    staged_sides: frozenset[str] = field(
+        default=frozenset({"above", "below"}), init=False
+    )
     # PDM with staged utilities: each side holds each utility level at its
     # target (placement by temperature). Off, the sides' utility cost decides
     # each staged duty (placement by price).
@@ -323,10 +330,10 @@ class InternalHeatExchangerNetworkProblem:
         unreduced_case = None
         try:
             self.load_model(model_factories=model_factories)
-            if self.framework == "PDM" and self.heuristic_network_limit > 0:
-                self._solve_heuristic_pdm()
-            elif self.framework == "PDM":
-                self._solve_pdm(print_output=print_output)
+            if self.framework == "PDM":
+                self._solve_pinch_design(
+                    print_output=print_output, model_factories=model_factories
+                )
             else:
                 self.case.optimise(print_output=print_output)
                 if self.framework == "ESM" and self.case.mSuccess != 1:
@@ -372,6 +379,37 @@ class InternalHeatExchangerNetworkProblem:
                 getattr(self, "case", None),
             ):
                 _cleanup_model(model)
+
+    def _solve_pinch_design(
+        self, *, print_output: bool, model_factories: Mapping[str, Any] | None
+    ) -> None:
+        """Solve a pinch design and, where a stream's utility cannot finish it,
+        once more with units between the stages of that side.
+
+        A side of one utility offers a stream one unit on it, at its end. A
+        stream whose target the utility cannot reach at the task's approach
+        needs its unit before its last match instead, which the pinch rules
+        give up on; no other design changes.
+        """
+
+        def solve() -> None:
+            if self.heuristic_network_limit > 0:
+                self._solve_heuristic_pdm()
+            else:
+                self._solve_pdm(print_output=print_output)
+
+        try:
+            solve()
+        except ValueError:
+            sides = sides_with_a_stream_out_of_reach(self.solver_arrays)
+            if self.staged_utilities or not sides:
+                raise
+            for side in (self.above, self.below):
+                _cleanup_model(side)
+            self.staged_utilities = True
+            self.staged_sides = sides
+            self.load_model(model_factories=model_factories)
+            solve()
 
     def _try_first_solve_again(
         self, *, print_output: bool, model_factories: Mapping[str, Any] | None
@@ -485,17 +523,16 @@ class InternalHeatExchangerNetworkProblem:
             "pinch_design_method",
             default="PinchDecompModel",
         )
-        base_args = dict(self.args) | {
-            "solver_options": _with_time_limit(
-                self.solver,
-                self.args.get("solver_options"),
-                seconds=backend.PDM_TIME_LIMIT,
-            )
-        }
+        solver_options = _with_time_limit(
+            self.solver,
+            self.args.get("solver_options"),
+            seconds=backend.PDM_TIME_LIMIT,
+        )
         self.above = factory(
             **(
-                base_args
+                self._side_args("above")
                 | {
+                    "solver_options": solver_options,
                     "name": f"above pinch {self.dTmin}",
                     "pinch_loc": "above",
                     "minimisation_goal": "hot utility",
@@ -506,8 +543,9 @@ class InternalHeatExchangerNetworkProblem:
         )
         self.below = factory(
             **(
-                base_args
+                self._side_args("below")
                 | {
+                    "solver_options": solver_options,
                     "name": f"below pinch {self.dTmin}",
                     "pinch_loc": "below",
                     "minimisation_goal": "cold utility",
@@ -642,6 +680,8 @@ class InternalHeatExchangerNetworkProblem:
         if name in getattr(self, "_sides_without_levels", ()):
             args.pop("staged_utilities", None)
             args.pop("hold_utility_levels", None)
+        if name not in self.staged_sides:
+            args.pop("staged_utilities", None)
         return args
 
     def _drop_levels(self, name: str) -> None:

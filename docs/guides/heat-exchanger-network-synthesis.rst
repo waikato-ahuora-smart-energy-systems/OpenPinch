@@ -258,8 +258,20 @@ finished by the cheapest utility that reaches its target. In
   best costs 159,442.
   The main MILP network then drops stages that carry a small share of its
   recovery, which can move that recovery to utility.
-- The default ``HU`` and ``CU`` that input preparation adds as backups take
-  part only when they are the only utility on their side.
+- The default ``HU`` and ``CU`` that input preparation adds as backups serve
+  what the given utilities cannot: a design takes from them the duty its
+  target leaves there, at their own price (:doc:`input-formats-and-validation`
+  gives it), and a ``UserWarning`` names the duty, the price and the utilities
+  given beside them. A pinch design takes no more than that, even where the
+  default is the cheaper one, unless a stream or a utility of that side has
+  segments. They take no part where the given
+  utilities reach every target. Work on a network that runs on a default
+  (evolution, duty optimisation, retrofit) keeps it, whatever its own target
+  says.
+- A stream that its only utility cannot finish, steam at 205 degC and a target
+  of 200 at a 10 K approach, say, takes the utility before its last match and
+  ends on a hotter stream. A pinch design tries that where it finds no network
+  otherwise; it is not offered to a stream with segments.
 - ``HENS_FORBIDDEN_MATCHES`` rules matches out, for layout, safety or
   operability reasons the stream data cannot show. Each entry is a pair of
   names, the hot side then the cold side, and either may be a process
