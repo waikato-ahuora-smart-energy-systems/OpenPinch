@@ -7,14 +7,18 @@ finding 53). A utility's duty in a period, over every exchanger and every
 slice it is cut into (stream-end and staged duties together), is at most
 its cap. Only a finite cap adds an equation, so a model with none is built
 exactly as before. A site model leaves caps to its utility balance, which
-reads them as import capacity.
+reads them as import capacity. A default utility offered for what the given
+ones cannot serve is held to that duty by the same equations.
 """
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+
 import numpy as np
 
 from ...solver.utility_slices import utility_slices
+from . import default_utilities as _defaults
 from .utility_slices import _duty
 
 # Relative slack on a cap, for the solver's own rounding.
@@ -23,6 +27,30 @@ _CAP_BAND = 1e-7
 
 def set_utility_cap_equations(owner) -> None:
     """Add ``duty <= cap`` for each capped utility in each period."""
+
+    for side, indices, n, cap in utility_limits(owner):
+        duty = sum(_duty(owner, side, n, u) for u in indices)
+        if isinstance(duty, int | float):
+            continue
+        owner.m.Equation(duty <= cap)
+    for side in ("hot", "cold"):
+        defaults = _defaults.held_defaults(owner, side)
+        ends = owner.Q_h_by_period if side == "hot" else owner.Q_c_by_period
+        between = getattr(
+            owner, "Q_hs_by_period" if side == "hot" else "Q_cs_by_period", None
+        )
+        for streams, n, most in _defaults.stream_limits(owner, side):
+            pairs = [(s, u) for s in streams for u in defaults]
+            duty = sum(ends[n][s][u] for s, u in pairs if ends[n][s][u] is not None)
+            if getattr(owner, "staged_utilities", False):
+                duty += sum(q for s, u in pairs for q in between[n][s][u])
+            if not isinstance(duty, int | float):
+                owner.m.Equation(duty <= most + _CAP_BAND * max(1.0, most))
+
+
+def utility_limits(owner) -> Iterator[tuple[str, list[int], int, float]]:
+    """Yield each finite limit: its side, the utility's slices (or itself
+    alone), the period and the most they may carry together, kW."""
 
     arrays = getattr(owner, "solver_arrays", None)
     if arrays is None:
@@ -34,10 +62,16 @@ def set_utility_cap_equations(owner) -> None:
     if getattr(owner, "site_utilities", None) is not None:
         return
     slices = utility_slices(arrays)
-    for side, axis, key in (
+    limits = [
         ("hot", "hot_utilities", "Q_hu_max_period"),
         ("cold", "cold_utilities", "Q_cu_max_period"),
-    ):
+    ]
+    # What the target leaves a default beside the given utilities.
+    if _defaults.held_to_the_rest(owner, "hot"):
+        limits.append(("hot", "hot_utilities", "Q_hu_backup_period"))
+    if _defaults.held_to_the_rest(owner, "cold"):
+        limits.append(("cold", "cold_utilities", "Q_cu_backup_period"))
+    for side, axis, key in limits:
         caps = getattr(owner, key, None)
         if caps is None or not np.isfinite(np.asarray(caps, dtype=float)).any():
             continue
@@ -48,12 +82,8 @@ def set_utility_cap_equations(owner) -> None:
         for indices in groups.values():
             for n in range(owner.N_periods):
                 cap = float(caps[n][indices[0]])
-                if not np.isfinite(cap):
-                    continue
-                duty = sum(_duty(owner, side, n, u) for u in indices)
-                if isinstance(duty, int | float):
-                    continue
-                owner.m.Equation(duty <= cap + _CAP_BAND * max(1.0, cap))
+                if np.isfinite(cap):
+                    yield side, indices, n, cap + _CAP_BAND * max(1.0, cap)
 
 
-__all__ = ["set_utility_cap_equations"]
+__all__ = ["set_utility_cap_equations", "utility_limits"]

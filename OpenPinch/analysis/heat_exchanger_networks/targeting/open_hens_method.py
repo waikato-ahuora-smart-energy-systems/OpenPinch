@@ -6,6 +6,9 @@ import warnings
 from dataclasses import replace
 from time import perf_counter
 
+import numpy as np
+
+from ....domain.configuration import tol
 from ....domain.enums import HeatExchangerNetworkDesignMethod
 from ...targeting.utilities import is_default_utility
 from ..errors import WorkflowContractError
@@ -79,32 +82,35 @@ def execute_open_hens_method(
 
 def _unreachable_utility_hint(zone) -> str:
     """Why a design may have found no network: no utility the case gives
-    reaches a stream's target, so the target put that duty on a default
-    utility (review finding 76); ``""`` when every target is reached or the
-    case gives no utility on that side."""
+    reaches a stream's target at their contributions, in some period, so only
+    a process stream or a default utility can finish that stream (review
+    findings 76 and C-48); ``""`` when every target is reached or the case
+    gives no utility on that side."""
 
-    def given(utilities):
-        return [u for u in utilities if not is_default_utility(u)]
-
-    def first(values) -> float:
-        return float(values[0])
+    def beyond(utility, stream, *, hot: bool) -> np.ndarray:
+        """How far (K) the utility stays from the stream's shifted target,
+        period by period."""
+        end = "shifted_maximum_temperature" if hot else "shifted_minimum_temperature"
+        gap = np.atleast_1d(getattr(stream, end).value) - np.atleast_1d(
+            getattr(utility, end).value
+        )
+        return gap if hot else -gap
 
     notes = []
-    hot = given(zone.hot_utilities)
-    for stream in zone.cold_streams:
-        target = first(stream.target_temperature)
-        if hot and all(first(u.supply_temperature) < target for u in hot):
+    for hot, utilities, streams in (
+        (True, zone.hot_utilities, zone.cold_streams),
+        (False, zone.cold_utilities, zone.hot_streams),
+    ):
+        given = [u for u in utilities if not is_default_utility(u)]
+        for stream in streams:
+            gaps = [beyond(u, stream, hot=hot) for u in given]
+            if not gaps or np.all(np.min(np.broadcast_arrays(*gaps), axis=0) <= tol):
+                continue
+            target = float(stream.target_temperature[0])
             notes.append(
-                f"no hot utility given ({', '.join(u.name for u in hot)}) is as hot "
-                f"as {stream.name}'s target ({target:.6g} degC)"
-            )
-    cold = given(zone.cold_utilities)
-    for stream in zone.hot_streams:
-        target = first(stream.target_temperature)
-        if cold and all(first(u.supply_temperature) > target for u in cold):
-            notes.append(
-                f"no cold utility given ({', '.join(u.name for u in cold)}) is as "
-                f"cold as {stream.name}'s target ({target:.6g} degC)"
+                f"no {'hot' if hot else 'cold'} utility given "
+                f"({', '.join(u.name for u in given)}) {'heats' if hot else 'cools'} "
+                f"{stream.name} to its target ({target:.6g} degC) at their approach"
             )
     if not notes:
         return ""
@@ -112,8 +118,8 @@ def _unreachable_utility_hint(zone) -> str:
     return (
         text[0].upper()
         + text[1:]
-        + ": the target puts that duty on a default utility, which the design "
-        "may not place. Add a utility that reaches it."
+        + ": that takes a process stream or a default utility, and no network "
+        "found has one there. Add a utility that reaches it."
     )
 
 

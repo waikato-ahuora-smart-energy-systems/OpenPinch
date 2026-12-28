@@ -1597,6 +1597,164 @@ def test_a_branch_never_carries_more_than_its_stream():
     assert np.all(branch.heat_capacity_flowrates <= profile.heat_capacity_flowrates)
 
 
+def _problem_with_an_idle_segmented_oil() -> PinchProblem:
+    """Steam at 40 $/MWh serves all the heating, so the oil at 90 has none."""
+
+    def stream(name, supply, target, heat_flow):
+        return {
+            "zone": "P",
+            "name": name,
+            "t_supply": supply,
+            "t_target": target,
+            "heat_flow": heat_flow,
+            "dt_cont": 5.0,
+            "htc": 1.0,
+        }
+
+    def utility(name, kind, price, htc, **rest):
+        return {
+            "name": name,
+            "type": kind,
+            "dt_cont": 5.0,
+            "price": price,
+            "htc": htc,
+            **rest,
+        }
+
+    oil = [(290.0, 275.0, 500.0), (275.0, 260.0, 500.0)]
+    return PinchProblem(
+        {
+            "streams": [
+                stream("H1", 250.0, 60.0, 1900.0),
+                stream("C1", 50.0, 240.0, 2280.0),
+            ],
+            "utilities": [
+                utility("HPS", "Hot", 40.0, 5.0, t_supply=300.0, t_target=299.9),
+                utility(
+                    "OIL",
+                    "Hot",
+                    90.0,
+                    1.0,
+                    segments=[
+                        {"t_supply": supply, "t_target": target, "heat_flow": duty}
+                        for supply, target, duty in oil
+                    ],
+                ),
+                utility("CW", "Cold", 5.0, 1.0, t_supply=20.0, t_target=25.0),
+            ],
+        },
+        project_name="P",
+    )
+
+
+def test_a_segmented_utility_the_target_leaves_unused_is_left_out():
+    # A design could use a part of its range where the target, which returns
+    # it at its outlet, could not (answer S11.3 of 2026-12-27: whole range).
+    problem = _problem_with_an_idle_segmented_oil()
+    problem.target.direct_heat_integration()
+
+    arrays = problem_to_solver_arrays(problem, 10.0)
+
+    assert list(arrays.axis_maps["hot_utilities"]) == ["Hot Utility.HPS"]
+
+
+def test_a_segmented_utility_no_period_uses_is_left_out_of_a_design_over_all():
+    # A target of one period leaves the other's duties as they were given, so
+    # the oil's own say nothing of the periods not targeted last.
+    source = _problem_with_an_idle_segmented_oil().to_problem_json()
+    source["options"] = {"PROBLEM_PERIOD_IDS": ["a", "b"]}
+    source["streams"][1]["heat_flow"] = {"values": [2280.0, 2300.0], "unit": "kW"}
+    problem = PinchProblem(source, project_name="P")
+    problem.target.direct_heat_integration(period_id="a")
+
+    arrays = problem_to_solver_arrays(problem, 10.0)
+
+    assert list(arrays.axis_maps["hot_utilities"]) == ["Hot Utility.HPS"]
+
+
+def test_an_idle_segmented_utility_keeps_its_price_film_and_shape():
+    # They are weighted by the segments' duties, which are all zero here: at
+    # 0 $/kW it would have been free, and its area at a film of 0 unknown.
+    # A network at hand that runs on the oil keeps it (``keep``).
+    problem = _problem_with_an_idle_segmented_oil()
+    problem.target.direct_heat_integration()
+
+    arrays = problem_to_solver_arrays(problem, 10.0, keep={"OIL"})
+
+    oil = arrays.axis_maps["hot_utilities"]["Hot Utility.OIL"]
+    steam = arrays.axis_maps["hot_utilities"]["Hot Utility.HPS"]
+    price = arrays.arrays["hu_cost_period"][0]
+    assert price[oil] / price[steam] == pytest.approx(90.0 / 40.0)
+    assert arrays.arrays["htc_hu_period"][0][oil] == pytest.approx(1.0)
+    profile = profile_from_solver_arrays(
+        arrays, side="hot_utility", parent_index=oil, period_index=0
+    )
+    assert profile.duties[0] == pytest.approx(profile.duties[1])
+    # Wide enough for all the heat C1 takes: it bounds no heater.
+    assert profile.total_duty == pytest.approx(2280.0)
+
+
+def test_a_segmented_utility_idle_in_one_period_keeps_its_price_there():
+    # Oil that returns at 150 degC cannot heat C1, which enters at 170, so
+    # it serves C2 alone, and C2 hardly runs in the second period.
+    def stream(name, supply, target, flowrate):
+        return {
+            "zone": "P",
+            "name": name,
+            "t_supply": supply,
+            "t_target": target,
+            "heat_capacity_flowrate": flowrate,
+            "dt_cont": 5.0,
+            "htc": 1.0,
+        }
+
+    def utility(name, kind, price, **rest):
+        return {"name": name, "type": kind, "dt_cont": 5.0, "price": price} | rest
+
+    oil = [
+        {"t_supply": supply, "t_target": supply - 40.0, "heat_flow": 500.0}
+        for supply in (230.0, 190.0)
+    ]
+    flowrate = {"values": [10.0, 1e-9], "unit": "kW/delta_degC"}
+    problem = PinchProblem(
+        {
+            "streams": [
+                stream("H1", 60.0, 40.0, 0.5),
+                stream("C1", 170.0, 195.0, 16.0),
+                stream("C2", 60.0, 100.0, flowrate),
+            ],
+            "utilities": [
+                utility("ST", "Hot", 55.0, htc=1.0, t_supply=250.0, t_target=249.9),
+                utility("OIL", "Hot", 22.0, htc=1.0, segments=oil),
+                utility("CW", "Cold", 5.0, htc=1.0, t_supply=15.0, t_target=20.0),
+            ],
+            "options": {"PROBLEM_PERIOD_IDS": ["a", "b"]},
+        },
+        project_name="P",
+    )
+    problem.target.direct_heat_integration(period_id="b")
+
+    arrays = problem_to_solver_arrays(problem, 10.0)
+
+    index = arrays.axis_maps["hot_utilities"]["Hot Utility.OIL"]
+    duties = problem.master_zone.hot_utilities["Hot Utility.OIL"].heat_flow.value
+    assert duties[0] > 100.0 and duties[1] == pytest.approx(0.0, abs=1e-6)
+    prices = arrays.arrays["hu_cost_period"][:, index]
+    assert prices[0] > 0.0
+    assert prices[1] == pytest.approx(prices[0])
+
+
+@pytest.mark.synthesis
+@pytest.mark.skipif("not _highs_available()", reason="needs highspy")
+def test_a_segmented_utility_the_target_leaves_unused_does_not_stop_a_design():
+    network = (
+        _problem_with_an_idle_segmented_oil().design.pinch_design().selected_network
+    )
+
+    # The cost with the oil written in one line.
+    assert network.total_annual_cost == pytest.approx(149_614.9, rel=1e-4)
+
+
 @pytest.mark.solver
 @pytest.mark.skipif("not _binary_available('ipopt')", reason="needs ipopt")
 def test_an_enhanced_segmented_unit_is_verified_at_its_reported_area():

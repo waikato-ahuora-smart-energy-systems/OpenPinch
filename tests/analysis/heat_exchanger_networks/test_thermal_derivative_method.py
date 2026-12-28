@@ -165,6 +165,10 @@ def test_pinch_design_workflow_wrappers_use_executor_contract(monkeypatch):
 
 def test_thermal_derivative_workflow_wrappers_use_executor_contract(monkeypatch):
     settings = _settings()
+    # The stage asks the zone which utilities are defaults.
+    problem = SimpleNamespace(
+        master_zone=SimpleNamespace(hot_utilities={}, cold_utilities={})
+    )
     default_executor = _RecordingExecutor()
     monkeypatch.setattr(
         thermal_derivative_method,
@@ -174,7 +178,7 @@ def test_thermal_derivative_workflow_wrappers_use_executor_contract(monkeypatch)
 
     tasks, outcomes = (
         thermal_derivative_method.execute_seeded_thermal_derivative_method_stage(
-            problem=object(),
+            problem=problem,
             settings=settings,
             seed_networks=(_seed_network(method="pinch_design_method"),),
         )
@@ -186,7 +190,7 @@ def test_thermal_derivative_workflow_wrappers_use_executor_contract(monkeypatch)
 
     workflow_executor = _RecordingExecutor()
     result = thermal_derivative_method._execute_thermal_derivative_method_workflow(
-        problem=object(),
+        problem=problem,
         settings=settings,
         seed_networks=(_seed_network(method="pinch_design_method"),),
         executor=workflow_executor,

@@ -17,6 +17,7 @@ from OpenPinch.analysis.heat_exchanger_networks.solver.dependencies import (
     MissingSynthesisDependencyError,
     MissingSynthesisSolverError,
 )
+from OpenPinch.analysis.heat_exchanger_networks.targeting import open_hens_method
 
 
 def _highs_available() -> bool:
@@ -55,7 +56,15 @@ def _utility(name, kind, supply, target, price):
     }
 
 
-def test_a_hot_utility_too_cold_for_a_cold_target_is_named():
+@pytest.mark.parametrize("steam", [640.0, 655.0])
+def test_a_hot_utility_too_cold_for_a_cold_target_is_named(monkeypatch, steam):
+    # 655 K is above the 650 K target, but not by the 10 K approach. A design
+    # puts what is left on the default utility now, so the failure is made
+    # here: a case that still has no network names the utility.
+    def no_network(*_args):
+        raise WorkflowContractError("no network was found.")
+
+    monkeypatch.setattr(open_hens_method, "_execute_stages", no_network)
     problem = PinchProblem(
         source={
             "streams": [
@@ -65,7 +74,7 @@ def test_a_hot_utility_too_cold_for_a_cold_target_is_named():
                 _stream("CIP Water", 350.0, 500.0, 13.0),
             ],
             "utilities": [
-                _utility("HPS", "Hot", 640.0, 640.0, 80.0),
+                _utility("HPS", "Hot", steam, steam, 80.0),
                 _utility("CW", "Cold", 300.0, 320.0, 15.0),
             ],
             "zone_tree": {
@@ -77,5 +86,8 @@ def test_a_hot_utility_too_cold_for_a_cold_target_is_named():
         project_name="too cold",
     )
 
-    with pytest.raises(WorkflowContractError, match="HPS.*Milk Concentrate"):
+    with pytest.raises(
+        WorkflowContractError,
+        match="HPS.*Milk Concentrate.*a default utility, and no network",
+    ):
         problem.design.heat_exchanger_network(width=0, depth=0)

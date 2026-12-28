@@ -461,7 +461,9 @@ def _utility_removal_spec(
     """The branch's smallest active stream-end heater or cooler, removed.
 
     A model prices every allowed heater and cooler as a unit, so only taking
-    one out of the topology lets the search drop it.
+    one out of the topology lets the search drop it. Where that removal has
+    been tried the next smallest is offered, so a small unit that has to stay
+    does not keep the larger ones.
     """
 
     heaters, coolers = _utility_allowed(owner, prev_case)
@@ -481,27 +483,27 @@ def _utility_removal_spec(
         if flag
     ]
     active = [entry for entry in active if entry[0] > prev_case.tol]
-    if not active:
-        return None
-    _duty, side, index, u = min(active)
-    (heaters if side == _HEATER else coolers)[index][u] = 0
-    utility_allowed = _restricted(owner, heaters, coolers)
-    z_allowed = copy.deepcopy(prev_case.z)
-    signature = _topology_signature(owner, z_allowed, utility_allowed)
-    if signature in seen_signatures:
-        return None
-    seen_signatures.add(signature)
-    return _EvolutionCandidateSpec(
-        kind="utility",
-        unit=unit,
-        branch_index=branch_index,
-        rank=1,
-        prev_case=prev_case,
-        position=(side, index, u),
-        z_allowed=z_allowed,
-        signature=signature,
-        utility_allowed=utility_allowed,
-    )
+    for _duty, side, index, u in sorted(active):
+        row = (heaters if side == _HEATER else coolers)[index]
+        row[u] = 0
+        utility_allowed = copy.deepcopy(_restricted(owner, heaters, coolers))
+        row[u] = 1
+        signature = _topology_signature(owner, prev_case.z, utility_allowed)
+        if signature in seen_signatures:
+            continue
+        seen_signatures.add(signature)
+        return _EvolutionCandidateSpec(
+            kind="utility",
+            unit=unit,
+            branch_index=branch_index,
+            rank=1,
+            prev_case=prev_case,
+            position=(side, index, u),
+            z_allowed=copy.deepcopy(prev_case.z),
+            signature=signature,
+            utility_allowed=utility_allowed,
+        )
+    return None
 
 
 def _flags(owner, rows) -> list | None:

@@ -15,6 +15,7 @@ from ..solver.dependencies import (
 from ..solver.pinch_design_decomposition import PinchDesignDecomposition
 from ._pinch_design import amalgamation as _amalgamation
 from ._pinch_design import equations as _equations
+from ._pinch_design import least_cost as _least_cost
 from ._pinch_design import postprocess as _postprocess
 from ._pinch_design import preprocessing as _preprocessing
 from .base import BaseHeatExchangerNetworkModel
@@ -54,8 +55,12 @@ class PinchDecompModel(BaseHeatExchangerNetworkModel):
         staged_utilities: bool = False,
         hold_utility_levels: bool = False,
         level_band: float | None = None,
+        utility_cost_floor: float | None = None,
     ) -> None:
         self.pinch_loc = pinch_loc
+        # With a floor, a utility goal's cost cannot fall below it, so the
+        # solver stops at a design that reaches it (``least_utility_cost``).
+        self.utility_cost_floor = utility_cost_floor
         # Relative slack on each held level; ``None`` keeps the default
         # (``_pinch_design/equations.py:_LEVEL_BAND``).
         self.level_band = level_band
@@ -95,6 +100,11 @@ class PinchDecompModel(BaseHeatExchangerNetworkModel):
         self.set_stage_wise_superstructure()
         self.set_obj()
         self._solve_nonlinear_models_with_couenne()
+
+    def least_utility_cost(self) -> float | None:
+        """Return the least this side's utilities can cost, placed by price."""
+
+        return _least_cost.least_utility_cost(self)
 
     def used_units(self) -> dict[str, tuple[int, ...]]:
         """Return the solved side's used recovery, heater and cooler units."""

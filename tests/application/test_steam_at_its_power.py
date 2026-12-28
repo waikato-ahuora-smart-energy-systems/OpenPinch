@@ -244,7 +244,8 @@ def _solves_its_targets(problem, *_args, **_kwargs):
     # A design's search, as far as the case is concerned: a target in it
     # leaves the case a new tree of zones.
     problem.target.direct_heat_integration()
-    return SimpleNamespace(frontier=(), model_copy=dict)
+    network = SimpleNamespace(exchangers=())
+    return SimpleNamespace(frontier=(), network=network, model_copy=dict)
 
 
 def test_a_design_leaves_the_case_its_own_price_of_steam(monkeypatch):
@@ -288,7 +289,9 @@ def test_a_sites_joined_networks_are_priced_at_the_calls_own_options(
     monkeypatch, option
 ):
     # The prices that the site balance of the processes' networks is given.
-    network = SimpleNamespace(summary_metrics={"dt_cont_multiplier": 1.0})
+    network = SimpleNamespace(
+        exchangers=(), summary_metrics={"dt_cont_multiplier": 1.0}
+    )
     monkeypatch.setattr(
         site_networks, "joined_process_networks", lambda *_args, **_kwargs: [network]
     )

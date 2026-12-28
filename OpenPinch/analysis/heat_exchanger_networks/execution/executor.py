@@ -464,6 +464,9 @@ class LocalSynthesisExecutor:
             nominal_approach,
             min_approach_share=config.hens.min_exchanger_approach_share,
         )
+        # A site seed's task holds each process's levels within the process
+        # as HENS_SITE_LEVEL_HOLDS says (not at all when relaxed).
+        site_processes = task.settings.get("site_processes")
         arrays = problem_to_solver_arrays(
             problem,
             _task_array_approach_temperature(
@@ -471,10 +474,22 @@ class LocalSynthesisExecutor:
                 nominal_approach,
                 min_approach_share=config.hens.min_exchanger_approach_share,
             ),
+            target_approach=nominal_approach,
+            # A step after a pinch design is held to the target's rest as
+            # that design is; one on a network at hand may keep its duties.
+            taken=None
+            if parent_problem is not None or task.method in _PINCH_DESIGN_METHODS
+            else task.settings.get("default_utilities", {}),
+            keep={
+                *task.settings.get("default_utilities", ()),
+                *(
+                    name
+                    for levels in (site_processes or {}).values()
+                    for name, duties in levels.items()
+                    if any(duties)
+                ),
+            },
         )
-        # A site seed's task holds each process's levels within the process
-        # as HENS_SITE_LEVEL_HOLDS says (not at all when relaxed).
-        site_processes = task.settings.get("site_processes")
         stage_selection = _pdm_stage_selection(problem, task)
         decompositions = None
         is_evolution = task.method == HeatExchangerNetworkDesignMethod.NetworkEvolution
@@ -555,7 +570,16 @@ class LocalSynthesisExecutor:
             # Utilities in series on a stream end under either placement;
             # by temperature the pinch design sides also hold each level at
             # its target, by price their utility cost decides each duty.
+            # So does a step without a parent where a default stands beside a
+            # given utility: its network may have them in series.
             staged_utilities=site_processes is not None
+            or (
+                parent_problem is None
+                and decompositions is None
+                and not arrays.arrays.keys().isdisjoint(
+                    ("default_heater_period", "default_cooler_period")
+                )
+            )
             or (
                 decompositions is not None
                 and _has_utility_levels(decompositions["above"])
@@ -1305,14 +1329,27 @@ def _utility_placement(problem) -> str:
     placement = problem.master_zone.config.hens.utility_placement
     if placement != "auto":
         return placement
-    return "temperature" if _process_zone_count(problem.master_zone) > 1 else "price"
+    return "price" if holds_one_process(problem.master_zone) else "temperature"
 
 
-def _process_zone_count(zone) -> int:
-    own = 1 if str(getattr(zone, "type", "")) == ZoneType.P.value else 0
-    return own + sum(
-        _process_zone_count(child) for child in (zone.subzones or {}).values()
-    )
+def holds_one_process(zone) -> bool:
+    """Whether one process holds every stream of ``zone``.
+
+    A zone with a single child is that child over again, so the zone is
+    followed down until it is a Process Zone (one process, whatever it is cut
+    into), ends (one process) or splits (several, whatever their type). A
+    child without streams does not count.
+    """
+    while str(getattr(zone, "type", "")) != ZoneType.P.value:
+        children = [
+            child
+            for child in (zone.subzones or {}).values()
+            if len(child.process_streams)
+        ]
+        if len(children) != 1:
+            return not children
+        (zone,) = children
+    return True
 
 
 def _has_utility_levels(decomposition) -> bool:

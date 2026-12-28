@@ -66,6 +66,19 @@ def test_evolution_offers_the_branch_without_its_smallest_utility_unit():
     assert spec.z_allowed == model.z
 
 
+def test_evolution_offers_the_next_smallest_unit_once_the_smallest_was_tried():
+    # The 160 kW cooler has to stay: its removal was tried and found nothing.
+    model = _branch()
+    tried = stagewise_evolution._topology_signature(model, model.z, (None, [[0], [1]]))
+
+    spec = stagewise_evolution._utility_removal_spec(
+        model, unit=1, branch_index=0, prev_case=model, seen_signatures={tried}
+    )
+
+    # The 480 kW heater comes next; the coolers both stay.
+    assert spec is not None and spec.utility_allowed == ([[0]], None)
+
+
 def test_a_recovery_move_keeps_the_branchs_removed_cooler_out():
     # The branch already took the first hot stream's cooler out.
     model = _branch(cooler_duties=((0.0,), (1970.0,)), coolers_allowed=[[0], [1]])

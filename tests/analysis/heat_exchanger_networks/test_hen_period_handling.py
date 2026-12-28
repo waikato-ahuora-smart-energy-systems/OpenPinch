@@ -97,8 +97,8 @@ def test_synthesis_builds_its_solver_arrays_over_its_basis_periods(monkeypatch, 
     seen = []
     real = executor.problem_to_solver_arrays
 
-    def record_and_stop(problem, dTmin):
-        arrays = real(problem, dTmin)
+    def record_and_stop(problem, dTmin, **options):
+        arrays = real(problem, dTmin, **options)
         seen.append(tuple(str(p) for p in arrays.arrays["period_ids"]))
         # Stop the task here: every task then fails, so the run does too.
         raise RuntimeError("arrays recorded")

@@ -7,6 +7,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from .._base import default_utilities as _defaults
 from ..thermal_profiles import smooth_clip
 from .areas import (
     _common_areas,
@@ -89,6 +90,8 @@ def build_fixed_structure_equations(owner) -> None:
             duty = sum(owner.q_u[n][e] for e in units)
             owner._at_least(duty, target - band)
             owner._at_least(target + band, duty)
+    if owner.minimisation_goal not in {"rating", "retrofit"}:
+        _default_utility_limits(owner)
     if owner.minimisation_goal in {"total area", "total cost"}:
         _common_areas(owner)
     elif owner.minimisation_goal == "rating":
@@ -98,6 +101,38 @@ def build_fixed_structure_equations(owner) -> None:
     else:
         owner.area_r = None
         owner.area_u = None
+
+
+def _default_utility_limits(owner) -> None:
+    """Hold a default utility to what a given one beside it on the same stream
+    cannot serve, or what the network already takes from it.
+
+    The structure is fixed, so a stream with the default alone keeps it. A
+    given utility taken out as idle still holds the default beside it, which
+    would otherwise take over what the solve before found another source for.
+    """
+    for side in (HEATER, COOLER):
+        defaults = _defaults.held_defaults(owner, side)
+        units = [(e, m) for e, m in enumerate(owner.spec.utilities) if m.side == side]
+        both = {m.stream for _e, m in units if m.utility in defaults} & {
+            m.stream
+            for m in (*owner.spec.utilities, *owner.spec.removed_utilities)
+            if m.side == side and m.utility not in defaults
+        }
+        if not both:
+            continue
+        for streams, n, most in _defaults.limits_beside_given(
+            owner, side, sorted(both)
+        ):
+            duties = [
+                owner.q_u[n][e]
+                for e, m in units
+                if m.stream in streams
+                and m.utility in defaults
+                and not stream_off(owner, n, m)
+            ]
+            if duties:
+                owner._at_least(most + LEVEL_BAND * max(1.0, most), _sum(duties))
 
 
 def _period_variables(owner, n: int, start: Mapping[str, Any]) -> None:

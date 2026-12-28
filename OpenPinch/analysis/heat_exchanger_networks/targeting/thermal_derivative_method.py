@@ -26,9 +26,18 @@ from ..execution.task_builders import (
 from ..heat_pump_cost import network_with_component_electricity
 from ..reporting.ranking import SITE_TOTAL_ANNUAL_COST
 from ..results.assembly import SynthesisWorkflowResult
-from ..solver.arrays import nominal_approach_temperature, problem_to_solver_arrays
+from ..solver.arrays import (
+    named_streams,
+    nominal_approach_temperature,
+    problem_to_solver_arrays,
+)
 from ._seed_data import other_stream_data
-from ._stage import build_seeded_quality_tasks, run_single_method_workflow, run_stage
+from ._stage import (
+    build_seeded_quality_tasks,
+    run_single_method_workflow,
+    run_stage,
+    with_default_utilities,
+)
 
 
 def _execute_thermal_derivative_method_workflow(
@@ -85,7 +94,11 @@ def execute_seeded_thermal_derivative_method_stage(
     finding 29).
     """
     tasks, outcomes = run_stage(
-        build_seeded_thermal_derivative_method_tasks(settings, seed_networks),
+        with_default_utilities(
+            build_seeded_thermal_derivative_method_tasks(settings, seed_networks),
+            seed_networks,
+            problem,
+        ),
         problem=problem,
         settings=settings,
         executor=executor,
@@ -124,7 +137,9 @@ def _seed_outcomes(
         config = problem.master_zone.config
         if arrays is None:
             arrays = problem_to_solver_arrays(
-                problem, nominal_approach_temperature(config, 1.0)
+                problem,
+                nominal_approach_temperature(config, 1.0),
+                keep=named_streams(*seed_networks),
             )
         network = _under_the_cases_period(network, arrays)
         foreign = _of_another_case(network, arrays, problem.master_zone)

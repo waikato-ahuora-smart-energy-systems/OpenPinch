@@ -45,6 +45,7 @@ from .results.assembly import (
 )
 from .results.record import admit
 from .solver.arrays import (
+    _default_duties,
     _ordered_stream_items,
     _ordered_utility_items,
     _period_ids_and_weights,
@@ -53,6 +54,7 @@ from .solver.arrays import (
     _utility_solver_target,
     _value,
     annual_cost_scales,
+    nominal_approach_temperature,
 )
 from .solver.piecewise import (
     PiecewiseThermalProfile,
@@ -386,6 +388,7 @@ def utility_only_network(
     utilities = _ordered_utility_items(
         problem,
         (zone.hot_utilities if side.heating else zone.cold_utilities).items(),
+        _default_duties(problem, nominal_approach_temperature(zone.config, 1.0)),
     )
     if any(utility.has_segments for _, utility, _ in utilities):
         raise ValueError(

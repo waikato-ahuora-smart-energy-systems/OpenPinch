@@ -166,9 +166,10 @@ def test_default_backup_utilities_stay_out_of_synthesis():
 
     from tests.support.paths import FIXTURES_ROOT
 
-    # Cooling water cannot take all of this case's cooling, so targeting adds
-    # a default cold utility "CU" as a backup. With every utility now in the
-    # superstructure, it would become a free way to cool anything.
+    # Cooling water does not reach this case's coldest target at 5 K, so input
+    # preparation adds a default cold utility "CU". At this approach the target
+    # puts no duty on it, and offered all the same it would be another way to
+    # cool anything.
     fixture = FIXTURES_ROOT / "hen_audit" / "utility_cross_cooling_water.json"
     problem = PinchProblem(source=json.loads(fixture.read_text()))
 

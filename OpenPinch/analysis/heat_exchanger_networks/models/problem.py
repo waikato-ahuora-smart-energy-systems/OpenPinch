@@ -17,7 +17,10 @@ from ..extraction.service import (
     extract_network_synthesis_result,
 )
 from ..solver import backend
-from ..solver.arrays import PreparedSolverArrays
+from ..solver.arrays import (
+    PreparedSolverArrays,
+    sides_with_a_stream_out_of_reach,
+)
 from ..solver.dependencies import (
     MissingSynthesisDependencyError,
     MissingSynthesisSolverError,
@@ -103,6 +106,10 @@ class InternalHeatExchangerNetworkProblem:
     # (``_stagewise/staged_utilities.py``). A stage-wise task also takes them
     # on when its parent's network has them.
     staged_utilities: bool = False
+    # PDM with staged utilities: the sides of the pinch that take them.
+    staged_sides: frozenset[str] = field(
+        default=frozenset({"above", "below"}), init=False
+    )
     # PDM with staged utilities: each side holds each utility level at its
     # target (placement by temperature). Off, the sides' utility cost decides
     # each staged duty (placement by price).
@@ -323,10 +330,10 @@ class InternalHeatExchangerNetworkProblem:
         unreduced_case = None
         try:
             self.load_model(model_factories=model_factories)
-            if self.framework == "PDM" and self.heuristic_network_limit > 0:
-                self._solve_heuristic_pdm()
-            elif self.framework == "PDM":
-                self._solve_pdm(print_output=print_output)
+            if self.framework == "PDM":
+                self._solve_pinch_design(
+                    print_output=print_output, model_factories=model_factories
+                )
             else:
                 self.case.optimise(print_output=print_output)
                 if self.framework == "ESM" and self.case.mSuccess != 1:
@@ -372,6 +379,37 @@ class InternalHeatExchangerNetworkProblem:
                 getattr(self, "case", None),
             ):
                 _cleanup_model(model)
+
+    def _solve_pinch_design(
+        self, *, print_output: bool, model_factories: Mapping[str, Any] | None
+    ) -> None:
+        """Solve a pinch design and, where a stream's utility cannot finish it,
+        once more with units between the stages of that side.
+
+        A side of one utility offers a stream one unit on it, at its end. A
+        stream whose target the utility cannot reach at the task's approach
+        needs its unit before its last match instead, which the pinch rules
+        give up on; no other design changes.
+        """
+
+        def solve() -> None:
+            if self.heuristic_network_limit > 0:
+                self._solve_heuristic_pdm()
+            else:
+                self._solve_pdm(print_output=print_output)
+
+        try:
+            solve()
+        except ValueError:
+            sides = sides_with_a_stream_out_of_reach(self.solver_arrays)
+            if self.staged_utilities or not sides:
+                raise
+            for side in (self.above, self.below):
+                _cleanup_model(side)
+            self.staged_utilities = True
+            self.staged_sides = sides
+            self.load_model(model_factories=model_factories)
+            solve()
 
     def _try_first_solve_again(
         self, *, print_output: bool, model_factories: Mapping[str, Any] | None
@@ -485,17 +523,16 @@ class InternalHeatExchangerNetworkProblem:
             "pinch_design_method",
             default="PinchDecompModel",
         )
-        base_args = dict(self.args) | {
-            "solver_options": _with_time_limit(
-                self.solver,
-                self.args.get("solver_options"),
-                seconds=backend.PDM_TIME_LIMIT,
-            )
-        }
+        solver_options = _with_time_limit(
+            self.solver,
+            self.args.get("solver_options"),
+            seconds=backend.PDM_TIME_LIMIT,
+        )
         self.above = factory(
             **(
-                base_args
+                self._side_args("above")
                 | {
+                    "solver_options": solver_options,
                     "name": f"above pinch {self.dTmin}",
                     "pinch_loc": "above",
                     "minimisation_goal": "hot utility",
@@ -506,8 +543,9 @@ class InternalHeatExchangerNetworkProblem:
         )
         self.below = factory(
             **(
-                base_args
+                self._side_args("below")
                 | {
+                    "solver_options": solver_options,
                     "name": f"below pinch {self.dTmin}",
                     "pinch_loc": "below",
                     "minimisation_goal": "cold utility",
@@ -544,8 +582,12 @@ class InternalHeatExchangerNetworkProblem:
         self.case = factory(**self.args, stages=stages)
         if self.parent is not None:
             self.case.set_initial_values_for_variables(self.parent.case)
-        elif self.site_processes is not None and not self.integers:
+        elif self.staged_utilities and not self.integers:
             placed = self._placed_staged_units(stages)
+            if placed is None and self.site_processes is None:
+                # Every unit offered would run: better none between stages.
+                self.args.pop("staged_utilities", None)
+                self.case = factory(**self.args, stages=stages)
             if placed is not None:
                 self.case.set_initial_values_for_variables(placed)
                 # The seed sets the matches: one the MILP left without duty
@@ -557,7 +599,7 @@ class InternalHeatExchangerNetworkProblem:
                         _assign_value(self.case.z[i][j][k], 1)
 
     def _placed_staged_units(self, stages: int):
-        """Place a seeded site task's staged units before it is relaxed.
+        """Place a seeded task's staged units before it is relaxed.
 
         A relaxed model holds each staged unit at its warm-start flag, and
         a seed has no parent to take them from (every unit would run). A
@@ -566,8 +608,8 @@ class InternalHeatExchangerNetworkProblem:
         and picks the units; it is linear,
         so HiGHS solves it, within ``backend.PLACED_UNITS_TIME_LIMIT`` or
         the time limit in the task's own solver options: a solve stopped
-        there gives its incumbent. Without HiGHS, or when it fails, the
-        task runs as built.
+        there gives its incumbent. Without HiGHS, or when it fails, a site
+        task runs as built and another without units between its stages.
         """
 
         try:
@@ -642,6 +684,8 @@ class InternalHeatExchangerNetworkProblem:
         if name in getattr(self, "_sides_without_levels", ()):
             args.pop("staged_utilities", None)
             args.pop("hold_utility_levels", None)
+        if name not in self.staged_sides:
+            args.pop("staged_utilities", None)
         return args
 
     def _drop_levels(self, name: str) -> None:
@@ -781,8 +825,9 @@ class InternalHeatExchangerNetworkProblem:
                     "solver_options": _with_time_limit(
                         self.solver, self.args.get("solver_options")
                     ),
-                    "pinch_decomposition": self.pinch_decompositions[name],
-                    "stage_selection": self.stage_selection,
+                    # Its own stages, which may be more than its proposals'.
+                    "pinch_decomposition": side.pinch_decomposition,
+                    "stage_selection": side.stage_selection,
                 }
             )
         )
@@ -1050,7 +1095,7 @@ class InternalHeatExchangerNetworkProblem:
                 )
             report["proposed"][name] = len(proposals)
             report["realised"][name] = len(realised)
-            sides[name] = realised
+            sides[name] = self._cheapest_utility_sides(name, template, realised)
         pairs = sorted(
             product(enumerate(sides["above"]), enumerate(sides["below"])),
             key=lambda pair: (pair[0][0] + pair[1][0], pair[0][0]),
@@ -1103,6 +1148,91 @@ class InternalHeatExchangerNetworkProblem:
         first, *rest = networks
         self.above, self.below, self.case = first.above, first.below, first.case
         self.pdm_variants = rest
+
+    def _cheapest_utility_sides(self, name: str, template, realised: list) -> list:
+        """A side's realised proposals, after one that buys cheaper utility.
+
+        A proposal draws its matches before the utilities are placed, so its
+        streams may have to take a dearer level than the side needs. When every
+        proposal of a side placed by price does, the side is solved again with
+        all its matches open, then for the fewest units, and goes before the
+        proposals if its utilities cost less. They stay: cheaper utility may
+        take more exchangers, and the networks are ranked by total cost.
+
+        A stream takes one level more in series for each stage, so while the
+        utilities still cost more than they need to, the side gets one stage
+        more, up to one for each level with a target beyond the first.
+        """
+
+        # As a share of the cost, above the gap the solver stops at.
+        dearer = 1e-4
+        floor = template.least_utility_cost() if realised else None
+        if floor is None:
+            return realised
+        drawn = min(_minimum_utility_cost(side) for side in realised)
+        if drawn <= floor + dearer * abs(floor):
+            return realised
+        factory = self._model_factory(
+            getattr(self, "_model_factories", None),
+            "pinch_design_method",
+            default="PinchDecompModel",
+        )
+        decomposition = self.pinch_decompositions[name]
+        targets = f"{'hot' if name == 'above' else 'cold'}_utility_level_targets"
+        by_level = zip(*(getattr(t, targets) for t in decomposition.period_targets))
+        levels = sum(max(duties) > self.tol for duties in by_level)
+        cheapest = None
+        for stages in range(template.S, template.S + max(levels, 1)):
+            side = factory(
+                **(
+                    self._side_args(name)
+                    | {
+                        "name": f"{name} pinch {self.dTmin} cheapest utility "
+                        f"{stages} stages",
+                        "pinch_loc": name,
+                        "minimisation_goal": template.minimisation_goal,
+                        "utility_cost_floor": floor,
+                        "pinch_decomposition": decomposition.model_copy(
+                            update={
+                                "S": stages,
+                                "K": stages + 1,
+                                "manual_stage_selection": (stages, stages),
+                            }
+                        ),
+                        "stage_selection": [stages, stages],
+                        "solver_options": _with_time_limit(
+                            self.solver,
+                            self.args.get("solver_options"),
+                            seconds=backend.HEURISTIC_SIDE_TIME_LIMIT,
+                        ),
+                    }
+                )
+            )
+            side.failure_log_level = logging.DEBUG
+            side.optimise(print_output=False)
+            if (
+                side.solver_run.termination_condition
+                in backend.LIMIT_TERMINATION_CONDITIONS
+            ):
+                # The others stand, and with more stages it would take longer.
+                _cleanup_model(side)
+                break
+            if (
+                side.mSuccess != 1
+                or not side.solver_run.converged
+                or _minimum_utility_cost(side) >= drawn - dearer * abs(drawn)
+            ):
+                _cleanup_model(side)
+                continue
+            if cheapest is not None:
+                _cleanup_model(cheapest)
+            cheapest = side
+            drawn = _minimum_utility_cost(side)
+            if drawn <= floor + dearer * abs(floor):
+                break
+        if cheapest is None:
+            return realised
+        return [self._fewest_units_side(name, cheapest), *realised]
 
     def _realise_proposals(
         self, name: str, proposals, alternates, report, deadline: float

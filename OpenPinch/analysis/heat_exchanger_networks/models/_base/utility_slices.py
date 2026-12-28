@@ -11,12 +11,25 @@ could return the utility part-way down its range.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+
 from ...solver.utility_slices import utility_slices
 from .._stagewise import staged_utilities as _staged
 
 
 def set_utility_slice_coupling(owner) -> None:
     """Add ``Q[s] * share[t] == Q[t] * share[s]`` for neighbouring slices."""
+
+    for side, (s, share_s), (t, share_t) in neighbouring_slices(owner):
+        for n in range(owner.N_periods):
+            owner.m.Equation(
+                _duty(owner, side, n, s) * share_t == _duty(owner, side, n, t) * share_s
+            )
+
+
+def neighbouring_slices(owner) -> Iterator[tuple[str, tuple, tuple]]:
+    """Yield each two slices in turn of one utility: the side, and each one's
+    index with its share of the utility's range."""
 
     slices = utility_slices(getattr(owner, "solver_arrays", None))
     if not slices:
@@ -29,12 +42,8 @@ def set_utility_slice_coupling(owner) -> None:
                 parent, share = slices[axis][name]
                 chains.setdefault(parent, []).append((u, float(share)))
         for chain in chains.values():
-            for (s, share_s), (t, share_t) in zip(chain[:-1], chain[1:]):
-                for n in range(owner.N_periods):
-                    owner.m.Equation(
-                        _duty(owner, side, n, s) * share_t
-                        == _duty(owner, side, n, t) * share_s
-                    )
+            for before, after in zip(chain[:-1], chain[1:]):
+                yield side, before, after
 
 
 def _duty(owner, side: str, n: int, u: int):
@@ -44,4 +53,4 @@ def _duty(owner, side: str, n: int, u: int):
     return sum(terms)
 
 
-__all__ = ["set_utility_slice_coupling"]
+__all__ = ["neighbouring_slices", "set_utility_slice_coupling"]

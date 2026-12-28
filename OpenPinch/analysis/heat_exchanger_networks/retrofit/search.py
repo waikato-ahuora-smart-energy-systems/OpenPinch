@@ -1083,6 +1083,7 @@ class _Evaluator:
         self, problem, existing: HeatExchangerNetwork, settings, heat_pump=None
     ) -> None:
         from ..solver.arrays import (
+            named_streams,
             nominal_approach_temperature,
             problem_to_solver_arrays,
         )
@@ -1101,7 +1102,9 @@ class _Evaluator:
         self.installed = {
             e.exchanger_id: float(e.area) for e in _structural_exchangers(existing)
         }
-        self.arrays = problem_to_solver_arrays(problem, nominal)
+        self.arrays = problem_to_solver_arrays(
+            problem, nominal, keep=named_streams(existing)
+        )
         self.screen_approach = (
             nominal if settings.approach is None else float(settings.approach)
         )

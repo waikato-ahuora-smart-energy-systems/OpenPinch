@@ -7,6 +7,16 @@ imports none of them.
 from __future__ import annotations
 
 import warnings
+from contextlib import contextmanager
+from contextvars import ContextVar
+
+import numpy as np
+
+# The duty (kW) on a default utility a design is quiet about.
+_DEFAULT_DUTY_TOL = 1e-3
+
+# Whether a public design call is running others for itself.
+_INNER_RUN: ContextVar[bool] = ContextVar("OpenPinch_inner_design_run", default=False)
 
 # Design bases synthesised on a derived case, whose networks are then fitted
 # to every period.
@@ -31,6 +41,99 @@ def _warn_of_forbidden_units(problem, network, pairs, tool: str) -> None:
             UserWarning,
             stacklevel=3,
         )
+
+
+@contextmanager
+def inner_design_runs():
+    """Keep the design runs made inside quiet about default utilities: the
+    public call that makes them warns of the network it returns."""
+    token = _INNER_RUN.set(True)
+    try:
+        yield
+    finally:
+        _INNER_RUN.reset(token)
+
+
+def default_utilities_beside_given(zone) -> tuple[dict, ...]:
+    """Each default utility of ``zone`` with a given one on its side: its
+    name in a network (``key``), its own, its side, its price ($/MWh) in each
+    period and the names of the given ones."""
+    from ....analysis.targeting.utilities import is_default_utility
+
+    found = []
+    for side in ("hot", "cold"):
+        utilities = getattr(zone, f"{side}_utilities")
+        given = [u.name for u in utilities if not is_default_utility(u)]
+        for key, utility in utilities.items():
+            if given and is_default_utility(utility):
+                prices = np.atleast_1d(np.asarray(utility.price.value, dtype=float))
+                found.append(
+                    {
+                        "zone": zone.name,
+                        "side": side,
+                        "key": key,
+                        "name": utility.name,
+                        "prices": tuple(prices.tolist()),
+                        "given": tuple(given),
+                    }
+                )
+    return tuple(found)
+
+
+def warned_of_default_utilities(view):
+    """``view``, after a warning of the duty its selected network takes from
+    each default utility beside a given one of its side, in the period it
+    takes the most: a backup at ``COSTING_UTILITY_PRICE`` the user did not
+    ask for. For a public method of the design accessor, whose caller the
+    warning points at; quiet inside ``inner_design_runs``."""
+    if _INNER_RUN.get():
+        return view
+    for default in getattr(view, "_default_utilities", ()):
+        duties = [
+            sum(states)
+            for states in zip(
+                *(
+                    [state.duty for state in e.period_states]
+                    for e in view.selected_network.exchangers
+                    if default["key"] in (e.source_stream, e.sink_stream)
+                )
+            )
+        ]
+        duty = max(duties, default=0.0)
+        if duty <= _DEFAULT_DUTY_TOL:
+            continue
+        side, prices = default["side"], default["prices"]
+        warnings.warn(
+            f"{default['zone']}: the design takes {duty:.6g} kW from the default "
+            f"{side} utility {default['name']} at "
+            f"{prices[min(duties.index(duty), len(prices) - 1)]:g} $/MWh beside "
+            f"the {side} utilities given ({', '.join(default['given'])}).",
+            UserWarning,
+            stacklevel=3,
+        )
+    return view
+
+
+def _warn_of_pooling(problem, method: str) -> None:
+    """Warn when ``method`` pools the streams of several processes. For a
+    method of the design accessor, whose caller the warning points at."""
+    from ....analysis.heat_exchanger_networks.execution.executor import (
+        holds_one_process,
+    )
+
+    if holds_one_process(problem.master_zone):
+        return
+    warnings.warn(
+        f"{method}() pools the streams of every process zone, so it allows any "
+        "inter-process match with no piping cost and holds utilities, if at "
+        "all, at the target of the pooled streams, even when it is given a "
+        "site network. Use "
+        "design.total_site_heat_exchanger_network() for a network that "
+        "recovers heat within each process and pays only for the site's net "
+        "utility use.",
+        UserWarning,
+        stacklevel=3,
+    )
 
 
 def _with_released_levels(view, levels, *, held: bool):

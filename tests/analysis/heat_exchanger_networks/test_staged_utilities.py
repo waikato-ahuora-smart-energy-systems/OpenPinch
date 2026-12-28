@@ -492,3 +492,80 @@ def test_a_forbidden_cooler_is_not_offered_as_a_staged_unit():
 
     assert duties["LPG"] == pytest.approx(0.0, abs=1e-6)
     assert duties["CW"] == pytest.approx(40.0, rel=1e-6)
+
+
+# A stream no utility can finish: one utility a side, each stream with 5 K.
+_OUT_OF_REACH = {
+    # Steam at 205 degC heats C2 (90 to 200) to 197.5; H1 (220) finishes it.
+    "heating": (
+        [
+            _stream("H1", 220.0, 60.0, 1600.0),
+            _stream("H2", 150.0, 40.0, 1650.0),
+            _stream("C1", 20.0, 180.0, 3200.0),
+            _stream("C2", 90.0, 200.0, 1980.0),
+        ],
+        [
+            _utility("Steam", "Hot", 205.0, 204.0, 40.0),
+            _utility("CW", "Cold", 15.0, 25.0, 5.0),
+        ],
+        HeatExchangerKind.HOT_UTILITY,
+        1930.0,
+    ),
+    # Water from 35 degC cools H1 (220 to 40) to 42.5; C1 (20) finishes it.
+    "cooling": (
+        [
+            _stream("H1", 220.0, 40.0, 3600.0),
+            _stream("H2", 150.0, 60.0, 1620.0),
+            _stream("C1", 20.0, 180.0, 1600.0),
+            _stream("C2", 90.0, 200.0, 1650.0),
+        ],
+        [
+            _utility("Steam", "Hot", 260.0, 259.0, 40.0),
+            _utility("CW", "Cold", 35.0, 45.0, 5.0),
+        ],
+        HeatExchangerKind.COLD_UTILITY,
+        1970.0,
+    ),
+}
+
+
+@pytest.mark.synthesis
+@pytest.mark.parametrize("side", list(_OUT_OF_REACH))
+def test_a_stream_its_utility_cannot_finish_takes_it_before_its_last_match(side):
+    # The target is met with the utility given. A design had units on that
+    # utility at the stream's end alone, where it cannot reach, and so none.
+    streams, utilities, kind, duty = _OUT_OF_REACH[side]
+    problem = PinchProblem(
+        source={"streams": streams, "utilities": utilities}, project_name="Site"
+    )
+
+    network = problem.design.heat_exchanger_network(width=0, depth=0).selected_network
+
+    assert sum(
+        float(e.state().duty) for e in network.exchangers if e.kind is kind
+    ) == pytest.approx(duty)
+
+
+@pytest.mark.synthesis
+def test_only_the_side_with_such_a_stream_takes_units_between_its_stages():
+    from OpenPinch.analysis.heat_exchanger_networks.execution.executor import (
+        LocalSynthesisExecutor,
+    )
+    from OpenPinch.contracts.synthesis.task import HeatExchangerNetworkSynthesisTask
+
+    streams, utilities, _kind, _duty = _OUT_OF_REACH["heating"]
+    task = HeatExchangerNetworkSynthesisTask(
+        run_id="run", method="pinch_design_method", dt_cont_multiplier=1.0
+    )
+    problem = LocalSynthesisExecutor()._build_problem(
+        task,
+        problem=PinchProblem(
+            source={"streams": streams, "utilities": utilities}, project_name="Site"
+        ),
+        parent_outcomes={},
+    )
+
+    problem.get_solution(print_output=False)
+
+    assert problem.above.staged_utilities
+    assert not problem.below.staged_utilities

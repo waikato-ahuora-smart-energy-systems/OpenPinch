@@ -1248,6 +1248,22 @@ def test_scalar_segmented_utility_total_duty_changes_only_selected_period():
     )
 
 
+def test_an_idle_segmented_utility_takes_another_contribution():
+    # A target may leave a utility unused. Its segments then have no duty,
+    # which only a change of the duties themselves has to answer for.
+    utility = Stream(name="HU", segments=_hot_segments(), is_process_stream=False)
+    utility._set_segmented_total_heat_flow_at_idx(0.0, idx=0)
+
+    utility.update_segments(
+        {0: {"delta_t_contribution": 2.0}, 1: {"delta_t_contribution": 3.0}}
+    )
+
+    assert [s.delta_t_contribution.value for s in utility.segments] == [2.0, 3.0]
+    assert utility.heat_flow.value == 0.0
+    with pytest.raises(ValueError, match="finite and positive"):
+        utility.update_segment(0, heat_flow=0.0)
+
+
 def test_segment_period_setter_changes_only_the_named_period():
     stream = Stream(
         name="H",
