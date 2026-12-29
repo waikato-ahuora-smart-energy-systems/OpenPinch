@@ -482,7 +482,7 @@ NOTEBOOK_FIGURES: dict[str, tuple[tuple[str, str, float], ...]] = {
     ),
     "22_site_and_retrofit_network_design.ipynb": (
         ("172.7 kW", "placed.total_cold_utility", 0.01),
-        ("$51,126/y", "given_network.total_annual_cost", 0.03),
+        ("$51,184/y", "given_network.total_annual_cost", 0.03),
         ("12,805 kW", "retrofit_frontier['hot_utility_kW'][1]", 0.01),
         ("$1.28 million/y", "retrofit_frontier['net_annual_benefit'][1] / 1e6", 0.02),
         ("$1.98 million/y", "retrofit_frontier['net_annual_benefit'][3] / 1e6", 0.02),
