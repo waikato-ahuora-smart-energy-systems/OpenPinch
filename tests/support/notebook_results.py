@@ -481,7 +481,9 @@ NOTEBOOK_FIGURES: dict[str, tuple[tuple[str, str, float], ...]] = {
     ),
     "22_site_and_retrofit_network_design.ipynb": (
         ("172.7 kW", "placed.total_cold_utility", 0.01),
-        ("$50,568/y", "placed.selected_network.total_annual_cost", 0.03),
+        # S3 (placement) and S11 (design) both move it: the notebook, run on the
+        # two merged, and its saved results give 50,730 (50,568 before).
+        ("$50,730/y", "placed.selected_network.total_annual_cost", 0.03),
         ("12,805 kW", "retrofit_frontier['hot_utility_kW'][1]", 0.01),
         ("$1.28 million/y", "retrofit_frontier['net_annual_benefit'][1] / 1e6", 0.02),
         ("$1.98 million/y", "retrofit_frontier['net_annual_benefit'][3] / 1e6", 0.02),
