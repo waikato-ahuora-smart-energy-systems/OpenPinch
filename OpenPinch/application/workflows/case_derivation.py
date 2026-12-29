@@ -1059,11 +1059,17 @@ def single_period_case(problem, period_id, *, project_name=None):
             "a single-period case cannot be derived from a problem with "
             "process components."
         )
-    from ...analysis.heat_exchanger_networks.basis.synthetic_case import period_source
+    from ...analysis.heat_exchanger_networks.basis.synthetic_case import (
+        period_source,
+        without_segments_at_rest,
+    )
 
     source = period_source(
         problem.to_problem_json(), period_ids.index(period_id), period_id
     )
+    source["streams"] = [
+        without_segments_at_rest(record) for record in source["streams"]
+    ]
     source["options"] |= {
         "PROBLEM_PERIOD_IDS": [period_id],
         "PROBLEM_PERIOD_WEIGHTS": [1.0],

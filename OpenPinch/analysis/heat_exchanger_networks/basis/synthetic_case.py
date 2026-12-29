@@ -232,6 +232,39 @@ def _median_period(column, weights, on, medoid) -> int:
     return medoid if medoid in holding else holding[0]
 
 
+def without_segments_at_rest(record: dict) -> dict:
+    """One period's stream ``record`` without its segments that carry no heat.
+
+    A segment may rest in some of several periods, not in a case of one. The
+    stream runs from its first segment with heat to its last, and one before
+    a gap reaches over it, as in the solver's record of several periods
+    (``solver/arrays.py:_rest_idle_segments``). A stream off in the period is
+    one line from its supply to its target, without heat.
+    """
+
+    segments = record.get("segments") or []
+    running = [segment for segment in segments if _number(segment["heat_flow"]) > 0.0]
+    if len(running) == len(segments):
+        return record
+    if not running:
+        return record | {
+            "segments": None,
+            "t_supply": segments[0]["t_supply"],
+            "t_target": segments[-1]["t_target"],
+            "heat_flow": {"value": 0.0, "unit": "kW"},
+        }
+    running = [
+        segment | {"t_target": after["t_supply"]}
+        for segment, after in zip(running, running[1:])
+    ] + running[-1:]
+    ends = {
+        "t_supply": running[0]["t_supply"],
+        "t_target": running[-1]["t_target"],
+    }
+    given = {name: end for name, end in ends.items() if record.get(name) is not None}
+    return record | given | {"segments": running}
+
+
 def _cluster_case(source, periods, values, running, weights, cluster, active_share):
     medoid = periods[cluster.medoid]
     members = np.asarray(cluster.members)
@@ -253,6 +286,7 @@ def _cluster_case(source, periods, values, running, weights, cluster, active_sha
                     values["heat_flow"][on, stream], weights[on], on, cluster.medoid
                 )
             ]["streams"][stream]
+            record = without_segments_at_rest(record)
         for quantity in MEDIAN_QUANTITIES:
             given = source["streams"][stream].get(quantity)
             unit = given.get("unit") if isinstance(given, dict) else None

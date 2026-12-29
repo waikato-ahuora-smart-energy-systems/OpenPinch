@@ -292,7 +292,9 @@ Heat exchanger networks
   stream in one line that was off in a period stopped every design over all
   periods when another stream was in segments ("Piecewise profile duties must
   be positive"). Targets, designs on every basis, a site design, a rating and a
-  retrofit now take both.
+  retrofit now take both. A design on the default basis or on one period, and
+  ``single_period_case``, also take a period in which some of the segments
+  rest: they leave those out.
 - A vapour compression heat pump keeps its network when it is off in a period
   because the process it serves is off. Its streams held 0.1 kW there, which no
   stream could take, so only the network without the machine came back. With
