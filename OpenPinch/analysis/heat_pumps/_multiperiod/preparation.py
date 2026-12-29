@@ -20,7 +20,7 @@ from ....domain.problem_table import ProblemTable
 from ....domain.stream_value_state import resolve_period_weights
 from ....domain.zone import Zone
 from ...targeting.cascade import get_process_heat_cascade
-from ...targeting.context import without_pocket_heat
+from ...targeting.context import wanted_of_the_mains, without_pocket_heat
 from ..common.bill import case_bill
 from ..common.bundles import HPRPeriodCase
 from ..common.load_selection import resolve_hpr_target_load
@@ -243,9 +243,10 @@ def _optimizer_problem_table_for_hpr(
         return deepcopy(base_target.pt)
     # The indirect target's duties, not the zone's own: see
     # ``service._compute_single_period_hpr_target``.
+    hot_mains, cold_mains = wanted_of_the_mains(base_target)
     return get_process_heat_cascade(
-        hot_streams=base_target.cold_utilities.get_hot_streams(invert_utility=True),
-        cold_streams=base_target.hot_utilities.get_cold_streams(invert_utility=True),
+        hot_streams=cold_mains.get_hot_streams(invert_utility=True),
+        cold_streams=hot_mains.get_cold_streams(invert_utility=True),
         is_shifted=True,
         is_full_analysis=True,
         period_idx=period_idx,

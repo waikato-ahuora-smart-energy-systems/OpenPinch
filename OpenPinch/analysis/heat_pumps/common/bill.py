@@ -16,6 +16,7 @@ from ....analysis.economics import effective_electricity_price
 from ....domain.configuration import Configuration
 from ....domain.emission_accounting import accounted_emission_factor
 from ...settlement import Side, over_their_ranges
+from ...targeting.context import wanted_of_the_mains
 from ...targeting.utilities import (
     AMBIENT_ORDER,
     _price_at,
@@ -203,7 +204,8 @@ def case_bill(
     def cooling(need: float) -> Cooling:
         cold = base_target.cold_utilities
         if not is_direct:
-            cold = chillers_at_their_duty(cold, period_idx)
+            wanted = wanted_of_the_mains(base_target)[1]
+            cold = chillers_at_their_duty(cold, wanted, period_idx)
         cold = with_ambient_sink(cold, config, period_idx)
         cold = tuple(priced_at_need(cold, need, period_idx))
         places = [(getattr(u, AMBIENT_ORDER, None) or {}) for u in cold]
@@ -245,10 +247,11 @@ def case_bill(
     margin = cooling_margin(base_target.cold_utilities, period_idx)
     uses = None
     if not is_direct:
-        mains = hot, tuple(base_target.cold_utilities)
         uses = tuple(
-            settled_uses(each, side(each, is_hot), period_idx)
-            for each, is_hot in zip(mains, (True, False), strict=True)
+            settled_uses(mains, side(mains, is_hot), period_idx)
+            for mains, is_hot in zip(
+                wanted_of_the_mains(base_target), (True, False), strict=True
+            )
         )
     return CaseBill(
         hot=side(hot, True),

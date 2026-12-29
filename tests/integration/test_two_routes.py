@@ -33,6 +33,7 @@ from OpenPinch.analysis.heat_exchanger_networks.solver.dependencies import (
     MissingSynthesisSolverError,
 )
 from OpenPinch.analysis.orc import search as orc_search
+from OpenPinch.analysis.targeting.context import wanted_of_the_mains
 from OpenPinch.analysis.utility_placement.service import optimise_utility_placement
 from OpenPinch.optimisation.errors import NoOptimisationCandidatesError
 from OpenPinch.optimisation.models import OptimisationCandidate, OptimisationResult
@@ -451,6 +452,86 @@ def test_a_site_buys_what_it_needs_less_what_its_machine_delivers(
     hours = problem.master_zone.config.costing.annual_op_time
     counted = float(machine.hpr_operating_cost) / hours
     assert counted == pytest.approx(float(machine.utility_cost), rel=1e-5)
+
+
+def _duties(target) -> dict[str, float]:
+    """The heat (kW) that a target buys (in) and sends out, by utility."""
+    return {
+        f"{utility.name} {way}": float(utility.heat_flow)
+        for way, side in (
+            ("in", target.hot_utilities),
+            ("out", target.cold_utilities),
+        )
+        for utility in side
+    }
+
+
+def test_a_machine_on_a_limited_main_spares_the_dear_one(given_design):
+    # The dryer can take all of its 1,000 kW at the low steam's level, of which
+    # 300 may be bought. A machine had only those 300 to serve there, and what it
+    # gave was credited against them: all 700 kW of the dear one were bought.
+    given_design((0.05, 0.5, 0.5))
+    problem = _problem(
+        [
+            _stream("Waste heat", 95.0, 75.0, 2000.0),
+            _stream("Dryer", 85.0, 95.0, 1000.0, zone="Q"),
+        ],
+        [
+            _utility("HPS", "Both", 200.0, 199.9, 60.0),
+            _utility("LPS", "Both", 125.0, 124.9, 20.0, maximum_heat_flow=300.0),
+            _utility("HW", "Both", 70.0, 69.9, 0.5),
+            _utility("CW", "Cold", 15.0, 25.0, 5.0),
+        ],
+        HPR_OBJECTIVE="total_annualised_cost",
+        HPR_DT_CONT=2.0,
+        COSTING_HPR_ELE_PRICE=30.0,
+    )
+
+    machine = problem.target.carnot_heat_pump(
+        is_utility_heat_pump=True, condensers=1, evaporators=1
+    )
+
+    bought = _duties(machine)
+    assert (bought["HPS in"], bought["LPS in"]) == pytest.approx((200.0, 300.0))
+    laid = problem.with_heat_pump_streams(machine)
+    assert bought == pytest.approx(
+        _duties(laid.target.total_site_heat_integration()), abs=1e-3
+    )
+    hours = problem.master_zone.config.costing.annual_op_time
+    counted = float(machine.hpr_operating_cost) / hours
+    assert counted == pytest.approx(float(machine.utility_cost), rel=1e-5)
+
+
+def test_a_site_wants_of_its_mains_what_it_buys_without_their_limits():
+    # A programme settles this site, for its oil slopes. A machine is laid
+    # against what the processes can use of the oil, not the 300 kW of it bought.
+    def site(limits: dict):
+        return _problem(
+            [
+                _stream("Waste heat", 95.0, 75.0, 2000.0),
+                _stream("Dryer", 85.0, 95.0, 600.0, zone="Q"),
+                _stream("Oven", 100.0, 150.0, 800.0, zone="R"),
+            ],
+            [
+                _utility("HPS", "Both", 200.0, 199.9, 60.0),
+                _utility("Oil", "Both", 165.0, 95.0, 20.0, **limits),
+                _utility("LPS", "Both", 125.0, 124.9, 40.0),
+                _utility("HW", "Both", 70.0, 69.9, 0.5),
+                _utility("CW", "Both", 20.0, 19.9, 5.0),
+            ],
+        ).target.total_site_heat_integration()
+
+    limited, free = site({"maximum_heat_flow": 300.0}), site({})
+
+    assert _duties(limited)["Oil in"] == pytest.approx(300.0)
+    for wanted, bought in zip(
+        wanted_of_the_mains(limited),
+        (free.hot_utilities, free.cold_utilities),
+        strict=True,
+    ):
+        assert [float(utility.heat_flow) for utility in wanted] == pytest.approx(
+            [float(utility.heat_flow) for utility in bought], abs=1e-3
+        )
 
 
 def test_heat_a_main_takes_from_a_shared_machine_is_not_rejected_too(given_design):

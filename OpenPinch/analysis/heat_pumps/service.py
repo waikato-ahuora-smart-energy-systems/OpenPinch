@@ -47,7 +47,11 @@ from ..targeting.cascade import (
     get_process_heat_cascade,
     get_utility_heat_cascade,
 )
-from ..targeting.context import without_pocket_heat, without_turbine
+from ..targeting.context import (
+    wanted_of_the_mains,
+    without_pocket_heat,
+    without_turbine,
+)
 from ._multiperiod import preparation as _preparation
 from ._multiperiod.aggregation import with_idle_period_utilities
 from ._multiperiod.execution import get_multiperiod_hpr_targets
@@ -297,11 +301,10 @@ def _compute_single_period_hpr_target(
         # are the indirect target's: on a site of several processes the
         # zone's own utilities hold what its streams would need read as one
         # process, which is not what the site's utility system carries.
+        hot_mains, cold_mains = wanted_of_the_mains(base_target)
         pt_target = get_process_heat_cascade(
-            hot_streams=base_target.cold_utilities.get_hot_streams(invert_utility=True),
-            cold_streams=base_target.hot_utilities.get_cold_streams(
-                invert_utility=True
-            ),
+            hot_streams=cold_mains.get_hot_streams(invert_utility=True),
+            cold_streams=hot_mains.get_cold_streams(invert_utility=True),
             is_shifted=True,
             is_full_analysis=True,
             period_idx=idx,
@@ -345,7 +348,7 @@ def _compute_single_period_hpr_target(
         is_direct=is_direct,
         dt_cont=config.hpr.dt_cont,
         rejected=rejected,
-        mains=(base_target.hot_utilities, base_target.cold_utilities),
+        mains=wanted_of_the_mains(base_target),
     )
     hpr_results = _get_hpr_target_summary(res, zone, period_id=period_id)
     util_results = _get_hpr_residual_utility_summary(
@@ -468,10 +471,7 @@ def _compute_multiperiod_heat_pump_or_refrigeration_target(
         is_direct=is_direct,
         dt_cont=machine_configuration(zone, on_process=is_direct).hpr.dt_cont,
         rejected=rejected,
-        mains=(
-            selected_case.base_target.hot_utilities,
-            selected_case.base_target.cold_utilities,
-        ),
+        mains=wanted_of_the_mains(selected_case.base_target),
     )
     general_results = {
         "zone_name": zone.name,
@@ -799,7 +799,7 @@ def _booked_reject(
     # The search saw this heat miss the machine's load. A main may still take it:
     # at its own level, or for the heating that is not that load.
     away = machine_configuration(zone, on_process=False).hpr.dt_cont
-    mains = base_target.hot_utilities
+    mains = wanted_of_the_mains(base_target)[0]
     return min(rejected, _not_taken(res.hpr_hot_streams, mains, away, period_idx))
 
 
@@ -972,18 +972,17 @@ def _calc_hpr_cascade(
     if is_direct:
         pt[ProblemTableLabel.H_NET_W_AIR] = pt[ProblemTableLabel.H_NET_A]
     else:
-        # The mains at the duties the target settled, as the search reads them:
-        # its table holds what the processes ask of each before any limit.
-        settled = get_process_heat_cascade(
+        # The mains as the search reads them (``wanted_of_the_mains``).
+        wanted = get_process_heat_cascade(
             hot_streams=mains[1].get_hot_streams(invert_utility=True),
             cold_streams=mains[0].get_cold_streams(invert_utility=True),
             is_shifted=False,
             period_idx=period_idx,
         )
-        pt.share_temperature_intervals(settled)
+        pt.share_temperature_intervals(wanted)
         pt[ProblemTableLabel.H_NET_W_AIR] = _align_problem_table_column(
             target_temperatures=pt[ProblemTableLabel.T],
-            source=settled,
+            source=wanted,
             column=ProblemTableLabel.H_NET,
         )
     # Air as a source of heat is free. Process heat rejected to air is left to
@@ -1079,8 +1078,9 @@ def _hpr_numerical_records(
         )
         available = float(np.max(np.abs(base_target.pt[available_col])))
     else:
-        hot = base_target.cold_utilities.get_hot_streams(invert_utility=True)
-        cold = base_target.hot_utilities.get_cold_streams(invert_utility=True)
+        hot_mains, cold_mains = wanted_of_the_mains(base_target)
+        hot = cold_mains.get_hot_streams(invert_utility=True)
+        cold = hot_mains.get_cold_streams(invert_utility=True)
         available = float(
             base_target.hot_utility_target
             if is_heat_pumping

@@ -6,6 +6,7 @@ from copy import deepcopy
 
 from ...domain.configuration_fields import STEAM_PRICE_OPTION_KEYS
 from ...domain.enums import ProblemTableLabel, TargetType, ZoneType
+from ...domain.stream_collection import StreamCollection
 from ...domain.targets import IndirectIntegrationTarget, UtilitySummaryTarget
 from ...domain.zone import Zone
 from ..numerics import get_period_index
@@ -187,6 +188,14 @@ def without_turbine(target):
     zone and bills its steam at the turbine's inlet; a machine or an aggregate
     that stands on the base pays the steam's own price."""
     return getattr(target, "_before_turbine", None) or target
+
+
+def wanted_of_the_mains(target) -> tuple[StreamCollection, StreamCollection]:
+    """The (hot, cold) utilities of a Total Site ``target`` at the duties its
+    processes want of them, before any ``maximum_heat_flow``: a limit holds what
+    is bought, not what a machine may deliver or draw on there."""
+    settled = target.hot_utilities, target.cold_utilities
+    return getattr(target, "_wanted", None) or settled
 
 
 def without_pocket_heat(target):

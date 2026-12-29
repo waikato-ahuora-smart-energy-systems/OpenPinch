@@ -225,6 +225,36 @@ def test_a_sites_chiller_takes_no_heat_of_the_default_coolers_main(monkeypatch):
     assert float(target.utility_cost) == pytest.approx(76.7)
 
 
+def test_a_sites_chiller_goes_on_taking_what_a_limited_main_leaves(monkeypatch):
+    # The hot water main may take 300 kW of H1's 2,000, all of which it could.
+    # Beside a machine that draws 260 the chiller was held to the heat that is
+    # too cold for that main, none, and the main took 1,740 kW.
+    limited_main = {
+        "streams": [
+            _process_stream("H1", 95.0, 75.0, 2000.0),
+            _process_stream("C1", 85.0, 95.0, 1000.0) | {"zone": "Q"},
+        ],
+        "utilities": [
+            _case_utility("Steam", "Both", 125.0, 124.9, 30.0),
+            _case_utility("HW", "Both", 62.0, 32.0, 1.0, maximum_heat_flow=300.0),
+            _case_utility("Chilled", "Both", 12.6, 12.5, 5.0),
+        ],
+    }
+    target = _target_of_machine(
+        monkeypatch,
+        "carnot_heat_pump",
+        limited_main,
+        condenser=(136.0, 500.0),
+        evaporator=(5.0, 260.0),
+        is_utility_heat_pump=True,
+    )
+
+    # The chiller costs 5 + 1.05 for its heat and work in the hot water main.
+    bill = (240.0 * 100.0 + 500.0 * 30.0 + 300.0 * 1.0 + 1440.0 * 6.05) / 1000.0
+    assert float(target.utility_cost) == pytest.approx(bill)
+    assert float(target.hpr_operating_cost) / 8300.0 == pytest.approx(bill)
+
+
 def test_a_machine_that_frees_limited_water_counts_the_price_it_then_has(monkeypatch):
     # Without a machine the case needs 1,500 kW of cooling, more than the water's
     # 1,400, so the brine rejects its heat at the default cooler's 100 $/MWh and

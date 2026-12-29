@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 
+from ....analysis.targeting.context import wanted_of_the_mains
 from ....analysis.targeting.grand_composite import (
     get_GCC_without_pockets,
     get_seperated_gcc_heat_load_profiles,
@@ -47,7 +48,9 @@ def _get_hpr_residual_utility_summary(
     ambient, which ``pt`` leaves out: it is booked by duty."""
     cold_utilities = base_target.cold_utilities
     if not is_direct:
-        cold_utilities = chillers_at_their_duty(cold_utilities, period_idx)
+        cold_utilities = chillers_at_their_duty(
+            cold_utilities, wanted_of_the_mains(base_target)[1], period_idx
+        )
     if rejected > 0.0:
         cold_utilities = with_ambient_sink(
             cold_utilities, base_target.config, period_idx
@@ -178,9 +181,10 @@ def _over_the_mains(temperatures, heating, cooling, base_target, period_idx: int
     range again: the temperatures, the ``heating`` and the ``cooling`` (negative)
     there."""
     left = []
+    hot_mains, cold_mains = wanted_of_the_mains(base_target)
     for utilities, profile, is_hot in (
-        (base_target.hot_utilities, heating, True),
-        (base_target.cold_utilities, np.abs(cooling), False),
+        (hot_mains, heating, True),
+        (cold_mains, np.abs(cooling), False),
     ):
         side = utility_side(
             utilities, period_idx, is_hot=is_hot, is_real_temperatures=True

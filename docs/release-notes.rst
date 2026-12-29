@@ -113,6 +113,11 @@ Changed results
   packaged chocolate factory, with one level a side, the Carnot heat pump target
   falls from 212.46 to 120.41 $/h and the refrigerator from 172.78 to 120.41
   (134.53 without a machine). Cases with one steam and one cooler hardly change.
+- A heat pump or refrigerator on a site's utilities works against what the
+  processes can use of each one. A ``maximum_heat_flow`` holds what the site buys
+  of it, so it now applies to what the machine leaves. A dryer that can take 1,000
+  kW of a steam limited to 300 offered a heat pump those 300 only: its target
+  cost 44.18 $/h with a machine of 300 kW, and costs 23.93 with one of 1,000.
 - A refrigerator must serve only what is too cold for the case's cooling water
   and air, and takes warmer heat where that pays. One that costs more than the
   case's own cold utilities is returned, as its load was asked for, with a

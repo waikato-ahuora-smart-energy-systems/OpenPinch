@@ -168,6 +168,18 @@ def refined(T_segment, H_segment, temperatures):
     return refined, heat
 
 
+def _at_the_rows(temperatures: np.ndarray, pieces) -> list[tuple]:
+    """``pieces`` ``(end, end, kW or share)`` with each end that lies within
+    ``tol`` of one of the ``temperatures`` at it: a table rounds its rows, and
+    0.01 K holds enough heat for that to show."""
+
+    def at(end: float) -> float:
+        row = temperatures[np.argmin(np.abs(temperatures - end))]
+        return float(row) if abs(row - end) <= tol else end
+
+    return [(at(first), at(second), heat) for first, second, heat in pieces]
+
+
 def over_their_ranges(temperatures, demand, uses, *, is_hot: bool):
     """The ``demand`` on a site's mains, which adds up from the pinch along the
     falling ``temperatures``, with what a machine leaves inside the range of a
@@ -186,7 +198,7 @@ def over_their_ranges(temperatures, demand, uses, *, is_hot: bool):
     middle = (grid[:-1] + grid[1:]) / 2.0
     used = np.zeros((len(uses), len(left)))
     for own, pieces in zip(used, uses, strict=True):
-        for high, low, heat in pieces:
+        for high, low, heat in _at_the_rows(grid, pieces):
             if high - low > tol:
                 within = (middle < high) & (middle > low)
                 own += np.where(within, width * heat / (high - low), 0.0)
@@ -204,10 +216,9 @@ def given_on_the_pinch_side(
 ) -> np.ndarray:
     """The share of a utility's heat its ``pieces`` give on the pinch side of
     each temperature, times ``span``: for one piece over ``span``, the
-    temperature difference to its pinch end. An end within ``tol`` of a
-    temperature is at it."""
+    temperature difference to its pinch end."""
     given = np.zeros(len(temperatures))
-    for first, second, share in pieces:
+    for first, second, share in _at_the_rows(temperatures, pieces):
         low, high = min(first, second), max(first, second)
         reach = temperatures - low if is_hot else high - temperatures
         reach = np.where(reach > tol, reach, 0.0)

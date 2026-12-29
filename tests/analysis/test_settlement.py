@@ -249,3 +249,26 @@ def test_mains_that_overlap_keep_their_demand_where_no_machine_serves_it():
 
     assert grid == pytest.approx(falling)
     assert left == pytest.approx(wanted)
+
+
+def test_a_level_serves_what_is_left_where_the_table_rounds_its_ends():
+    # A placed level carries every decimal and the problem table six. A machine
+    # left 680 of its 1,000 kW, and the level served 679.985 kW of them.
+    high, low = 150.413235910638, 150.403235910638
+    steam = Side(
+        is_hot=True,
+        pieces=[((high, low, 1.0),)],
+        order=[0],
+        limits=np.array([np.inf]),
+        chillers=np.array([False]),
+        costs=None,
+    )
+
+    left = over_their_ranges(
+        [150.413236, 150.407236, 150.403236],
+        [680.0, 80.0, 0.0],
+        [[(high, low, 1000.0)]],
+        is_hot=True,
+    )
+
+    assert steam.duties(*left) == pytest.approx([680.0], abs=1e-6)

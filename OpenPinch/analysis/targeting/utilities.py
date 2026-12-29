@@ -950,19 +950,24 @@ def cooling_margin(cold_utilities, period_idx: int) -> AmbientMargin | None:
     return next((at[period_idx] for at in margins if period_idx in at), None)
 
 
-def chillers_at_their_duty(cold_utilities, period_idx: int):
+def chillers_at_their_duty(cold_utilities, wanted, period_idx: int):
     """``cold_utilities`` with each chiller limited to the duty it has: beside
     a site's mains it takes no heat that another main carries, though the
-    default cooler's main, which stands for heat of any level, is colder."""
+    default cooler's main, which stands for heat of any level, is colder. One
+    with more than is ``wanted`` of it stands in for a cooler at its limit, and
+    goes on doing so."""
     chillers = [period_idx in getattr(u, CHILLER, ()) for u in cold_utilities]
     if not any(chillers):
         return cold_utilities
     cold_utilities = cold_utilities.copy(deep=True)
-    for utility, chiller in zip(cold_utilities, chillers, strict=True):
+    for utility, own, chiller in zip(cold_utilities, wanted, chillers, strict=True):
         if chiller:
             limits = [_limit(utility, n) for n in range(utility.num_periods or 1)]
-            limits[period_idx] = min(limits[period_idx], _duty(utility, period_idx))
+            duty = _duty(utility, period_idx)
+            limits[period_idx] = min(limits[period_idx], duty)
             utility.maximum_heat_flow = limits
+            if duty > _duty(own, period_idx) + _UNMET_DEMAND_ABS_TOL:
+                setattr(utility, CHILLER, getattr(utility, CHILLER) - {period_idx})
     return cold_utilities
 
 
