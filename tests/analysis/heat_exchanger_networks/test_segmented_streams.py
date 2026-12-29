@@ -977,9 +977,6 @@ def test_couenne_segmented_hot_utility_runs_through_its_whole_range(
         non_isothermal_model=False,
         integers=True,
         tol=1e-6,
-        # As above: at 75 kW the proof takes minutes, for a one-line utility
-        # over the same range too.
-        solver_options={"time_limit": 5},
     )
 
     model.optimise(False)

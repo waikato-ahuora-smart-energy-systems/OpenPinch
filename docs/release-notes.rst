@@ -171,6 +171,9 @@ Heat exchanger networks
   and 10 $/MWh on the segments costs 40,000 $/y under every goal; two heaters
   of a new design go from 1.56 to 2.02 and 2.07 m2. A few hand-written plants
   are now refused as too small, as they are with the utility in one line.
+  Couenne closes such a model of one period: it is given the same cost in a
+  form that it can prove, where it could run on without end or call the
+  problem infeasible.
 - A rating, or a retrofit of a network, that cannot run at its installed areas
   names each exchanger that is too small and the area it lacks.
 - One process is placed by price however its zone is written. A process one
