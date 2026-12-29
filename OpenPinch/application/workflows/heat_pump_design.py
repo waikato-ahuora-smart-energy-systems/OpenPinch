@@ -764,16 +764,20 @@ streams and its record's duties, work and costs."""
 def _design_or_trimmed(design, run, multiplier):
     """``(run, view)``: the design of ``run``'s case at ``multiplier``, or
     when that has no network, of the case with a refrigerator larger by the
-    trace of the cooling it left (``with_the_rest``) or with the machine
-    trimmed by ``HEAT_PUMP_TRIM``."""
+    trace of the cooling it left (``with_the_rest``), by that alone or else by a
+    millionth at least, or with the machine trimmed by ``HEAT_PUMP_TRIM``."""
     try:
         return run, design(run.case, multiplier)
     except WorkflowContractError:
         if design_point(run.target).duty == "refrigeration":
             from .refrigerator_design import with_the_rest
 
-            whole = with_the_rest(run, multiplier)
-            if whole is not None:
+            # A network need not show less than a millionth, and one larger by
+            # that takes more than there is where a hair less was left.
+            for least in (0.0, 1e-6):
+                whole = with_the_rest(run, multiplier, least)
+                if whole is None:
+                    break
                 try:
                     return whole, design(whole.case, multiplier)
                 except WorkflowContractError:

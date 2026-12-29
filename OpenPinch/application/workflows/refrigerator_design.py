@@ -72,9 +72,10 @@ def designed_off_the_water(designed, run, off_the_water, arguments):
     return [*pairs, *kept]
 
 
-def with_the_rest(run, multiplier):
+def with_the_rest(run, multiplier, least=0.0):
     """``run`` with its refrigerator larger by the cooling it leaves, where that
-    is less than ``HEAT_PUMP_TRIM`` of what it takes, or ``None``.
+    is less than ``HEAT_PUMP_TRIM`` of what it takes, and by the share ``least``
+    of its size at least, or ``None``.
 
     A search ends a hair short of the whole of the cooling, 57 mW of 600 kW in
     one case, which no cooler can take. The machine grows as a whole, so its
@@ -111,8 +112,7 @@ def with_the_rest(run, multiplier):
     asked = taken + more_hot - hot
     share = np.divide(taken, asked, out=np.zeros_like(asked), where=asked > 0.0)
     left = (share > 1e-6) & (share < 1.0 - 1e-3)
-    # By a millionth at least: a network shows no less.
-    growth = np.where(left, np.maximum(HEAT_PUMP_TRIM * share, 1e-6), 0.0)
+    growth = np.where(left, np.maximum(HEAT_PUMP_TRIM * share, least), 0.0)
     return _trimmed(run, 1.0 + growth) if left.any() else None
 
 

@@ -237,12 +237,20 @@ def test_a_few_watts_left_of_the_cooling_are_the_machines(monkeypatch):
 
 
 def test_a_machine_grows_enough_for_a_network_to_show_it(monkeypatch):
-    # It left 0.15 W of the milk's cooling. One larger by that alone had no network
-    # either, and one larger by a millionth had.
+    # It left 0.15 W of the milk's cooling. One larger by that alone, which is tried
+    # first, had no network either, and one larger by a millionth had.
     run = heat_pump_design._trimmed(_run(monkeypatch), 1.0 - 2e-7)
+    growths = []
 
-    grown = with_the_rest(run, 1.0)
+    def design(case, multiplier):
+        growths.append(_duty(case, "HP_C1") / run.record.evaporator_duty - 1.0)
+        if len(growths) < 3:
+            raise WorkflowContractError("No cold utility given can cool Milk.")
+        return "view"
 
+    grown, _view = heat_pump_design._design_or_trimmed(design, run, 1.0)
+
+    assert growths == pytest.approx([0.0, 2e-7, 1e-6], abs=1e-9)
     assert grown.record.evaporator_duty == pytest.approx(
         run.record.evaporator_duty * (1.0 + 1e-6), rel=1e-9
     )
