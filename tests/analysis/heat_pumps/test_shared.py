@@ -2067,3 +2067,24 @@ def test_a_heating_duty_is_not_enforced_by_default():
     result, _ = _heat_pump_short_of_its_target(enforce=False)
 
     assert result.feasibility_penalty == pytest.approx(0.0)
+
+
+@pytest.mark.parametrize(("multiplier", "level"), [(1.0, 30.0), (2.0, 35.0)])
+def test_a_refrigerators_water_keeps_its_approach_times_its_multiplier(
+    multiplier, level
+):
+    # The water returns at 25 degC. At twice its 5 K the condenser may give it
+    # heat from 35 degC, as the target lays it, and not from 30.
+    problem = PinchProblem(
+        {
+            "streams": [_process_stream("H", 12.0, 7.0, 1000.0)],
+            "utilities": [_case_utility("CW", "Cold", 20.0, 25.0, 5.0)],
+        },
+        project_name="Works",
+    )
+    problem.set_dt_cont_multiplier(multiplier)
+    target = problem.target.direct_heat_integration()
+
+    bill = case_bill(target, target.config, 0, is_direct=True)
+
+    assert bill.water.level == pytest.approx(level)

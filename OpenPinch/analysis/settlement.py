@@ -23,6 +23,7 @@ __all__ = [
     "least_cost",
     "least_site_cost",
     "net_heat",
+    "over_their_ranges",
     "refined",
 ]
 
@@ -36,7 +37,8 @@ def cheapest_first(demand: Demand, order, limits) -> np.ndarray:
         given = demand.given[i]
         held = given > 0.0
         most = np.min(room[held] / given[held], initial=min(total, limits[i]))
-        duties[i] = max(most, 0.0)
+        # Rounding is no duty, and would use up what a dearer one needs.
+        duties[i] = most if most > tol else 0.0
         room = room - duties[i] * given
         total -= duties[i]
     return duties
@@ -101,7 +103,6 @@ class Side(NamedTuple):
 
     def _least(self, demand: Demand, limits) -> np.ndarray:
         duties = cheapest_first(demand, self.order, limits)
-        duties = np.where(duties > tol, duties, 0.0)
         if self.costs is None:
             return duties
         return cheaper_where_one_slopes(duties, demand, self.costs, limits)
@@ -165,6 +166,37 @@ def refined(T_segment, H_segment, temperatures):
     # np.interp needs ascending abscissae; the rows are kept as they were.
     heat = np.interp(refined, T[::-1], H[::-1])
     return refined, heat
+
+
+def over_their_ranges(temperatures, demand, uses, *, is_hot: bool):
+    """The ``demand`` on a site's mains, which adds up from the pinch along the
+    falling ``temperatures``, with what a machine leaves inside the range of a
+    main spread evenly over that range.
+
+    That heat is the main's own to serve, and a main serves its range evenly:
+    read where the machine stopped, all of it lies at one end, which the main
+    could not reach. ``uses`` holds each main's pieces ``(high, low, kW)`` with
+    no machine. Mains that overlap share what is left there as they did before,
+    and demand outside every range stays where it is. Returns the falling
+    temperatures, with the ends of the ranges among them, and the demand there.
+    """
+    ends = [end for pieces in uses for piece in pieces for end in piece[:2]]
+    grid, demand = refined(temperatures, demand, ends)
+    left, width = np.abs(np.diff(demand)), -np.diff(grid)
+    middle = (grid[:-1] + grid[1:]) / 2.0
+    used = np.zeros((len(uses), len(left)))
+    for own, pieces in zip(used, uses, strict=True):
+        for high, low, heat in pieces:
+            if high - low > tol:
+                within = (middle < high) & (middle > low)
+                own += np.where(within, width * heat / (high - low), 0.0)
+    before, whole = used.sum(axis=0), used.sum(axis=1)
+    share = np.divide(left, before, out=np.zeros(len(left)), where=before > 0.0)
+    kept = np.divide(used @ share, whole, out=np.zeros(len(whole)), where=whole > 0.0)
+    left = np.where(before > 0.0, kept @ used, left)
+    if is_hot:
+        return grid, demand[-1] + np.append(np.cumsum(left[::-1])[::-1], 0.0)
+    return grid, demand[0] + np.insert(np.cumsum(left), 0, 0.0)
 
 
 def given_on_the_pinch_side(

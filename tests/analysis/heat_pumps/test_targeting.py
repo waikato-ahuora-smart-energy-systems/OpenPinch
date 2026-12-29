@@ -1505,3 +1505,39 @@ def test_a_level_within_a_grid_step_of_its_main_stands_on_it(
 
     shifted = getattr(level, f"shifted_{end}_temperature")
     assert float(shifted[0]) == pytest.approx(meets, abs=1e-9)
+
+
+@pytest.mark.parametrize(
+    ("supply", "target", "main", "end", "bound"),
+    [
+        (127.0, 126.99, (130.0, 120.1), "maximum", 120.1),
+        (116.0, 116.01, (112.0, 122.9), "minimum", 122.9),
+    ],
+    ids=["condenser", "evaporator"],
+)
+def test_a_level_that_reaches_no_main_does_not_lie_on_it(
+    supply, target, main, end, bound
+):
+    """10 K are kept, 5 the machine's and 5 the main's. The level kept its own 5
+    alone, lay 1.9 K inside the main and served it."""
+
+    def one(name, supply, target, approach):
+        return StreamCollection(
+            [
+                Stream(
+                    name=name,
+                    supply_temperature=supply,
+                    target_temperature=target,
+                    heat_flow=350.0,
+                    delta_t_contribution=approach,
+                )
+            ]
+        )
+
+    (level,) = hp._beside_mains(
+        one("HP", supply, target, 0.0), one("Main", *main, 5.0), 5.0, 0
+    )
+
+    shifted = float(getattr(level, f"shifted_{end}_temperature")[0])
+    beyond = bound - shifted if end == "maximum" else shifted - bound
+    assert beyond >= -1e-9

@@ -16,6 +16,7 @@ from ....domain.fluids import synthetic_refrigerants
 from ....domain.problem_table import ProblemTable
 from ....domain.stream import Stream
 from ....domain.stream_collection import StreamCollection
+from ...settlement import refined
 from ..performance_maps.targeting import normalize_hpr_simulation_backend
 from .bill import CaseBill, Water
 from .bundles import HeatPumpTargetInputs
@@ -77,8 +78,11 @@ def construct_HPRTargetInputs(
     )
     full_heating = float(np.max(np.abs(H_cold))) if np.size(H_cold) else 0.0
     if bill is not None and is_heat_pumping:
-        untargeted = np.maximum(H_cold - float(Q_hpr_target), 0.0)
-        bill = replace(bill, untargeted=(T_cold.copy(), untargeted))
+        # The load ends between two rows, and the rest of the heating begins.
+        load = float(Q_hpr_target)
+        ends = np.interp(load, H_cold[::-1], T_cold[::-1])
+        T_all, H_all = refined(T_cold, H_cold, [ends])
+        bill = replace(bill, untargeted=(T_all, np.maximum(H_all - load, 0.0)))
     T_cold, H_cold, z_amb_cold, s_cold = _prepare_hpr_background_profile(
         Q_hpr_target=Q_hpr_target,
         T_vals=T_cold,

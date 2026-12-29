@@ -15,7 +15,7 @@ import numpy as np
 from ....analysis.economics import effective_electricity_price
 from ....domain.configuration import Configuration
 from ....domain.emission_accounting import accounted_emission_factor
-from ...settlement import Side
+from ...settlement import Side, over_their_ranges
 from ...targeting.utilities import (
     AMBIENT_ORDER,
     _price_at,
@@ -24,6 +24,7 @@ from ...targeting.utilities import (
     cooling_margin,
     is_default_utility,
     priced_at_need,
+    settled_uses,
     utility_side,
     with_ambient_sink,
 )
@@ -88,7 +89,9 @@ class CaseBill:
     ``room`` (kW), at which a limited cooler no longer sets the ambient price.
     ``ambient`` holds the levels at which water and air take heat, and last one
     for what is too cold for them; ``untargeted`` the temperatures and heating
-    (kW) of the process that is not the machine's load.
+    (kW) of the process that is not the machine's load. ``uses`` holds the heat
+    of a site's hot mains and of its cold ones with no machine, each main's
+    pieces ``(high, low, kW)``.
     """
 
     hot: Side
@@ -99,6 +102,7 @@ class CaseBill:
     ambient: Side
     water: Water | None = None
     untargeted: tuple[np.ndarray, np.ndarray] | None = None
+    uses: tuple[list, list] | None = None
 
     @property
     def dearest(self) -> tuple[float, float]:
@@ -125,6 +129,11 @@ class CaseBill:
         to ambient."""
         cost = np.zeros(2)
         T, wanted = _without_pockets(heating, is_hot=True, more=self.untargeted)
+        # The reject serves the heating that is not the machine's load, too.
+        served = float(wanted[-1])
+        wanted = wanted - served
+        if self.uses is not None:
+            T, wanted = over_their_ranges(T, wanted, self.uses[0], is_hot=True)
         if wanted[0] > 0.0:
             bought = self.hot.duties(T, wanted)
             cost += bought @ self.hot_rates
@@ -132,7 +141,10 @@ class CaseBill:
             unserved = max(float(wanted[0]) - float(bought.sum()), 0.0)
             cost += unserved * self.hot_rates[np.argmax(self.hot_rates[:, 0])]
         T, offered = _without_pockets(cooling, is_hot=False)
+        if self.uses is not None:
+            T, offered = over_their_ranges(T, offered, self.uses[1], is_hot=False)
         rejected = float(heating.Q_air_sink + heating.Q_cooling_water)
+        rejected = max(rejected - served, 0.0)
         over = float(offered[-1]) + rejected > self.room
         cost += (self.tight if over else self.cold).charge(T, offered, rejected)
         return UtilityCharge(float(cost[0]) / 1000.0, float(cost[1]))
@@ -231,8 +243,16 @@ def case_bill(
         )
         levels.append(((water, water + 0.01, 1.0),))
     margin = cooling_margin(base_target.cold_utilities, period_idx)
+    uses = None
+    if not is_direct:
+        mains = hot, tuple(base_target.cold_utilities)
+        uses = tuple(
+            settled_uses(each, side(each, is_hot), period_idx)
+            for each, is_hot in zip(mains, (True, False), strict=True)
+        )
     return CaseBill(
         hot=side(hot, True),
+        uses=uses,
         hot_rates=hot_rates,
         cold=cold,
         tight=cold if margin is None else cooling(np.inf),
@@ -262,7 +282,7 @@ def _water(cold_utilities, coolers, period_idx: int, *, coldest: float) -> Water
     return Water(
         supply,
         float(cooler.target_temperature[period_idx]),
-        float(cooler.delta_t_contribution[period_idx]),
+        float(cooler.effective_delta_t_contribution[period_idx]),
     )
 
 
@@ -306,6 +326,11 @@ def _without_pockets(cascade: CascadeWithAir, *, is_hot: bool, more=None):
     T, H = cascade.temperatures, cascade.flows
     if T is None:
         T, H = np.array([1.0, 0.0]), np.zeros(2)
+    if more is not None:
+        rising = np.union1d(T, more[0])
+        H = np.interp(rising, T[::-1], H[::-1])
+        H = (H + np.interp(rising, more[0][::-1], more[1][::-1]))[::-1]
+        T = rising[::-1]
     if not is_hot:
         T, H = T[::-1], H[::-1]
     least = np.minimum.accumulate(H)
@@ -317,9 +342,4 @@ def _without_pockets(cascade: CascadeWithAir, *, is_hot: bool, more=None):
         least = np.insert(least, into + 1, least[into])
     if not is_hot:
         return T[::-1], least[::-1]
-    if more is None:
-        return T, least
-    both = np.union1d(T, more[0])
-    wanted = np.interp(both, T[::-1], least[::-1])
-    wanted += np.interp(both, more[0][::-1], more[1][::-1])
-    return both[::-1], wanted[::-1]
+    return T, least

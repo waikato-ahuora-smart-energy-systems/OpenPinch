@@ -16,12 +16,15 @@ from ....analysis.targeting.utilities import (
     cooling_margin,
     priced_at_need,
     retarget_residual_utilities,
+    settled_uses,
+    utility_side,
     with_ambient_sink,
 )
 from ....domain.configuration import tol
 from ....domain.enums import ProblemTableLabel
 from ....domain.hpr import HPRResidualProfile
 from ....domain.problem_table import ProblemTable
+from ...settlement import over_their_ranges
 
 
 def _by_price(base_target) -> bool:
@@ -69,6 +72,11 @@ def _get_hpr_residual_utility_summary(
     )
     hot_profile = _snap_to_zero(hot_profile, noise)
     cold_profile = _snap_to_zero(cold_profile, noise)
+    if not is_direct:
+        utility_T_vals, hot_profile, cold_profile = _over_the_mains(
+            utility_T_vals, hot_profile, cold_profile, base_target, period_idx
+        )
+        utility_net = hot_profile - cold_profile
     margin = cooling_margin(cold_utilities, period_idx)
     need = None
     if margin is not None:
@@ -163,6 +171,27 @@ def _get_hpr_residual_utility_summary(
         ),
         "cooling_need": need,
     }
+
+
+def _over_the_mains(temperatures, heating, cooling, base_target, period_idx: int):
+    """What a machine leaves of a site's mains, each main's own spread over its
+    range again: the temperatures, the ``heating`` and the ``cooling`` (negative)
+    there."""
+    left = []
+    for utilities, profile, is_hot in (
+        (base_target.hot_utilities, heating, True),
+        (base_target.cold_utilities, np.abs(cooling), False),
+    ):
+        side = utility_side(
+            utilities, period_idx, is_hot=is_hot, is_real_temperatures=True
+        )
+        uses = settled_uses(utilities, side, period_idx)
+        left.append(over_their_ranges(temperatures, profile, uses, is_hot=is_hot))
+    falling = np.unique(np.concatenate([grid for grid, _ in left]))[::-1]
+    heating, cooling = (
+        np.interp(falling, grid[::-1], profile[::-1]) for grid, profile in left
+    )
+    return falling, heating, -cooling
 
 
 # Residual loads are differences of cascades built from the process, the

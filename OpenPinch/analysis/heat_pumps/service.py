@@ -15,6 +15,8 @@ from ...analysis.numerics import get_period_index
 from ...analysis.targeting.cascade import create_problem_table_with_t_int
 from ...analysis.targeting.utilities import (
     ambient_sink,
+    settled_uses,
+    utility_side,
     with_ambient_sink,
 )
 from ...contracts.hpr import (
@@ -40,6 +42,7 @@ from ...domain.targets import (
 )
 from ...domain.value import Value
 from ...domain.zone import Zone
+from ..settlement import net_heat
 from ..targeting.cascade import (
     get_process_heat_cascade,
     get_utility_heat_cascade,
@@ -332,7 +335,7 @@ def _compute_single_period_hpr_target(
         bill=bill,
         free_level_counts=(args or {}).get("_free_level_counts", ()),
     )
-    rejected = _booked_reject(res, base_target, zone.config, idx)
+    rejected = _booked_reject(res, base_target, zone, idx, is_direct=is_direct)
     pt = _calc_hpr_cascade(
         pt=pt,
         res=res,
@@ -453,7 +456,9 @@ def _compute_multiperiod_heat_pump_or_refrigeration_target(
         res = with_idle_period_utilities(
             res, operating_cost=operating_cost, emissions=emissions
         )
-    rejected = _booked_reject(res, selected_case.base_target, zone.config, idx)
+    rejected = _booked_reject(
+        res, selected_case.base_target, zone, idx, is_direct=is_direct
+    )
     pt = _calc_hpr_cascade(
         pt=deepcopy(selected_case.base_target.pt),
         res=res,
@@ -769,8 +774,10 @@ def _align_problem_table_column(
 def _booked_reject(
     res: HeatPumpTargetOutputs,
     base_target,
-    config: Configuration,
+    zone: Zone,
     period_idx: int,
+    *,
+    is_direct: bool,
 ) -> float:
     """The heat (kW) the condensers reject to air and to the case's cooling
     water, which is booked by duty on the utility that rejects heat to ambient
@@ -782,8 +789,18 @@ def _booked_reject(
     )
     if rejected <= tol:
         return 0.0
-    cold_utilities = with_ambient_sink(base_target.cold_utilities, config, period_idx)
-    return 0.0 if ambient_sink(cold_utilities, period_idx) is None else rejected
+    cold_utilities = with_ambient_sink(
+        base_target.cold_utilities, zone.config, period_idx
+    )
+    if ambient_sink(cold_utilities, period_idx) is None:
+        return 0.0
+    if is_direct:
+        return rejected
+    # The search saw this heat miss the machine's load. A main may still take it:
+    # at its own level, or for the heating that is not that load.
+    away = machine_configuration(zone, on_process=False).hpr.dt_cont
+    mains = base_target.hot_utilities
+    return min(rejected, _not_taken(res.hpr_hot_streams, mains, away, period_idx))
 
 
 def _condensers_ambient(
@@ -857,37 +874,53 @@ def _supplied(
     return served
 
 
+def _not_taken(condensers, hot_mains, dt_cont: float, period_idx: int) -> float:
+    """The heat (kW) of a machine's ``condensers`` that none of the ``hot_mains``
+    takes, at the levels the target lays them."""
+    laid = _beside_mains(condensers, hot_mains, dt_cont, period_idx)
+    levels = laid.segment_numeric_view(period_idx)
+    side = utility_side(hot_mains, period_idx, is_hot=True, is_real_temperatures=True)
+    uses = settled_uses(hot_mains, side, period_idx)
+    *_, offered = net_heat(
+        [piece for pieces in uses for piece in pieces if piece[2] > 0.0],
+        list(zip(levels.t_max_star, levels.t_min_star, levels.heat_flow, strict=True)),
+    )
+    return float(offered[-1])
+
+
 def _beside_mains(
     machine: StreamCollection, mains, dt_cont: float, period_idx: int
 ) -> StreamCollection:
     """A copy of a ``machine``'s side that keeps ``dt_cont`` (K) and the main's
     own approach to the last of the ``mains`` it meets: the hottest a condenser
-    can raise, or the coldest an evaporator can draw on."""
+    can raise, or the coldest an evaporator can draw on. It lies beyond a main
+    that it cannot reach at that approach."""
     machine = _with_approach(machine, dt_cont)
     ends, levels = (view.numeric_view(period_idx) for view in (machine, mains))
     working = levels.heat_flow > tol
-    approach = dt_cont + levels.dt_cont[working]
+    approach = dt_cont + np.abs(levels.t_max_star - levels.t_max)[working]
     low, high = levels.t_min[working], levels.t_max[working]
     for i, stream in enumerate(machine):
-        if ends.is_hot[i]:
-            met = np.minimum(ends.t_max[i] - approach, high)
-            last = np.where(met >= low - tol, met, -np.inf)
-        else:
-            met = np.maximum(ends.t_min[i] + approach, low)
-            last = np.where(met <= high + tol, -met, -np.inf)
-        if np.isfinite(last).any():
-            main = np.argmax(last)
-            stands_off = approach[main]
-            on_the_end = (
-                ends.t_max[i] - high[main]
-                if ends.is_hot[i]
-                else low[main] - ends.t_min[i]
-            )
+        # Along the way its heat goes: a condenser's down, an evaporator's up.
+        end, near, far = (
+            (ends.t_max[i], low, high)
+            if ends.is_hot[i]
+            else (-ends.t_min[i], -high, -low)
+        )
+        at = np.minimum(end - approach, far)
+        met = at >= near - tol
+        stands_off, last = dt_cont, -np.inf
+        if met.any():
+            main = np.argmax(np.where(met, at, -np.inf))
+            stands_off, last = approach[main], at[main]
             # The table joins points this close: a level that has one of its
             # ends moved to the main's would be wider, and hold more heat.
-            if abs(on_the_end - stands_off) <= 2.0 * tol:
-                stands_off = on_the_end
-            stream.delta_t_contribution = float(stands_off)
+            if abs(end - far[main] - stands_off) <= 2.0 * tol:
+                stands_off = end - far[main]
+        missed = near[~met & (near > last)]
+        if missed.size:
+            stands_off = max(stands_off, end - missed.min())
+        stream.delta_t_contribution = float(stands_off)
     return machine
 
 

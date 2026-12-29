@@ -536,6 +536,15 @@ def utility_side(
     )
 
 
+def settled_uses(utilities, side: Side, idx: int) -> list[list[tuple]]:
+    """The heat of each of ``utilities`` as its duty settles it: pieces ``(high,
+    low, kW)`` at the temperatures of ``side``."""
+    return [
+        [(max(a, b), min(a, b), share * _duty(utility, idx)) for a, b, share in pieces]
+        for utility, pieces in zip(utilities, side.pieces, strict=True)
+    ]
+
+
 def _demand_segment(
     T_vals: np.ndarray, H_vals: np.ndarray, pinch_row: int, is_hot_ut: bool
 ) -> tuple[np.ndarray, np.ndarray]:

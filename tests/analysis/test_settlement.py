@@ -14,6 +14,7 @@ from OpenPinch.analysis.settlement import (
     least_cost,
     least_site_cost,
     net_heat,
+    over_their_ranges,
 )
 
 _NOTHING = Demand(np.zeros((1, 1)), np.zeros(1), 0.0)
@@ -43,6 +44,24 @@ def test_a_sides_utility_serves_no_more_than_is_wanted_below_its_level():
     duties = side.duties(np.array([200.0, 100.0]), np.array([100.0, 0.0]))
 
     assert duties == pytest.approx([50.0, 50.0])
+
+
+def test_a_cheap_utility_takes_no_rounding_that_a_dearer_one_needs():
+    """2e-6 K above its lowest temperature a main may give 2e-5 of its heat.
+    The colder, cheaper main took the 3e-7 kW wanted there first, which was then
+    dropped as no duty, and nothing was left for the main that is needed."""
+    side = Side(
+        is_hot=True,
+        pieces=[((179.9, 180.0, 1.0),), ((139.9, 140.0, 1.0),)],
+        order=[1, 0],
+        limits=np.full(2, np.inf),
+        chillers=np.zeros(2, dtype=bool),
+        costs=np.array([60.0, 20.0]),
+    )
+
+    duties = side.duties([180.0, 179.900002], [0.0167, 0.000000334])
+
+    assert duties == pytest.approx([0.0167, 0.0], abs=1e-6)
 
 
 @pytest.mark.parametrize("is_hot", [True, False])
@@ -196,3 +215,37 @@ def test_the_site_buys_no_more_heat_than_its_processes_use():
 
     assert bought == pytest.approx([0.0, 500.0], abs=1e-6)
     assert sent_out == pytest.approx([0.0], abs=1e-6)
+
+
+@pytest.mark.parametrize(
+    ("is_hot", "demand", "spread"),
+    [
+        (True, [700.0, 0.0, 0.0], [700.0, 350.0, 0.0]),
+        (False, [0.0, 0.0, 300.0], [0.0, 150.0, 300.0]),
+    ],
+    ids=["heating", "cooling"],
+)
+def test_what_a_machine_leaves_of_a_main_is_spread_over_its_range(
+    is_hot, demand, spread
+):
+    # A main of 1,000 kW between 130 and 120 degC. A condenser at 123 degC
+    # serves its colder 300 kW, an evaporator there draws on its hotter 700.
+    grid, left = over_their_ranges(
+        [130.0, 123.0, 120.0], demand, [[(130.0, 120.0, 1000.0)]], is_hot=is_hot
+    )
+
+    at = np.interp([130.0, 125.0, 120.0], grid[::-1], left[::-1])
+    assert at == pytest.approx(spread)
+
+
+def test_mains_that_overlap_keep_their_demand_where_no_machine_serves_it():
+    # Oil from 160 to 110 degC gives 500 kW and steam at 130 degC 300; 40 kW
+    # is wanted between 100 and 90 degC, where neither ranges.
+    falling = [160.0, 130.0, 129.9, 110.0, 100.0, 90.0]
+    wanted = [840.0, 540.0, 239.0, 40.0, 40.0, 0.0]
+    uses = [[(160.0, 110.0, 500.0)], [(130.0, 129.9, 300.0)]]
+
+    grid, left = over_their_ranges(falling, wanted, uses, is_hot=True)
+
+    assert grid == pytest.approx(falling)
+    assert left == pytest.approx(wanted)
