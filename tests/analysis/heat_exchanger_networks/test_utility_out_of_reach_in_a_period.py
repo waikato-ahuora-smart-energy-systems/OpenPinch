@@ -245,3 +245,49 @@ def test_a_stream_with_no_unit_in_reach_in_a_period_names_the_unit() -> None:
 
     with pytest.raises(RuntimeError, match=r"cooler using .*AIR.* on hot stream"):
         beside(200.0).design.optimise_duties(given, objective="utility")
+
+
+@pytest.mark.parametrize("segmented", [False, True])
+def test_oil_that_returns_too_cold_for_its_stream_in_a_period_rests(segmented) -> None:
+    # Oil runs from 230 to 100 degC. In the second period C1 enters at 150, so
+    # steam takes its 500 kW. In segments the oil was taken as in reach by its
+    # supply, and the network was infeasible (Codex review of #875).
+    oil = {"name": "OIL", "type": "Hot", "price": 10.0, "dt_cont": 5.0, "htc": 1.0}
+    if segmented:
+        corners = [(230.0, 160.0, 70.0), (160.0, 100.0, 60.0)]
+        keys = ("t_supply", "t_target", "heat_flow")
+        oil["segments"] = [dict(zip(keys, corner)) for corner in corners]
+    else:
+        oil |= {"t_supply": 230.0, "t_target": 100.0}
+    source = _problem("heater, two periods").to_problem_json()
+    source["streams"][0] |= {
+        "t_supply": {"values": [50.0, 150.0], "unit": "degC"},
+        "t_target": 200.0,
+        "heat_flow": {"values": [1500.0, 500.0], "unit": "kW"},
+    }
+    source["utilities"] = [
+        oil,
+        *(u for u in source["utilities"] if u["name"] in ("HP", "BRINE")),
+    ]
+    structure = {
+        "recovery": [],
+        "heaters": [
+            {"stream": "S1", "utility": utility, "area": 60.0, "id": utility}
+            for utility in ("OIL", "HP")
+        ],
+        "coolers": [{"stream": "S2", "utility": "BRINE", "area": 20.0, "id": "C"}],
+    }
+
+    network = (
+        PinchProblem(source)
+        .design.optimise_duties(structure, objective="cost")
+        .selected_network
+    )
+
+    duties = {
+        unit.source_stream.split(".")[-1]: [s.duty for s in unit.period_states]
+        for unit in network.exchangers
+        if unit.sink_stream == "P.S1"
+    }
+    assert duties["OIL"] == pytest.approx([1500.0, 0.0], abs=0.5)
+    assert duties["HP"] == pytest.approx([0.0, 500.0], abs=0.5)

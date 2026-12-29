@@ -451,7 +451,7 @@ def _reach_missed(owner, n: int, e: int, last: bool) -> str | None:
     if own is None:
         util_in, util_out = utility_side_temperatures(owner, n, e)
     else:
-        util_in = util_out = own.supply
+        util_in, util_out = own.supply, own.target
     last_at_end = last and (
         (side == HEATER and k == 0) or (side == COOLER and k == owner.S - 1)
     )
