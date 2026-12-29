@@ -114,6 +114,71 @@ def warned_of_default_utilities(view):
     return view
 
 
+def warn_of_a_utility_in_segments(zone, view) -> None:
+    """Warn, naming both, when the selected network takes duty from a utility
+    dearer than one in segments that has heat to spare and starts far enough
+    from the stream: it may stand at the end of a stream only, over its whole
+    range, so a design can miss a cheaper network with it. For a public method
+    of the design accessor, whose caller the warning points at; quiet inside
+    ``inner_design_runs``."""
+    if _INNER_RUN.get():
+        return
+    for side, stream_end, sign in (
+        ("hot", "sink_outlet_temperature", 1.0),
+        ("cold", "source_outlet_temperature", -1.0),
+    ):
+        utilities = dict(getattr(zone, f"{side}_utilities").items())
+        units = {
+            key: [
+                unit
+                for unit in view.selected_network.exchangers
+                if key in (unit.source_stream, unit.sink_stream)
+            ]
+            for key in utilities
+        }
+        for key, cheap in utilities.items():
+            if not cheap.has_segments:
+                continue
+            found = []
+            for other, dear in utilities.items():
+                for unit in units[other]:
+                    for n, state in enumerate(unit.period_states):
+                        own, price = (_in_period(u.price, n) for u in (cheap, dear))
+                        most = _in_period(cheap.maximum_heat_flow, n)
+                        carried = sum(u.period_states[n].duty for u in units[key])
+                        start = _in_period(cheap.supply_temperature.to("K"), n)
+                        end = getattr(state, stream_end)
+                        if (
+                            own < price
+                            and state.duty > _DEFAULT_DUTY_TOL
+                            and (most is None or carried < 0.99 * most)
+                            and end is not None
+                            and sign * (start - end) > 0.0
+                        ):
+                            found.append((state.duty, dear.name, price, own))
+            if not found:
+                continue
+            duty, name, price, own = max(found)
+            warnings.warn(
+                f"{zone.name}: the design takes {duty:.6g} kW from {name} at "
+                f"{price:g} $/MWh, and {cheap.name}, given in segments, is "
+                f"cheaper at {own:g} $/MWh and has more to give. A utility in "
+                "segments stands only at the end of a stream, over its whole "
+                "range, so the design may have missed a cheaper network: "
+                "compare it with the utility given in one line from its supply "
+                "to its return.",
+                UserWarning,
+                stacklevel=3,
+            )
+
+
+def _in_period(value, n: int) -> float | None:
+    if value is None:
+        return None
+    values = np.atleast_1d(np.asarray(value.value, dtype=float))
+    return float(values[min(n, len(values) - 1)])
+
+
 def _warn_of_pooling(problem, method: str) -> None:
     """Warn when ``method`` pools the streams of several processes. For a
     method of the design accessor, whose caller the warning points at."""

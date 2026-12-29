@@ -173,7 +173,12 @@ Heat exchanger networks
   are now refused as too small, as they are with the utility in one line.
   Couenne closes such a model of one period: it is given the same cost in a
   form that it can prove, where it could run on without end or call the
-  problem infeasible.
+  problem infeasible. Such a utility still stands only at the end of a stream,
+  where one in one line may run in slices between the stages too, so a design
+  can miss a cheaper network with it: of 45 random cases with hot oil given
+  both ways, four cost more with the oil in segments, by 12 to 107 %. A design
+  now warns when it takes heat from a dearer utility while one in segments has
+  more to give.
 - A rating, or a retrofit of a network, that cannot run at its installed areas
   names each exchanger that lacks more than 1 % of its area, and what it lacks.
   Where none does the solver may have missed a network that just runs, and the

@@ -22,6 +22,7 @@ from ._design_common import (
     default_utilities_beside_given,
     inner_design_runs,
     outcome_with_component_electricity,
+    warn_of_a_utility_in_segments,
     warned_of_default_utilities,
     with_component_electricity,
 )
@@ -481,11 +482,11 @@ class DesignAccessor(
             solve_tolerance=solve_tolerance,
         )
         if margin is None and basis not in _FITTED_BASES:
-            return warned_of_default_utilities(
-                self._synthesise(
-                    basis=basis, period_id=period_id, record=record, **arguments
-                )
+            view = self._synthesise(
+                basis=basis, period_id=period_id, record=record, **arguments
             )
+            warn_of_a_utility_in_segments(self._problem.master_zone, view)
+            return warned_of_default_utilities(view)
         with inner_design_runs():
             view = self._design_finalised(
                 record,
@@ -496,6 +497,7 @@ class DesignAccessor(
                 basis_clusters=basis_clusters,
                 arguments=arguments,
             )
+        warn_of_a_utility_in_segments(self._problem.master_zone, view)
         return warned_of_default_utilities(view)
 
     def _synthesise(

@@ -290,6 +290,13 @@ finished by the cheapest utility that reaches its target. In
 - A utility in segments runs through its whole range in every heater or
   cooler, as one given in a line does: it leaves at the end of its profile and
   each kWh costs the mean of its segments' prices, weighted by their duties.
+  It stands only at the end of a stream: a design gives it no slices in series
+  between the stages, as it does a sloping utility given in one line. The
+  network with it can then cost up to twice as much, and the oil or water can
+  be left unused beside a dearer steam. ``heat_exchanger_network`` warns when it
+  takes duty from a dearer utility while one in segments has more to give;
+  compare such a design with the utility given in one line from its supply to
+  its return.
 - A stream that its only utility cannot finish, steam at 205 degC and a target
   of 200 at a 10 K approach, say, takes the utility before its last match and
   ends on a hotter stream. A pinch design tries that where it finds no network
