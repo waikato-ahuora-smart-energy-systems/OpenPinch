@@ -274,7 +274,27 @@ def compute_indirect_integration_targets(
     }
     target = IndirectIntegrationTarget.model_validate(output)
     target._wanted = _wanted_utilities(zone, idx, settlement)
+    target._processes = tuple(_processes_by_temperature(zone, idx))
     return target
+
+
+def _processes_by_temperature(zone: Zone, idx: int | None):
+    """The shifted temperatures of each process of the zone, those of its sites
+    too, with the heat (kW) it wants below and offers above each of them, and its
+    (hot, cold) utilities by temperature with no limit."""
+    for child in zone.subzones.values():
+        site_target = _child_site_target(child)
+        if site_target is not None:
+            yield from site_target._processes
+            continue
+        direct = child.targets[TargetType.DI.value]
+        table = direct.pt
+        yield (
+            np.asarray(table[ProblemTableLabel.T], dtype=float),
+            np.abs(np.asarray(table[ProblemTableLabel.H_NET_COLD], dtype=float)),
+            np.abs(np.asarray(table[ProblemTableLabel.H_NET_HOT], dtype=float)),
+            _uncapped_direct_utilities(direct, idx),
+        )
 
 
 ################################################################################

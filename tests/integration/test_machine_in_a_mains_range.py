@@ -7,6 +7,8 @@ leaves is that main's to serve, at that main's price.
 
 from __future__ import annotations
 
+import warnings
+
 import pytest
 
 from OpenPinch import PinchProblem
@@ -37,22 +39,37 @@ def _utility(name, kind, supply, target, price) -> dict:
     }
 
 
-def _site_machine(monkeypatch, point, *, load=1.0, **options):
-    """The Carnot heat pump at ``point`` on a site that wants 1,000 kW from hot
-    oil at 40 $/MWh, between 130 and 120 degC, and has steam at 60 beside it."""
+_STEAM = _utility("Steam", "Hot", 200.0, 199.9, 60.0)
+_OIL = _utility("Oil", "Hot", 130.0, 120.0, 40.0)
+_HOT_WATER = _utility("Hot water", "Both", 60.0, 45.0, 0.5)
+_COOLING_WATER = _utility("Cooling water", "Cold", 20.0, 30.0, 5.0)
+_MAINS = (_STEAM, _OIL, _HOT_WATER, _COOLING_WATER)
+
+
+def _site_machine(
+    monkeypatch,
+    point,
+    *,
+    load=1.0,
+    to=100.0,
+    cooled=50.0,
+    others=(),
+    mains=_MAINS,
+    **options,
+):
+    """The Carnot heat pump at ``point`` on a site that wants 1,000 kW between 80
+    degC and ``to`` from hot oil at 40 $/MWh, between 130 and 120 degC, and has
+    steam at 60 beside it, or has other ``mains``. Its waste heat is ``cooled``
+    from 70 degC, and it can have ``others`` of its streams."""
     give_heat_pump_design(monkeypatch, point)
     problem = PinchProblem(
         {
             "streams": [
-                _stream("Waste heat", 70.0, 50.0, 1500.0, "P"),
-                _stream("Load", 80.0, 100.0, 1000.0, "Q"),
+                _stream("Waste heat", 70.0, cooled, 1500.0, "P"),
+                _stream("Load", 80.0, to, 1000.0, "Q"),
+                *others,
             ],
-            "utilities": [
-                _utility("Steam", "Hot", 200.0, 199.9, 60.0),
-                _utility("Oil", "Hot", 130.0, 120.0, 40.0),
-                _utility("Hot water", "Both", 60.0, 45.0, 0.5),
-                _utility("Cooling water", "Cold", 20.0, 30.0, 5.0),
-            ],
+            "utilities": list(mains),
             "options": {
                 "COSTING_HPR_ELE_PRICE": 60.0,
                 "HPR_OBJECTIVE": "total_annualised_cost",
@@ -78,21 +95,150 @@ def test_a_main_serves_what_a_condenser_leaves_in_its_range(monkeypatch):
     assert (bought["Oil"], bought["Steam"]) == pytest.approx((520.0, 0.0), abs=1e-3)
 
 
+# A level of the machine at 130.4 degC, 11 K of approaches, serves the load up to
+# 119.4. A load that ends at 118 wants some of the oil's heat above that.
+_PART_WAY = (0.12, 0.2, 0.5)
+
+
 def test_a_machine_part_way_along_a_main_is_warned_of(monkeypatch):
     # What it leaves is taken as spread over the oil's range. A process that runs
     # close beside the oil can need the dearer steam for some of it.
     with pytest.warns(UserWarning, match="part way along Oil.*may need Steam"):
-        _site_machine(monkeypatch, (0.08, 0.2, 0.5))
+        _site_machine(monkeypatch, _PART_WAY, to=118.0)
 
 
 def test_a_shared_machine_part_way_along_a_main_is_warned_of(monkeypatch):
     with pytest.warns(UserWarning, match="part way along Oil.*may need Steam"):
         _site_machine(
             monkeypatch,
-            (0.08, 0.2, 0.5),
+            _PART_WAY,
+            to=118.0,
             PROBLEM_PERIOD_IDS=["day", "night"],
             HPR_MULTIPERIOD_OPTIMIZATION_ENABLED=True,
         )
+
+
+# The evaporator at 50 degC takes the hot water's heat down to 56.
+@pytest.mark.parametrize(
+    ("point", "message"),
+    [
+        pytest.param(
+            _PART_WAY, "along Oil, which runs over 10 K.*need Steam for", id="condenser"
+        ),
+        pytest.param(
+            (0.12, 0.8, 0.5),
+            "along Hot water, which runs over 15 K.*need Cooling water for",
+            id="evaporator",
+        ),
+    ],
+)
+def test_the_warning_names_the_main_in_any_order_of_the_case(
+    monkeypatch, point, message
+):
+    with pytest.warns(UserWarning, match=message):
+        _site_machine(monkeypatch, point, to=118.0, mains=_MAINS[::-1])
+
+
+@pytest.mark.parametrize(
+    "steam",
+    [
+        pytest.param((), id="no other main"),
+        pytest.param((_STEAM | {"maximum_heat_flow": 100.0},), id="a limited main"),
+    ],
+)
+def test_the_default_utility_may_be_needed_where_no_main_can_give_it_all(
+    monkeypatch, steam
+):
+    # At its 200 $/MWh, so this is the worst of the cases.
+    with pytest.warns(UserWarning, match="along Oil.*the default hot utility for"):
+        _site_machine(monkeypatch, _PART_WAY, to=118.0, mains=(*steam, *_MAINS[1:]))
+
+
+# Each was warned of. The load ends at 100 degC and the condenser serves up to
+# 119.4. The waste heat ends at 67, and the evaporator takes the hot water's heat
+# from 66 up.
+@pytest.mark.parametrize(
+    "point",
+    [
+        pytest.param(_PART_WAY, id="condenser"),
+        pytest.param((0.12, 0.8, 0.5), id="evaporator"),
+    ],
+)
+def test_no_warning_where_the_machine_reaches_all_that_a_process_wants(
+    monkeypatch, point
+):
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        _site_machine(monkeypatch, point, cooled=67.0)
+
+    assert not [w for w in caught if "part way along" in str(w.message)]
+
+
+_KILN = _stream("Kiln", 170.0, 185.0, 500.0, "Q")
+
+
+@pytest.mark.parametrize(
+    ("point", "others", "steam"),
+    [
+        pytest.param((0.42, 0.2, 0.5), (_KILN,), _STEAM, id="bought"),
+        pytest.param(
+            _PART_WAY,
+            (_KILN, _stream("Reactor", 260.0, 240.0, 500.0, "R")),
+            _STEAM | {"type": "Both"},
+            id="raised",
+        ),
+    ],
+)
+def test_no_warning_of_the_heat_that_a_hotter_main_serves_anyway(
+    monkeypatch, point, others, steam
+):
+    # The kiln is too hot for the oil, and takes the steam with a machine or not.
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        _site_machine(monkeypatch, point, others=others, mains=(steam, *_MAINS[1:]))
+
+    assert not [w for w in caught if "part way along" in str(w.message)]
+
+
+@pytest.mark.parametrize(
+    ("point", "others", "mains"),
+    [
+        pytest.param((0.4, 0.2, 0.5), (_KILN,), _MAINS[1:], id="hot"),
+        pytest.param(
+            (0.12, 0.8, 0.5),
+            (_stream("Freezer", 5.0, 0.0, 300.0, "R"),),
+            _MAINS,
+            id="cold",
+        ),
+    ],
+)
+def test_no_warning_of_the_heat_that_a_default_utility_serves_anyway(
+    monkeypatch, point, others, mains
+):
+    # The kiln is too hot for the oil, and the freezer too cold for the water.
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        _site_machine(monkeypatch, point, cooled=67.0, others=others, mains=mains)
+
+    assert not [w for w in caught if "part way along" in str(w.message)]
+
+
+def test_a_machine_that_ends_where_steam_condenses_is_not_warned_of(monkeypatch):
+    # The steam runs over 25 K with its condensate, and condenses within 0.1 K at
+    # the top. A level at 130.95 degC ends there, and so does the load, at 115.
+    steam = {name: _OIL[name] for name in ("type", "price", "dt_cont", "htc")} | {
+        "name": "Low steam",
+        "segments": [
+            {"t_supply": 125.0, "t_target": 124.9, "heat_flow": 88.0},
+            {"t_supply": 124.9, "t_target": 100.0, "heat_flow": 12.0},
+        ],
+    }
+    mains = (_STEAM, steam, _HOT_WATER, _COOLING_WATER)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        _site_machine(monkeypatch, (0.0804, 0.2, 0.5), to=115.0, mains=mains)
+
+    assert not [w for w in caught if "part way along" in str(w.message)]
 
 
 def test_the_search_counts_what_the_main_serves_beside_the_condenser(monkeypatch):

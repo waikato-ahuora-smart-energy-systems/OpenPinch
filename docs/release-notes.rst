@@ -121,9 +121,11 @@ Changed results
   before, so a machine of hardly any size leaves the site's bill as it was.
 - A heat pump or refrigerator on a site's utilities warns where one of its levels
   ends part way along a utility that runs over a range of temperatures, such as
-  hot oil, and another utility lies beyond it. The target takes what the machine
-  leaves as spread evenly over the range, and a process that runs close beside
-  the utility may need the other one for part of it.
+  hot oil, and a process wants some of that utility's heat beyond the level. The
+  target takes what the machine leaves as spread evenly over the range, and a
+  process that runs close beside the utility may need another one for part of it.
+  The warning names the utilities beyond, and the default utility where those are
+  limited or there is none.
 - A heat pump whose condensers reject a trace of heat to air (1e-6 kW) no longer
   fails with "zero-size array to reduction operation".
 - A refrigerator must serve only what is too cold for the case's cooling water
