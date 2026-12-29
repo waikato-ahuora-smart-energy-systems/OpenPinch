@@ -367,3 +367,26 @@ def test_a_design_sends_the_heat_beyond_the_waters_limit_to_the_default():
 
     assert network.utility_cost == pytest.approx(540_330.0, rel=1e-3)
     assert "BR" not in _cooling_of_h2(network)
+
+
+@pytest.mark.solver
+@pytest.mark.skipif("not _evolution_available()", reason="needs highspy and ipopt")
+@pytest.mark.parametrize(("order", "last"), [("price", "CU"), ("temperature", "BR")])
+def test_a_design_cools_beyond_the_waters_limit_as_the_target_does(order, last):
+    # By temperature the next colder utility, the brine, takes H2's 600 kW.
+    problem = _problem(DIRECT_UTILITY_ORDER=order)
+    problem.target.direct_heat_integration()
+    target = {
+        u.name: float(u.heat_flow.value)
+        for u in problem.master_zone.cold_utilities
+        if float(u.heat_flow.value) > 0.0
+    }
+
+    network = problem.design.heat_exchanger_network(
+        dt_cont_multipliers=[1.0]
+    ).selected_network
+
+    assert target == pytest.approx({"AIR": 400.0, "CW": 300.0, last: 600.0})
+    assert _cooling_of_h2(network) == pytest.approx(
+        {name: duty for name, duty in target.items() if name != "AIR"}, abs=1e-2
+    )
