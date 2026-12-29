@@ -464,6 +464,7 @@ def test_compute_indirect_hpr_uses_idx_not_period_id_for_utility_profile(monkeyp
         "_get_hpr_targets",
         lambda **kwargs: SimpleNamespace(),
     )
+    monkeypatch.setattr(hp, "_warn_of_a_sloping_main", lambda *args: None)
     monkeypatch.setattr(hp, "_calc_hpr_cascade", lambda **kwargs: kwargs["pt"])
     monkeypatch.setattr(hp, "_get_hpr_graphs", lambda **kwargs: {})
     monkeypatch.setattr(hp, "_hpr_numerical_records", lambda **kwargs: {})
@@ -558,6 +559,7 @@ def test_indirect_hpr_load_uses_finite_utility_profile_when_base_target_has_nans
             or SimpleNamespace()
         ),
     )
+    monkeypatch.setattr(hp, "_warn_of_a_sloping_main", lambda *args: None)
     monkeypatch.setattr(hp, "_calc_hpr_cascade", lambda **kwargs: kwargs["pt"])
     monkeypatch.setattr(hp, "_get_hpr_graphs", lambda **kwargs: {})
     monkeypatch.setattr(hp, "_hpr_numerical_records", lambda **kwargs: {})

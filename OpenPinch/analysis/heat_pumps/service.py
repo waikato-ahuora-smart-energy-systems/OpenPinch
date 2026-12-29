@@ -15,6 +15,7 @@ from ...analysis.numerics import get_period_index
 from ...analysis.targeting.cascade import create_problem_table_with_t_int
 from ...analysis.targeting.utilities import (
     ambient_sink,
+    is_default_utility,
     settled_uses,
     utility_side,
     with_ambient_sink,
@@ -52,6 +53,7 @@ from ..targeting.context import (
     without_pocket_heat,
     without_turbine,
 )
+from ..targeting.indirect import _LEVEL_SPAN
 from ._multiperiod import preparation as _preparation
 from ._multiperiod.aggregation import with_idle_period_utilities
 from ._multiperiod.execution import get_multiperiod_hpr_targets
@@ -402,7 +404,51 @@ def _compute_single_period_hpr_target(
     )
     if is_refrigeration:
         _warn_if_dearer(target, base_target)
+    if not is_direct:
+        _warn_of_a_sloping_main(target, base_target, res, zone, idx)
     return target
+
+
+def _warn_of_a_sloping_main(
+    target, base_target, res: HeatPumpTargetOutputs, zone: Zone, period_idx: int
+) -> None:
+    """Warn where a site's machine ends part way along a main that slopes, with a
+    given main beyond it. The target spreads what the machine leaves over that
+    main's range, and a process that runs close beside the main can use less."""
+    away = machine_configuration(zone, on_process=False).hpr.dt_cont
+    sides = zip(
+        (res.hpr_hot_streams, res.hpr_cold_streams),
+        wanted_of_the_mains(base_target),
+        (target.hot_utilities, target.cold_utilities),
+        strict=True,
+    )
+    for machine, mains, bought in sides:
+        laid = _beside_mains(machine, mains, away, period_idx)
+        levels, at = (side.numeric_view(period_idx) for side in (laid, bought))
+        given = np.array([not is_default_utility(main) for main in bought], dtype=bool)
+        for i in np.flatnonzero(
+            given & (at.heat_flow > tol) & (at.t_max - at.t_min > _LEVEL_SPAN)
+        ):
+            # A condenser leaves the hot end of the main, an evaporator the cold.
+            hot = bool(at.is_hot[i])
+            ends = levels.t_max_star if hot else levels.t_min_star
+            inside = (ends > at.t_min[i] + tol) & (ends < at.t_max[i] - tol)
+            beyond = given & (
+                at.t_max > at.t_max[i] + tol if hot else at.t_min < at.t_min[i] - tol
+            )
+            if not (inside & (levels.heat_flow > tol)).any() or not beyond.any():
+                continue
+            names = [main.name for main in bought]
+            others = " or ".join(names[j] for j in np.flatnonzero(beyond))
+            warnings.warn(
+                f"{target.zone_name}: the machine ends part way along {names[i]}, "
+                f"which runs over {at.t_max[i] - at.t_min[i]:.0f} K. The target takes "
+                f"what it leaves of {names[i]} as spread evenly over that range. A "
+                f"process that runs close beside {names[i]} may need {others} for "
+                "part of it, and cost more than the target shows.",
+                UserWarning,
+                stacklevel=2,
+            )
 
 
 def _compute_multiperiod_heat_pump_or_refrigeration_target(
@@ -522,6 +568,8 @@ def _compute_multiperiod_heat_pump_or_refrigeration_target(
     ).model_validate(general_results | hpr_results | util_results | numerical)
     if not is_heat_pumping:
         _warn_if_dearer(target, selected_case.base_target)
+    if not is_direct:
+        _warn_of_a_sloping_main(target, selected_case.base_target, res, zone, idx)
     return target
 
 

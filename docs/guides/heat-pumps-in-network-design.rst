@@ -111,6 +111,14 @@ width. Where the site has a dt_cont multiplier the new zones inherit it, so
 it scales the ``HPR_DT_CONT`` the streams are written with as it did for the
 target, and they stand off the levels as the target put them.
 
+Hot oil, hot water and other utilities that run over a range of temperatures
+are different. A condenser part way along hot oil at 165 to 95 degC serves only
+the colder part of it. The target takes what the machine leaves as spread evenly
+over the oil's range. A process that runs close beside the oil, such as a dryer
+from 80 to 150 degC, may not be able to use it all, and then needs a hotter and
+dearer utility for the rest, so the target can cost too little. It warns where a
+level of the machine ends inside such a range and a utility beyond it is at hand.
+
 The new case is checked before it is returned. It is refused when it would
 not target as the heat pump did: when a level the heat pump delivers into
 is a hot utility alone or one it draws on a cold utility alone (the level

@@ -13,9 +13,9 @@ Breaking changes and new refusals
   ``expander_efficiency`` and ``allow_integrated_expander`` for vapour
   compression, whose cycles expand through a valve. The message says what to
   give instead; a Brayton cycle keeps both efficiencies. An old option given as
-  ``None`` is left out. A design with ``heat_pump=`` refuses a wrong option
-  before it designs anything; a site took one for a machine size without a
-  network, and returned a design with no machine.
+  ``None`` is left out. A design with ``heat_pump=`` refuses a wrong option, or
+  a cycle it does not know, before it designs anything; a site took one for a
+  machine size without a network, and returned a design with no machine.
 
 Changed results
 
@@ -118,6 +118,13 @@ Changed results
   of it, so it now applies to what the machine leaves. A dryer that can take 1,000
   kW of a steam limited to 300 offered a heat pump those 300 only: its target
   cost 44.18 $/h with a machine of 300 kW, and costs 23.93 with one of 1,000.
+- A heat pump or refrigerator on a site's utilities warns where one of its levels
+  ends part way along a utility that runs over a range of temperatures, such as
+  hot oil, and another utility lies beyond it. The target takes what the machine
+  leaves as spread evenly over the range, and a process that runs close beside
+  the utility may need the other one for part of it.
+- A heat pump whose condensers reject a trace of heat to air (1e-6 kW) no longer
+  fails with "zero-size array to reduction operation".
 - A refrigerator must serve only what is too cold for the case's cooling water
   and air, and takes warmer heat where that pays. One that costs more than the
   case's own cold utilities is returned, as its load was asked for, with a

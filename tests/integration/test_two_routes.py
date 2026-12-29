@@ -502,6 +502,70 @@ def test_a_machine_on_a_limited_main_spares_the_dear_one(given_design):
     assert counted == pytest.approx(float(machine.utility_cost), rel=1e-5)
 
 
+def test_a_shared_machine_on_a_limited_main_spares_the_dear_one(given_design):
+    # The day is the site above. At night the dryer takes 600 kW, of which the
+    # same condenser serves 500 and the low steam the rest.
+    given_design((0.05, 0.5, 0.5))
+    problem = _problem(
+        [
+            _stream("Waste heat", 95.0, 75.0, 2000.0),
+            _stream("Dryer", 85.0, 95.0, 1000.0, zone="Q")
+            | {"heat_flow": {"values": [1000.0, 600.0], "unit": "kW"}},
+        ],
+        [
+            _utility("HPS", "Both", 200.0, 199.9, 60.0),
+            _utility("LPS", "Both", 125.0, 124.9, 20.0, maximum_heat_flow=300.0),
+            _utility("HW", "Both", 70.0, 69.9, 0.5),
+            _utility("CW", "Cold", 15.0, 25.0, 5.0),
+        ],
+        PROBLEM_PERIOD_IDS=["day", "night"],
+        HPR_MULTIPERIOD_OPTIMIZATION_ENABLED=True,
+        HPR_OBJECTIVE="total_annualised_cost",
+        HPR_DT_CONT=2.0,
+        COSTING_HPR_ELE_PRICE=30.0,
+    )
+
+    machine = problem.target.carnot_heat_pump(
+        is_utility_heat_pump=True, condensers=1, evaporators=1
+    )
+
+    # The target reports the day.
+    (condenser,) = machine.hpr_hot_streams
+    bought = {u.name: float(u.heat_flow[0]) for u in machine.hot_utilities}
+    assert float(condenser.heat_flow[0]) == pytest.approx(500.0)
+    assert (bought["HPS"], bought["LPS"]) == pytest.approx((200.0, 300.0))
+
+
+def test_a_main_of_many_decimals_serves_what_a_part_load_leaves(given_design):
+    # A placed level's ends carry more decimals than the problem table keeps. The
+    # table's row lay a hair above the main, and the dear steam served 0.046 kW.
+    top = 121.90371754422922
+    given_design((0.05, 0.5, 0.5))
+    problem = _problem(
+        [
+            _stream("Waste heat", 95.0, 75.0, 2000.0),
+            _stream("Dryer", 85.0, 95.0, 1000.0, zone="Q"),
+        ],
+        [
+            _utility("HPS", "Both", 200.0, 199.9, 60.0),
+            _utility("LPS", "Both", top, top - 0.01, 30.0),
+            _utility("HW", "Both", 70.0, 69.9, 0.5),
+            _utility("CW", "Cold", 15.0, 25.0, 5.0),
+        ],
+        HPR_OBJECTIVE="total_annualised_cost",
+        HPR_DT_CONT=2.0,
+        COSTING_HPR_ELE_PRICE=30.0,
+    )
+
+    machine = problem.target.carnot_heat_pump(
+        is_utility_heat_pump=True, load_fraction=0.75, condensers=1, evaporators=1
+    )
+
+    bought = _duties(machine)
+    assert bought["HPS in"] == pytest.approx(0.0, abs=1e-3)
+    assert bought["LPS in"] == pytest.approx(625.0, abs=1e-3)
+
+
 def test_a_site_wants_of_its_mains_what_it_buys_without_their_limits():
     # A programme settles this site, for its oil slopes. A machine is laid
     # against what the processes can use of the oil, not the 300 kW of it bought.

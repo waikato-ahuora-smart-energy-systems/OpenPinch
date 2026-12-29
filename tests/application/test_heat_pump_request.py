@@ -21,6 +21,11 @@ def test_an_argument_the_target_does_not_take_is_refused_by_name():
         heat_pump_request({"cycle": "carnot", "condensers": 2})
 
 
+def test_a_name_that_is_no_cycle_is_refused_before_any_design():
+    with pytest.raises(ValueError, match="nonsense"):
+        heat_pump_request("nonsense")
+
+
 def test_anything_but_a_name_or_a_mapping_is_refused():
     with pytest.raises(TypeError, match="cycle name or a mapping"):
         heat_pump_request(True)

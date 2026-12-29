@@ -497,7 +497,7 @@ def heat_pump_request(heat_pump) -> dict[str, Any]:
     name the heat pump's streams and record carry.
     """
     if isinstance(heat_pump, str):
-        return {"cycle": heat_pump}
+        heat_pump = {"cycle": heat_pump}
     if not isinstance(heat_pump, Mapping):
         raise TypeError(
             "heat_pump must be a cycle name or a mapping with 'cycle' and the "

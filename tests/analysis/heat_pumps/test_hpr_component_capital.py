@@ -189,6 +189,21 @@ def test_the_process_streams_approach_widens_every_interval():
     assert area == pytest.approx(100e3 / (2000.0 * 20.0 / np.log(32.0 / 12.0)))
 
 
+def test_curves_that_carry_no_heat_need_no_area():
+    # A machine rejected 1.0000004e-6 kW to air, a hair over the heat that
+    # counts as none, and its target failed on an empty list of intervals.
+    area = matched_area(
+        T_hot=np.array([155.9, 155.9]),
+        H_hot=np.array([1.0e-6, 0.0]),
+        T_cold=np.array([15.0, 15.0]),
+        H_cold=np.array([1.0e-6, 0.0]),
+        extra_dt=0.0,
+        heat_transfer_coefficient=_uniform(2000.0),
+    )
+
+    assert area == 0.0
+
+
 def test_touching_curves_need_an_infinite_area():
     area = matched_area(
         T_hot=np.array([80.0, 80.0]),
