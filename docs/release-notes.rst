@@ -163,9 +163,78 @@ Changed results
   with ``COSTING_ANNUAL_OP_TIME`` of 4,000 h in the call one of them cost
   770,754 $/y for 393,574, and could lose to a dearer network.
 
+Utility placement
+~~~~~~~~~~~~~~~~~
+
+- On a site, placement tries its levels by the Total Site target's own balance:
+  steam raised on a hot level is let down to colder ones, and a duty limit
+  holds once for the site, not for each process. The search only joined levels
+  within 1 K of each other, so it refused good levels as infeasible. A small
+  site of two processes that can serve each other bought 9.0 kW and rejected
+  9.0 kW with two levels, and found no placement with four; it now buys nothing
+  (0.0261 kW/K for 0.0370).
+- Every placed level has a temperature contribution of ``THERMAL_DT_CONT``
+  (5 K), times the zone's ``dt_cont`` multiplier. On a site the levels had none,
+  so they could sit at the shifted temperature of what they serve; on a process
+  they were tried without one and moved outwards afterwards, by the given
+  utility's own, so the headline entropy was not that of the returned case. The
+  returned case now targets to the headline's duties and entropy. Steam levels
+  move about 5 K up and coolers 5 K down, and the entropy generated rises: with
+  two levels ``pulp_mill`` goes from 187.4 to 192.4 degC and from 97.6 to
+  118.7 kW/K, ``basic_pinch`` from 0.823 to 0.875 kW/K, ``zonal_site`` from
+  0.155 to 0.164 kW/K. Do not compare a placement made before this change with
+  one made after it, nor a site design on placed levels.
+- A placed level costs what the cheapest given utility that can serve it costs,
+  its carbon included, in each period: one that is hot enough, or cold enough
+  for cooling. It took the price of the nearest one, so a level at 187 degC
+  could cost what steam at 150 degC does: 1,800 kW at 36.00 $/h where the
+  given steam at 250 and 150 degC costs 40.40; it now costs 72.00. A given
+  utility with a ``maximum_heat_flow`` sets the price only of the level placed
+  for it. Where nothing given can serve a level it takes the price of the
+  hottest (coldest), with a warning. A level that a site design moves is priced
+  again where it goes. With ``POWER_TURBINE_WORK_ENABLED`` the hottest placed
+  steam costs what the turbine's inlet steam costs. A level carries
+  ``THERMAL_DT_CONT``, not the given steam's own contribution, so where these
+  differ a placed case can cost less or more than the given one. The packaged
+  samples keep their costs.
+- A placed level takes the price its utility is charged at. One heated by a
+  ``Both`` main with an export credit took the credit and was paid for the heat
+  it used (-16.17 $/h for 18.83), and one served by a utility priced on its
+  ``segments`` cost 100 $/MWh. A level placed for a ``Both`` utility takes that
+  utility's price and film coefficient; the level's name, "LP (hot)", hid it.
+- The default ``HU`` and ``CU`` of a placement stand at least 25 K beyond the
+  farthest place where a level is needed, and 50 K beyond the process as before.
+  With large contributions or ``dt_cont`` multipliers a default stood among the
+  levels and took their heat.
+- With a limit on a cold level, placement no longer adds a second default cooler,
+  ``CU_1``, beside ``CU``, which could end in "Final utility allocation differs
+  from the winning placement.". With ``DIRECT_UTILITY_ORDER`` "temperature", which
+  a placed case has, a chiller takes the heat beyond the limit of a warmer
+  cooler, as any colder utility does.
+- The residual case of a heat pump on a zone with a ``dt_cont`` multiplier gives
+  its default utilities, and the levels placed on it, ``THERMAL_DT_CONT`` times
+  that multiplier. They had the plain value and stood too near the process.
+- Placement works on a Region, a Community or a Site of sites with several
+  processes each. It searched and then stopped with "Final utility allocation
+  differs from the winning placement.", as it let the processes of a site swap
+  heat with no level between them. Each set of levels is now tried by the
+  zone's own target, so the returned case buys and rejects what that target
+  says: 4,250 and 3,100 kW for two sites of two processes. A trial takes about
+  0.1 s, so the default ``evaluation_limit`` is 1,000 there (5,000 elsewhere).
+  Where each site has one process the answer stays, but the search takes longer:
+  only the target of the zone says what its sites share.
+- A set of levels on a site is no longer refused for the rounding of the site's
+  own duties, up to 0.0002 % of them, which refused 20 to 40 % of the good sets
+  on the packaged sites.
+
 Heat exchanger networks
 ~~~~~~~~~~~~~~~~~~~~~~~
 
+- A site design with ``levels="placed"`` reports the CO2 of every network it
+  ranks at the factors of the levels that network was designed on. All took
+  the selected count's: a network on the case's given levels came to 0 t/y, and
+  one of another count took the factor of a level that only shared its name.
+  Costs and the ranking do not change.
 - Network evolution takes a larger heater or cooler out where the smallest one
   has to stay. It tried only the smallest, so a small duty that nothing but a
   utility can serve kept every larger redundant unit in the network. Changed

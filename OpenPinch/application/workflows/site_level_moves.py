@@ -17,8 +17,11 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
+from ...domain.heat_exchanger_network import HeatExchangerNetwork
+from .level_prices import level_cost
 from .site_levels import (
     _PLACED,
+    _degc,
     _values,
     select_level_count,
     site_cost,
@@ -92,18 +95,63 @@ def _span(utilities) -> tuple[float, float]:
 
 
 def shifted_case(
-    case: "PinchProblem", level: str, shift: float
+    case: "PinchProblem",
+    level: str,
+    shift: float,
+    given: "PinchProblem | None" = None,
 ) -> "PinchProblem | None":
     """``case`` with placed ``level`` moved by ``shift`` (K), or ``None``.
 
     The move is refused when the level would touch or pass another placed
-    level, or leave the range of the site's stream temperatures.
+    level, or leave the range of the site's stream temperatures. The placed
+    levels then cost what the utilities of the ``given`` case that can serve
+    them there cost; without one they keep their prices.
     """
-    return _shifted(case, level, shift)[0]
+    return _shifted(case, level, shift, given)[0]
+
+
+def _priced(utilities: list[dict], given: "PinchProblem") -> list[dict]:
+    """The input records of a placed case, its placed levels at the prices of
+    ``given``'s utilities. All are priced again: with a turbine, a level's price
+    depends on which one is the hottest."""
+    from .utility_placement import _resolve_placement_zone, _utility_sources
+
+    zone = _resolve_placement_zone(given, None)
+    sources = _utility_sources(given, zone, given.to_problem_json()["utilities"])
+
+    def ends(utility: dict) -> tuple[float, float]:
+        supply, target = (utility[key] for key in ("t_supply", "t_target"))
+        return _degc(supply, _values(supply)[0]), _degc(target, _values(target)[0])
+
+    def priced(utility: dict) -> dict:
+        side = utility["type"]
+        if not _PLACED.fullmatch(utility["name"]) or not sources[side]:
+            return utility
+        others = [
+            ends(other)
+            for other in utilities
+            if other["type"] == side and other is not utility
+        ]
+        cost = level_cost(
+            sources[side],
+            utility["name"],
+            side,
+            *ends(utility),
+            zone.config,
+            others,
+            warn=False,
+        )
+        kept = {key: value for key, value in utility.items() if key not in cost}
+        return kept | {key: value for key, value in cost.items() if value is not None}
+
+    return [priced(utility) for utility in utilities]
 
 
 def _shifted(
-    case: "PinchProblem", level: str, shift: float
+    case: "PinchProblem",
+    level: str,
+    shift: float,
+    given: "PinchProblem | None" = None,
 ) -> "tuple[PinchProblem | None, str | None]":
     """``shifted_case``'s result, and why the move is refused (or ``None``)."""
     source = case.to_problem_json()
@@ -130,6 +178,8 @@ def _shifted(
             f"{level} would leave the stream temperatures "
             f"({min(streams):g} to {max(streams):g} C)"
         )
+    if given is not None:
+        source["utilities"] = _priced(source["utilities"], given)
     return type(case)(source, project_name=case.project_name), None
 
 
@@ -207,7 +257,6 @@ def move_seed(case: "PinchProblem", network):
         _recovery,
         _staged,
     )
-    from ...domain.heat_exchanger_network import HeatExchangerNetwork
 
     multiplier = _multiplier(network)
     return HeatExchangerNetwork(
@@ -229,6 +278,7 @@ def refine_levels(
     step_min: float,
     levels: Sequence[str] | None = None,
     expired: Callable[[], bool] | None = None,
+    given: "PinchProblem | None" = None,
 ):
     """Move ``case``'s placed levels while the site cost falls.
 
@@ -245,7 +295,8 @@ def refine_levels(
     message ``"already designed"``, or, when their design failed, no cost
     and ``"already failed: <message>"``. The cached cost cannot win: every
     designed cost is at least the current one. A move ``shifted_case``
-    refuses is logged ``"refused"`` with the reason. Before each design
+    refuses is logged ``"refused"`` with the reason, and one it makes is
+    priced by the ``given`` case. Before each design
     ``expired()``
     is checked; once it is true the moves end with a ``"stopped"`` entry
     (message ``"time limit"``) and the best levels so far. A missing synthesis
@@ -300,7 +351,7 @@ def refine_levels(
         best = None
         for level in levels:
             for shift in (step, -step):
-                shifted, refusal = _shifted(case, level, shift)
+                shifted, refusal = _shifted(case, level, shift, given)
                 if shifted is None:
                     log.append(LevelMove(level, shift, None, "refused", refusal))
                     continue
@@ -370,7 +421,9 @@ def refine_levels(
     return case, view, tuple(log)
 
 
-def refine_selected(runs, *, evaluate, step: float, step_min: float, expired=None):
+def refine_selected(
+    runs, *, evaluate, step: float, step_min: float, expired=None, given=None
+):
     """``runs`` with the cheapest designed count refined by level moves.
 
     Returns the runs, the refined one replaced by its moved case, view and
@@ -388,6 +441,7 @@ def refine_selected(runs, *, evaluate, step: float, step_min: float, expired=Non
         step=step,
         step_min=step_min,
         expired=expired,
+        given=given,
     )
     refined = replace(
         selected,

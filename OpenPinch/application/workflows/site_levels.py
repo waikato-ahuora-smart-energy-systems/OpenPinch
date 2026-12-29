@@ -134,10 +134,10 @@ def placed_case(
     (``../analysis/heat_exchanger_networks/site/levels.py``). Placement runs
     over every period of the site.
 
-    Where placement fell back on its own ``HU`` or ``CU`` (beyond the site's
-    temperatures, priced as the case's utility nearest it), the case keeps
-    that utility of its own instead, at its own temperatures and price; a
-    side with none raises ``NoFeasiblePlacementError``. A placed level
+    Where placement fell back on its own ``HU`` or ``CU``, beyond the site's
+    temperatures, the case keeps its own utility nearest to it instead, at
+    its own temperatures and price; a side with none raises
+    ``NoFeasiblePlacementError``. A placed level
     whose supply and target both lie within ``MINIMUM_LEVEL_GAP`` of an
     earlier one's is dropped: the two are one main. The case always keeps
     its own utility that rejects heat to ambient (``_ambient_sink``), since
@@ -362,6 +362,7 @@ def _stand_ins(
     priced the fallback, for each period's supply (their union). A period
     the case does not name is matched at its first period."""
     from ...analysis.utility_placement.errors import NoFeasiblePlacementError
+    from .level_prices import supply_temperature
     from .utility_placement import _resolve_placement_zone, _utility_sources
 
     zone = _resolve_placement_zone(problem, None)
@@ -374,13 +375,11 @@ def _stand_ins(
     sides: dict[tuple[str, str], set[str]] = {}
     for (name, side), supplies in fallbacks.items():
         for period_id, supply in supplies:
-            sources = _utility_sources(
-                problem, zone, raw, period_idx=periods.get(period_id)
-            )
+            period_idx = periods.get(period_id, 0)
             own = [
                 source
-                for source in sources[side]
-                if source[0].strip().casefold() not in {"hu", "cu"}
+                for source in _utility_sources(problem, zone, raw)[side]
+                if source.prepared.name.strip().casefold() not in {"hu", "cu"}
             ]
             if not own:
                 raise NoFeasiblePlacementError(
@@ -391,8 +390,12 @@ def _stand_ins(
                         "place."
                     ),
                 )
-            nearest = min(own, key=lambda source: abs(source[1] - supply))
-            utility = nearest[3]
+            utility = min(
+                own,
+                key=lambda source: abs(
+                    supply_temperature(source.prepared, period_idx) - supply
+                ),
+            ).given
             key = (utility["name"], utility["type"])
             kept.setdefault(key, utility)
             sides.setdefault(key, set()).add(side)
@@ -575,6 +578,12 @@ def level_sweep_view(problem: "PinchProblem", runs, *, settings: Mapping):
     # case's utilities, which the problem lacks. The view keeps that case,
     # which a site heat pump is freed on (W12 row 12.12).
     selected.view.designed_case = selected.case
+    # Each network emits at the factors of the levels it was designed on.
+    selected.view._views_by_level_count = {
+        run.count: run.view
+        for run in runs
+        if run.status == "designed" and run is not selected
+    }
     return selected.view
 
 

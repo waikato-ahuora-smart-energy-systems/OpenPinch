@@ -190,8 +190,8 @@ NOTEBOOK_RESULTS: dict[str, tuple[str, ...]] = {
     ),
     "19_utility_placement_optimisation.ipynb": (
         "process_objective.value",
-        # Evenly spaced levels, where the search starts, score 0.87 kW/K.
-        "site_objective.value < 0.8",
+        # Evenly spaced levels, where the search starts, score 1.109 kW/K.
+        "site_objective.value < 1.05",
         "process_retarget_comparison",
         "site_retarget_comparison",
         "baseline_unchanged",
@@ -284,7 +284,9 @@ EXPECTED_WARNINGS: dict[str, tuple[str, ...]] = {
         "is outside its range",
         "predicts an isentropic efficiency of",
     ),
-    "19_utility_placement_optimisation.ipynb": ("has no price",),
+    "19_utility_placement_optimisation.ipynb": (
+        "is hot enough for the placed level hot_iso_1",
+    ),
     "20_heat_pump_network_design.ipynb": (
         "stopped at its 50 evaluation budget",
         "to the process's limit",
@@ -455,11 +457,11 @@ NOTEBOOK_FIGURES: dict[str, tuple[tuple[str, str, float], ...]] = {
     ),
     "19_utility_placement_optimisation.ipynb": (
         (
-            "561 kW",
-            "level_table.set_index(['placed for', 'utility']).loc[('site', 'hot_iso_2'), 'retargeted_duty_kW']",
+            "605 kW",
+            "level_table.set_index(['placed for', 'utility']).loc[('site', 'hot_iso_3'), 'retargeted_duty_kW']",
             0.05,
         ),
-        ("0.689 kW/K", "site_objective.value", 0.05),
+        ("0.993 kW/K", "site_objective.value", 0.05),
     ),
     "20_heat_pump_network_design.ipynb": (
         ("$711,944/y", "selected.total_annual_cost", 0.02),

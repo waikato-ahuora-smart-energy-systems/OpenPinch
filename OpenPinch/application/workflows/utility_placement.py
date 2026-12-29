@@ -48,7 +48,6 @@ from ...analysis.utility_placement.replay import (
     placement_utility_collections,
 )
 from ...analysis.utility_placement.service import optimise_utility_placement
-from ...analysis.utility_placement.thermodynamics import stream_entropy_change
 from ...analysis.utility_placement.units import (
     INTERNAL_TEMPERATURE,
     INTERNAL_TEMPERATURE_DIFFERENCE,
@@ -75,7 +74,10 @@ from ...domain.problem_table import ProblemTable
 from ...domain.value import Value
 from ...domain.value_resolution import get_scalar_value
 from ...domain.zone import Zone
-from .._problem.input.construction import _find_extreme_process_temperatures
+from .._problem.input.construction import (
+    _find_extreme_process_temperatures,
+    _largest_dt_cont_multiplier,
+)
 from .._problem.input.utilities import (
     _get_hot_and_cold_utilities,
     _standardise_maximum_heat_flow,
@@ -84,11 +86,25 @@ from ..targeting import (
     direct_heat_integration_service,
     indirect_heat_integration_service,
 )
+from .level_prices import (
+    GivenUtility,
+    is_placed_for,
+    level_cost,
+    supply_temperature,
+)
 
 if TYPE_CHECKING:
     from ..problem import PinchProblem
 
+# How far (K) the default utilities stand beyond the process, and at least
+# beyond the farthest that a level needs to stand: any nearer, one would serve
+# heat in the place of the levels.
 _FALLBACK_TEMPERATURE_MARGIN = 50.0
+_FALLBACK_LEVEL_MARGIN = 25.0
+
+# The default search budget where each trial runs the target of every site,
+# about 0.1 s: two or four levels end within 0.6 % of 5,000 evaluations.
+_ZONE_OF_SITES_EVALUATION_LIMIT = 1_000
 
 
 def _clone_zone_tree_for_target_replay(
@@ -112,6 +128,24 @@ def _clone_zone_tree_for_target_replay(
     cloned._hot_utilities = cloned._new_stream_collection()
     cloned._cold_utilities = cloned._new_stream_collection()
     return cloned
+
+
+def _settles_its_own_zones(zone: Zone) -> bool:
+    """Whether ``zone`` is a Site, Community or Region: only the target above
+    it says what it shares with the zones beside it."""
+    return zone.type not in {ZoneType.P.value, ZoneType.UO.value}
+
+
+def _trading_zones(zone: Zone) -> tuple[Zone, ...]:
+    """The zones below ``zone`` that meet through its utilities only: its
+    children, and the zones of one that settles its own."""
+    return tuple(
+        part
+        for child in zone.subzones.values()
+        for part in (
+            (_settles_its_own_zones(child) and _trading_zones(child)) or (child,)
+        )
+    )
 
 
 def _resolved_scope(request: UtilityPlacementRequest) -> UtilityPlacementBaseTarget:
@@ -434,6 +468,12 @@ def _build_problem_placement_request(
         if isinstance(options, UtilityPlacementOptions)
         else UtilityPlacementOptions.model_validate(options or {})
     )
+    if "evaluation_limit" not in placement_options.model_fields_set and any(
+        map(_settles_its_own_zones, selected_zone.subzones.values())
+    ):
+        placement_options = placement_options.model_copy(
+            update={"evaluation_limit": _ZONE_OF_SITES_EVALUATION_LIMIT}
+        )
     from .residual_utility import residual_basis
 
     scope = (
@@ -718,24 +758,44 @@ def _snapshot_from_target(
     )
 
 
-def _bound_supports(isolated, request, scope, target, snapshot):
-    """Profiles whose temperatures bound the levels' supplies.
+def _bound_supports(isolated, request, scope, period_id, target, snapshot):
+    """The temperatures and profiles that bound the levels' supplies.
 
     Beyond a process the residual profile is the existing utilities' own
     picture (``H_NET_UT``): a level allocated there can sit only where an
     existing utility sat. Generated pairs span both sides' range, but
     templates inferred from the existing utilities keep each side's own
     range, so they take it from the process profile (``H_NET``) instead.
+
+    A site that serves itself does not show in the target of the zone above
+    it, yet its processes meet through the placed levels: a zone of sites adds
+    what each process needs.
     """
     from .residual_utility import residual_basis
 
+    temperatures = snapshot.shifted_temperatures
     if (
         scope is UtilityPlacementBaseTarget.DIRECT
         or request.uses_generated_pairs
         or residual_basis(isolated) is not None
     ):
-        return snapshot.hot_load_profile, snapshot.cold_load_profile
-    return load_profiles(target.pt)
+        hot, cold = snapshot.hot_load_profile, snapshot.cold_load_profile
+    else:
+        hot, cold = load_profiles(target.pt)
+    zone = isolated.master_zone.get_subzone(request.zone)
+    if scope is UtilityPlacementBaseTarget.DIRECT or not any(
+        map(_settles_its_own_zones, zone.subzones.values())
+    ):
+        return temperatures, hot, cold
+    for process in _trading_zones(zone):
+        prepared = prepare_direct_integration_profile(process, {"period_id": period_id})
+        table = prepare_utility_load_profile(process, prepared).pt
+        needed, spare = load_profiles(table)
+        temperatures += tuple(float(value) for value in table[ProblemTableLabel.T])
+        # Each profile goes on from where the last one ended.
+        hot += tuple(value - needed[0] + hot[-1] for value in needed)
+        cold += tuple(value - spare[0] + cold[-1] for value in spare)
+    return temperatures, hot, cold
 
 
 def _period_weight(problem: "PinchProblem", period_id: str) -> float:
@@ -771,11 +831,16 @@ def _extract_period(
         period_id,
         target,
     )
-    hot_support, cold_support = _bound_supports(
-        isolated, request, scope, target, snapshot
+    temperatures, hot_support, cold_support = _bound_supports(
+        isolated, request, scope, period_id, target, snapshot
+    )
+    level_approach = isolated.master_zone.config.thermal.dt_cont
+    largest_multiplier = _largest_dt_cont_multiplier(
+        isolated.master_zone.get_subzone(request.zone)
     )
     return PlacementPeriodInput(
         period_id=period_id,
+        level_approach=level_approach,
         weight=_period_weight(problem, period_id),
         snapshot=snapshot,
         residual_hot_duty=residual_hot_duty,
@@ -791,9 +856,10 @@ def _extract_period(
         coordinate_bounds=coordinate_bounds(
             request,
             blueprints,
-            snapshot.shifted_temperatures,
+            temperatures,
             hot_profile=hot_support,
             cold_profile=cold_support,
+            approach=level_approach * largest_multiplier,
         ),
     )
 
@@ -820,6 +886,24 @@ def _process_extremes(periods) -> tuple[float, float]:
     return max(temperatures), min(temperatures)
 
 
+def _level_reaches(problem: "PinchProblem", zone: str | None) -> tuple[float, float]:
+    """The hottest and coldest temperature (degC) that a level needs to serve
+    every process of ``zone``: with a large approach far beyond them."""
+    from .residual_utility import residual_basis
+
+    basis = residual_basis(problem)
+    placed = _resolve_placement_zone(problem, zone)
+    if basis is None:
+        hottest, coldest = _find_extreme_process_temperatures(
+            hot_streams=placed.hot_streams, cold_streams=placed.cold_streams
+        )
+    else:
+        temperatures = basis.data.profile.temperatures
+        hottest, coldest = max(temperatures), min(temperatures)
+    approach = placed.config.thermal.dt_cont * _largest_dt_cont_multiplier(placed)
+    return hottest + approach, coldest - approach
+
+
 def build_problem_placement_context(
     problem: "PinchProblem",
     request: UtilityPlacementRequest,
@@ -837,8 +921,15 @@ def build_problem_placement_context(
     )
     fallback_span = normalized.options.default_isothermal_span.value
     hottest, coldest = _process_extremes(periods)
-    fallback_hot_target = hottest + _FALLBACK_TEMPERATURE_MARGIN - fallback_span
-    fallback_cold_target = coldest - _FALLBACK_TEMPERATURE_MARGIN + fallback_span
+    highest, lowest = _level_reaches(problem, normalized.zone)
+    fallback_hot_target = (
+        max(hottest + _FALLBACK_TEMPERATURE_MARGIN, highest + _FALLBACK_LEVEL_MARGIN)
+        - fallback_span
+    )
+    fallback_cold_target = (
+        min(coldest - _FALLBACK_TEMPERATURE_MARGIN, lowest - _FALLBACK_LEVEL_MARGIN)
+        + fallback_span
+    )
     periods = tuple(
         period.model_copy(
             update={
@@ -901,7 +992,7 @@ def _candidate_utility_input(
                     "heat_flow": {"value": 0.0, "unit": request.units.heat_flow},
                     **({"maximum_heat_flow": limit} if limit is not None else {}),
                     "dt_cont": {
-                        "value": 0.0,
+                        "value": period.level_approach,
                         "unit": INTERNAL_TEMPERATURE_DIFFERENCE,
                     },
                     "htc": {"value": 1.0, "unit": "kW/m^2/delta_degC"},
@@ -943,7 +1034,7 @@ def _candidate_utility_input(
                 },
                 "heat_flow": {"value": 0.0, "unit": request.units.heat_flow},
                 "dt_cont": {
-                    "value": 0.0,
+                    "value": period.level_approach,
                     "unit": INTERNAL_TEMPERATURE_DIFFERENCE,
                 },
                 "htc": {"value": 1.0, "unit": "kW/m^2/delta_degC"},
@@ -972,8 +1063,15 @@ class _ExactTargetReplayAdapter:
             source=self.source,
             project_name=self.project_name,
         )
+        selected = _resolve_placement_zone(self._prepared_problem, request.zone)
+        # A zone of settled sites has no profile that the levels can be tried
+        # on: each trial runs its target.
+        self._replays_target = (
+            request.base_target is UtilityPlacementBaseTarget.DIRECT
+            or any(map(_settles_its_own_zones, selected.subzones.values()))
+        )
         self._target_zone_addresses = tuple(
-            zone.address for zone in self._target_zones()
+            zone.address for zone in self._target_zones(selected)
         )
         self._prepared_profiles = self._prepare_direct_profiles()
         self._prepared_aggregate_profiles = self._prepare_aggregate_profiles()
@@ -984,17 +1082,15 @@ class _ExactTargetReplayAdapter:
             cold_streams=master.cold_streams,
         )
 
-    def _target_zones(self) -> tuple[Zone, ...]:
-        selected = _resolve_placement_zone(
-            self._prepared_problem,
-            self.request.zone,
-        )
+    def _target_zones(self, selected: Zone) -> tuple[Zone, ...]:
         if self.request.base_target is UtilityPlacementBaseTarget.DIRECT:
             return (selected,)
+        if self._replays_target:
+            return tuple(_walk_zones(selected))
         return (selected, *selected.subzones.values())
 
     def _direct_profile_addresses(self) -> tuple[str, ...]:
-        if self.request.base_target is UtilityPlacementBaseTarget.DIRECT:
+        if self._replays_target:
             return self._target_zone_addresses
         child_addresses = self._target_zone_addresses[1:]
         return child_addresses or self._target_zone_addresses
@@ -1016,8 +1112,9 @@ class _ExactTargetReplayAdapter:
         if self.request.base_target is UtilityPlacementBaseTarget.DIRECT:
             return ()
         selected_address = self._target_zone_addresses[0]
-        child_addresses = self._target_zone_addresses[1:]
-        return child_addresses or (selected_address,)
+        selected = self._prepared_problem._master_zone.get_subzone(selected_address)
+        addresses = tuple(zone.address for zone in _trading_zones(selected))
+        return addresses or (selected_address,)
 
     def _prepare_aggregate_profiles(
         self,
@@ -1039,8 +1136,11 @@ class _ExactTargetReplayAdapter:
             return {}
         return {
             period_id: build_aggregate_composite(
-                (address, self._prepared_aggregate_profiles[(period_id, address)])
-                for address in self._aggregate_profile_addresses()
+                (
+                    (address, self._prepared_aggregate_profiles[(period_id, address)])
+                    for address in self._aggregate_profile_addresses()
+                ),
+                approach=self._prepared_problem._master_zone.config.thermal.dt_cont,
             )
             for period_id in self.request.period_ids
         }
@@ -1094,6 +1194,10 @@ class _ExactTargetReplayAdapter:
             zone = master.get_subzone(address)
             zone.hot_utilities = hot_utilities.copy(deep=True)
             zone.cold_utilities = cold_utilities.copy(deep=True)
+            for utilities in (zone.hot_utilities, zone.cold_utilities):
+                utilities.set_common_stream_attribute(
+                    "delta_t_contribution_multiplier", zone.dt_cont_multiplier
+                )
         return candidate
 
     def _target_candidate(
@@ -1146,6 +1250,17 @@ class _ExactTargetReplayAdapter:
             period.period_id,
             target,
         )
+        composite = self._prepared_aggregate_composites.get(period.period_id)
+        if composite is not None:
+            # The target of a zone of sites draws their utilities; the second
+            # law is checked on what their processes need and give.
+            snapshot = snapshot.model_copy(
+                update={
+                    "real_temperatures": composite.temperatures,
+                    "real_hot_composite": composite.hot_composite,
+                    "real_cold_composite": composite.cold_composite,
+                }
+            )
         period_idx = isolated.period_ids[period.period_id]
         return allocation_result(
             hot_utilities=target.hot_utilities,
@@ -1177,7 +1292,7 @@ class _ExactTargetReplayAdapter:
         period: PlacementPeriodInput,
         placement: DecodedPlacement,
     ) -> AllocationAdapterResult:
-        if self.request.base_target is UtilityPlacementBaseTarget.DIRECT:
+        if self._replays_target:
             return self._allocate_exact_target_replay(period, placement)
         return self._allocate_cached_aggregate(period, placement)
 
@@ -1339,17 +1454,23 @@ def run_problem_utility_placement(
                 if level.is_fallback and level.template_key.name not in observed
             )
 
-    # The levels are placed as a temperature cascade, each at its nearest
-    # utility's price: the case targets them in that order (the user's
-    # answer of 2026-12-21), not by price.
+    # The levels are placed as a temperature cascade: the case targets them in
+    # that order (the user's answer of 2026-12-21), not by price.
     optimized_input = _by_temperature(problem.to_problem_json())
     sources = _utility_sources(problem, selected_zone, optimized_input["utilities"])
     optimized_input["utilities"] = [
         _optimized_utility(
             level,
             utility_type,
-            _source_utility(sources[utility_type], level),
+            _source_utility(
+                sources[utility_type],
+                level,
+                utility_type,
+                problem.master_zone.config,
+                levels,
+            ),
             result,
+            context.periods[0].level_approach,
         )
         for utility_type, levels in levels_by_side.items()
         for level in levels
@@ -1358,11 +1479,6 @@ def run_problem_utility_placement(
     from .._problem.targeting.provenance import make_provenance
 
     retarget_comparison = _finalize_placement_case(optimized_case, result)
-    if result.request.base_target is UtilityPlacementBaseTarget.DIRECT:
-        # The levels are placed at shifted temperatures and installed their
-        # source's dt_cont further out: the result reports what the case
-        # holds (finding 6 of the 2026-12-16 review).
-        result = _installed_result(result, optimized_case)
     selected = problem._resolve_target_zone(zone)
     optimized_case._utility_placement_result = result.model_copy(
         update={
@@ -1389,89 +1505,10 @@ def _by_temperature(source: dict) -> dict:
     }
 
 
-def _installed_result(result, case):
-    """``result`` with each level of its best candidate at the temperatures
-    ``case`` installs it at, found by side and name."""
-    installed = {}
-    for utility in case.to_problem_json()["utilities"]:
-        sides = (
-            ("Hot", "Cold")
-            if utility["type"] == StreamType.Both.value
-            else (utility["type"],)
-        )
-        temperatures = tuple(
-            _level_temperature(QuantityValue.model_validate(utility[key]))
-            for key in ("t_supply", "t_target")
-        )
-        for side in sides:
-            installed[(side, utility["name"])] = temperatures
-
-    def moved(level, side):
-        found = installed.get((side, level.template_key.name))
-        if found is None:
-            return level
-        supply, target = found
-        return level.model_copy(
-            update={
-                "supply_temperature": QuantityValue(
-                    value=supply, unit=INTERNAL_TEMPERATURE
-                ),
-                "target_temperature": QuantityValue(
-                    value=target, unit=INTERNAL_TEMPERATURE
-                ),
-            }
-        )
-
-    def installed_period(period):
-        hot = tuple(moved(level, "Hot") for level in period.hot_levels)
-        cold = tuple(moved(level, "Cold") for level in period.cold_levels)
-        update = {"hot_levels": hot, "cold_levels": cold}
-        if period.thermodynamic is not None:
-            update["thermodynamic"] = _installed_thermodynamic(
-                period.thermodynamic, (*hot, *cold)
-            )
-        return period.model_copy(update=update)
-
-    periods = tuple(installed_period(period) for period in result.best.period_results)
-    best = result.best.model_copy(update={"period_results": periods})
-    return result.model_copy(update={"best": best})
-
-
-def _installed_thermodynamic(thermodynamic, levels):
-    """``thermodynamic`` with the utilities' entropy change at ``levels``'
-    (installed) temperatures, and the generation and exergy destruction
-    that follow; the process entropy is the streams' own and stays."""
-    utility_entropy = math.fsum(
-        stream_entropy_change(
-            float(level.allocated_duty.value),
-            _level_temperature(level.supply_temperature) + C_to_K,
-            _level_temperature(level.target_temperature) + C_to_K,
-        )
-        for level in levels
-        if level.allocated_duty.value > 0.0
-    )
-    generation = thermodynamic.process_entropy.value + utility_entropy
-    ambient = thermodynamic.ambient_temperature.value
-    return thermodynamic.model_copy(
-        update={
-            "utility_entropy": thermodynamic.utility_entropy.model_copy(
-                update={"value": utility_entropy}
-            ),
-            "total_entropy_generation": (
-                thermodynamic.total_entropy_generation.model_copy(
-                    update={"value": generation}
-                )
-            ),
-            "exergy_destruction": thermodynamic.exergy_destruction.model_copy(
-                update={"value": ambient * generation}
-            ),
-        }
-    )
-
-
-def _utility_sources(problem, selected_zone, raw_utilities, period_idx=None):
-    """Return each side's original utilities as (name, supply, shift, raw),
-    each value at period ``period_idx`` (the first when ``None``)."""
+def _utility_sources(
+    problem, selected_zone, raw_utilities
+) -> dict[str, list[GivenUtility]]:
+    """Return each side's original utilities."""
     sources = {}
     for utility_type, attribute in (
         ("Hot", "hot_utilities"),
@@ -1489,18 +1526,7 @@ def _utility_sources(problem, selected_zone, raw_utilities, period_idx=None):
             problem.master_zone, attribute
         )
         sources[utility_type] = [
-            (
-                utility.name,
-                float(
-                    get_scalar_value(utility.supply_temperature, period_idx=period_idx)
-                ),
-                float(
-                    get_scalar_value(
-                        utility.effective_delta_t_contribution, period_idx=period_idx
-                    )
-                ),
-                raw_by_name[utility.name],
-            )
+            GivenUtility(utility, raw_by_name[utility.name])
             for utility in utilities
             if utility.name in raw_by_name
         ]
@@ -1511,65 +1537,61 @@ def _level_temperature(quantity) -> float:
     return Value(quantity.value, quantity.unit).to("degC").value
 
 
-def _source_utility(sources, level):
-    """Return the same-named original utility, else the nearest by supply."""
+def _source_utility(sources, level, utility_type, config, others=()):
+    """Return the same-named original utility, else the nearest by supply, with
+    the price and emission factor that ``level`` costs beside the ``others`` of
+    its side (``level_cost``)."""
     if not sources:
         return None
-    for source in sources:
-        if source[0] == level.template_key.name:
-            return source
+    name = level.template_key.name
     supply = _level_temperature(level.supply_temperature)
-    return min(sources, key=lambda source: abs(source[1] - supply))
+    target = _level_temperature(level.target_temperature)
+    nearest = min(
+        sources,
+        key=lambda source: (
+            not is_placed_for(source.prepared, name, utility_type),
+            abs(supply_temperature(source.prepared) - supply),
+        ),
+    )
+    ends = [
+        (
+            _level_temperature(other.supply_temperature),
+            _level_temperature(other.target_temperature),
+        )
+        for other in others
+        if other is not level
+    ]
+    cost = level_cost(
+        sources,
+        name,
+        utility_type,
+        supply,
+        target,
+        config,
+        ends,
+        # A fallback stands beyond the process, whatever is given.
+        warn=not level.is_fallback and level.allocated_duty.value > 0.0,
+    )
+    return nearest._replace(given=nearest.given | cost)
 
 
-def _optimized_utility(level, utility_type, source, result) -> dict[str, object]:
-    """Serialise one placed level, keeping its source utility's properties.
-
-    Direct targeting shifts utilities by their ``dt_cont``, so there the
-    real temperatures sit that shift outward of the placed (shifted) levels
-    and the case targets them exactly. Indirect and Total Site targets
-    depend on each subzone's utility shift as well, so there the levels keep
-    ``dt_cont = 0``, as they do when the source's ``dt_cont`` varies by
-    period. Price and htc are carried over in every scope.
-    """
+def _optimized_utility(
+    level, utility_type, source, result, approach
+) -> dict[str, object]:
+    """Serialise one placed level as it was tried: at its own temperatures with
+    the contribution ``approach``, and with its source utility's price, htc and
+    emission factor."""
     name = level.template_key.name
     limit = _serialized_limit(result.request, name)
-    utility: dict[str, object] = {
+    raw = {} if source is None else source[-1]
+    return {
         "name": name,
         "type": utility_type,
+        "t_supply": level.supply_temperature.model_dump(),
+        "t_target": level.target_temperature.model_dump(),
         "heat_flow": {"value": 0.0, "unit": result.units.heat_flow},
         **({"maximum_heat_flow": limit} if limit is not None else {}),
-    }
-    if source is None:
-        return {
-            **utility,
-            "t_supply": level.supply_temperature.model_dump(),
-            "t_target": level.target_temperature.model_dump(),
-            "dt_cont": {"value": 0.0, "unit": result.units.temperature_difference},
-        }
-    _, _, shift, raw = source
-    dt_cont = raw.get("dt_cont")
-    by_period = isinstance(dt_cont, Mapping) and dt_cont.get("values") or ()
-    keeps_shift = (
-        result.request.base_target is UtilityPlacementBaseTarget.DIRECT
-        # One temperature cannot carry a shift that differs by period.
-        and len(set(by_period)) <= 1
-    )
-    if not keeps_shift:
-        dt_cont = {"value": 0.0, "unit": result.units.temperature_difference}
-    offset = (shift if utility_type == "Hot" else -shift) if keeps_shift else 0.0
-    return {
-        **utility,
-        "t_supply": {
-            "value": _level_temperature(level.supply_temperature) + offset,
-            "unit": "degC",
-        },
-        "t_target": {
-            "value": _level_temperature(level.target_temperature) + offset,
-            "unit": "degC",
-        },
-        # One that is left out is filled in as the source's was.
-        **({"dt_cont": dt_cont} if dt_cont is not None else {}),
+        "dt_cont": {"value": approach, "unit": INTERNAL_TEMPERATURE_DIFFERENCE},
         **{
             key: raw[key]
             for key in ("htc", "price", "emission_factor")

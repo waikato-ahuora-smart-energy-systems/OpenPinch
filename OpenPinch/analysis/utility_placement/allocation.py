@@ -146,19 +146,23 @@ class PlacementAllocationAdapter(Protocol):
     ) -> AllocationAdapterResult: ...
 
 
-def _build_stream(
-    level: DecodedUtilityLevel,
-    *,
-    maximum_duty: float | None = None,
-) -> Stream:
-    return Stream(
-        name=level.template_key.name,
-        supply_temperature=level.supply_temperature.value,
-        target_temperature=level.target_temperature.value,
-        heat_flow=0.0,
-        maximum_heat_flow=maximum_duty,
-        is_process_stream=False,
-    )
+def _level_streams(
+    period: PlacementPeriodInput, levels: tuple[DecodedUtilityLevel, ...]
+) -> list[Stream]:
+    """The tried ``levels`` as utilities, each with its limit and approach."""
+    limits = dict(period.maximum_duties)
+    return [
+        Stream(
+            name=level.template_key.name,
+            supply_temperature=level.supply_temperature.value,
+            target_temperature=level.target_temperature.value,
+            delta_t_contribution=period.level_approach,
+            heat_flow=0.0,
+            maximum_heat_flow=limits.get(level.template_key.name),
+            is_process_stream=False,
+        )
+        for level in levels
+    ]
 
 
 def _fallback_stream(period: PlacementPeriodInput, side: UtilitySide) -> Stream:
@@ -179,6 +183,7 @@ def _fallback_stream(period: PlacementPeriodInput, side: UtilitySide) -> Stream:
         name=name,
         supply_temperature=supply,
         target_temperature=target,
+        delta_t_contribution=period.level_approach,
         heat_flow=0.0,
         is_process_stream=False,
     )
@@ -190,25 +195,8 @@ class ExistingTargetingAllocationAdapter:
     def allocate(
         self, period: PlacementPeriodInput, placement: DecodedPlacement
     ) -> AllocationAdapterResult:
-        limits = dict(period.maximum_duties)
-        hot = StreamCollection(
-            [
-                _build_stream(
-                    level,
-                    maximum_duty=limits.get(level.template_key.name),
-                )
-                for level in placement.hot
-            ]
-        )
-        cold = StreamCollection(
-            [
-                _build_stream(
-                    level,
-                    maximum_duty=limits.get(level.template_key.name),
-                )
-                for level in placement.cold
-            ]
-        )
+        hot = StreamCollection(_level_streams(period, placement.hot))
+        cold = StreamCollection(_level_streams(period, placement.cold))
         uses_fallback = bool(period.maximum_duties)
         snapshot = period.snapshot
         try:
@@ -417,11 +405,10 @@ def allocate_placement_period(
     allocated_cold = math.fsum((*raw.cold_duties, raw.cold_fallback_duty))
     hot_residual = abs(required_hot - allocated_hot)
     cold_residual = abs(required_cold - allocated_cold)
-    hot_tolerance = request.tolerances.coverage + request.tolerances.relative * max(
-        required_hot, 1.0
-    )
-    cold_tolerance = request.tolerances.coverage + request.tolerances.relative * max(
-        required_cold, 1.0
+    tolerances = request.tolerances
+    hot_tolerance, cold_tolerance = (
+        tolerances.coverage + tolerances.coverage_share * max(required, 1.0)
+        for required in (required_hot, required_cold)
     )
     diagnostics = list(raw.diagnostics)
     maximum_duties = dict(period.maximum_duties)
