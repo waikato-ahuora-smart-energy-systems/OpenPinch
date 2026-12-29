@@ -767,6 +767,7 @@ def test_compute_direct_heat_pump_target_orchestrates_target_summary(
                 ProblemTableLabel.H_NET_COLD: [100.0, 0.0],
             }
         ),
+        config=zone.config,
         hot_utilities=StreamCollection(),
         cold_utilities=StreamCollection(),
     )
@@ -859,7 +860,8 @@ def test_compute_direct_hpr_returns_none_when_direct_profile_has_no_load():
                 ProblemTableLabel.H_NET_HOT: [0.0, 0.0],
                 ProblemTableLabel.H_NET_COLD: [0.0, 0.0],
             }
-        )
+        ),
+        config=zone.config,
     )
 
     assert (

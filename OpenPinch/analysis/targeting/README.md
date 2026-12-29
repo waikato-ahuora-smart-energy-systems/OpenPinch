@@ -17,7 +17,7 @@ The deterministic core of pinch analysis: the problem table cascade, grand compo
 - `solve_heat_recovery_dt_min`, `evaluate_process_heat_recovery`, `HeatRecoveryDtMinSolution`, `HeatRecoveryLimitError` (`heat_recovery_dt_min.py`): invert recovery to a global dt_min by bisection.
 - `allocate_residual_utilities`, `compute_residual_utility_target` (`residual.py`): utilities on a frozen heat pump residual.
 - `RUNTIME_OPTION_KEYS` (`context.py`): the settings of a run, the only names besides the configuration fields a call's `options` may hold.
-- `record_selected_period`, `target_matches_requested_period`, `apply_zone_config_overrides`, `format_selected_period_suffix`, `normalize_base_target_type`, `default_base_target_type`, `add_total_site_target_without_heat`, `prepare_enrichment_run`, `clone_target_with_zone_settings`, `without_turbine` (`context.py`): shared service helpers.
+- `record_selected_period`, `target_matches_requested_period`, `apply_zone_config_overrides`, `format_selected_period_suffix`, `normalize_base_target_type`, `default_base_target_type`, `add_total_site_target_without_heat`, `prepare_enrichment_run`, `clone_target_with_zone_settings`, `without_turbine`, `without_pocket_heat` (`context.py`): shared service helpers.
 - Subdirectories: none.
 
 ## Invariants

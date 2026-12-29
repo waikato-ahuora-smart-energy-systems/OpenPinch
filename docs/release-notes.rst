@@ -13,6 +13,12 @@ Changed results
   multiplier of 2 it chose another machine than the design at that
   multiplier: 257.7 kW condensing at 90 C for 294.3 kW at 95 C on one case
   with an approach of 5 K. Nothing changes at a multiplier of 1, the default.
+- With ``DIRECT_ASSISTED_HT_ENABLED``, a direct heat pump or refrigerator,
+  ``hpr_load_kinks`` and a machine shared by periods read the curve without
+  pockets. They were offered the heat that a pocket gives and takes back, which
+  nobody is billed for: on ``basic_pinch`` 1,235 kW where 750 is needed, and a
+  Carnot heat pump cost 34.30 $/h, more than the 32.50 without one. It costs
+  26.43, as with the option off.
 - ``ORC_DT_CONT`` is 1 K by default, as ``HPR_DT_CONT`` is; it was 5 K. A
   Carnot-model ORC gives 87.2 kW for 82.6 on the packaged ``basic_pinch``
   and 2,846 kW for 2,529 on ``pulp_mill``. Set ``ORC_DT_CONT`` to 5 for the

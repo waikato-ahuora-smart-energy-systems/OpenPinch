@@ -20,6 +20,7 @@ from ....domain.problem_table import ProblemTable
 from ....domain.stream_value_state import resolve_period_weights
 from ....domain.zone import Zone
 from ...targeting.cascade import get_process_heat_cascade
+from ...targeting.context import without_pocket_heat
 from ..common.bill import case_bill
 from ..common.bundles import HPRPeriodCase
 from ..common.load_selection import resolve_hpr_target_load
@@ -185,7 +186,9 @@ def _compute_hpr_base_target_for_period(
     is_direct: bool,
 ):
     if is_direct:
-        return compute_direct_integration_targets(zone, period_args)
+        return without_pocket_heat(
+            compute_direct_integration_targets(zone, period_args)
+        )
     _refresh_direct_targets_for_subtree(zone, period_args)
     for subzone in zone.subzones.values():
         _refresh_site_targets_for_subtree(subzone, period_args)

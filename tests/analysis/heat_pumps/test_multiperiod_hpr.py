@@ -111,6 +111,7 @@ def _pt(T, H_cold, H_hot):
 def _base_target(pt):
     return SimpleNamespace(
         pt=pt,
+        config=Configuration(),
         hot_utilities=StreamCollection(),
         cold_utilities=StreamCollection(),
         hot_utility_target=0.0,
