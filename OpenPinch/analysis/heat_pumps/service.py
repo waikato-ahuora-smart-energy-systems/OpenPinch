@@ -10,6 +10,7 @@ from dataclasses import replace
 import numpy as np
 
 from ...analysis.economics import effective_electricity_price
+from ...analysis.machine_approach import machine_configuration
 from ...analysis.numerics import get_period_index
 from ...analysis.targeting.cascade import create_problem_table_with_t_int
 from ...analysis.targeting.utilities import (
@@ -313,13 +314,14 @@ def _compute_single_period_hpr_target(
     if target_load < tol:
         return None
 
-    bill = case_bill(base_target, zone.config, idx, is_direct=is_direct)
+    config = machine_configuration(zone, on_process=is_direct)
+    bill = case_bill(base_target, config, idx, is_direct=is_direct)
     res = _get_hpr_targets(
         Q_hpr_target=target_load,
         T_vals=pt_target[ProblemTableLabel.T],
         H_hot=pt_target[ProblemTableLabel.H_NET_HOT],
         H_cold=pt_target[ProblemTableLabel.H_NET_COLD],
-        config=zone.config,
+        config=config,
         is_heat_pumping=is_heat_pumping,
         period_idx=idx,
         simulation_backend=(args or {}).get("simulation_backend", "coolprop"),
@@ -336,7 +338,7 @@ def _compute_single_period_hpr_target(
         is_heat_pumping=is_heat_pumping,
         period_idx=idx,
         is_direct=is_direct,
-        dt_cont=zone.config.hpr.dt_cont,
+        dt_cont=config.hpr.dt_cont,
         rejected=rejected,
         mains=(base_target.hot_utilities, base_target.cold_utilities),
     )
@@ -457,7 +459,7 @@ def _compute_multiperiod_heat_pump_or_refrigeration_target(
         is_heat_pumping=is_heat_pumping,
         period_idx=idx,
         is_direct=is_direct,
-        dt_cont=zone.config.hpr.dt_cont,
+        dt_cont=machine_configuration(zone, on_process=is_direct).hpr.dt_cont,
         rejected=rejected,
         mains=(
             selected_case.base_target.hot_utilities,

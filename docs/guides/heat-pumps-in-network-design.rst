@@ -36,12 +36,11 @@ plus:
 - one hot stream per condenser and one cold stream per evaporator of the
   target, with their segments when the cycle has them (a vapour compression
   condenser desuperheats, condenses and subcools);
-- ``dt_cont`` equal to ``HPR_DT_CONT`` on each, the approach the target
-  assumed between the heat pump and the process (the value that solve used:
-  a ``minimum_approach_temperature`` given to the target is kept), so
-  direct heat integration
-  targeting of ``with_pump`` gives the heat pump target's hot utility and
-  the process cooling less the evaporator duty;
+- ``dt_cont`` equal to ``HPR_DT_CONT`` on each, the value that solve used (a
+  ``minimum_approach_temperature`` given to the target is kept). The zone's
+  dt_cont multiplier scales it, as it did for the target, so direct heat
+  integration targeting of ``with_pump`` gives the heat pump target's hot
+  utility and the process cooling less the evaporator duty;
 - the air an evaporator draws on, when the process has too little heat
   below the pinch, as a hot stream at ambient temperature with
   ``HPR_DT_ENV_CONT``. The air a condenser rejects heat to is not added:
@@ -108,9 +107,9 @@ and a target ends its streams inside those bands. A level serves a stream
 whole or not at all, so a condenser inside the band of a level that takes
 heat is moved up to the band's top and an evaporator inside the band of a
 level that gives heat down to its bottom. The move is at most the band's
-width. Where the site has a dt_cont multiplier the new zones inherit it, and
-the streams are written with ``HPR_DT_CONT`` over the multiplier, so they
-stand off the levels as the target put them.
+width. Where the site has a dt_cont multiplier the new zones inherit it, so
+it scales the ``HPR_DT_CONT`` the streams are written with as it did for the
+target, and they stand off the levels as the target put them.
 
 The new case is checked before it is returned. It is refused when it would
 not target as the heat pump did: when a level the heat pump delivers into
@@ -180,7 +179,8 @@ given number of levels or a refrigerator
                 "levels": {"condensers": 1, "evaporators": 1}}
 
 At each multiplier the heat pump is targeted afresh, with every
-contribution (``HPR_DT_CONT`` included) at that multiplier, because a
+contribution (``HPR_DT_CONT`` and ``HPR_DT_ENV_CONT`` included) at that
+multiplier, because a
 design at 0.75 sees every stream at 0.75 of its contribution and a heat
 pump targeted at 1.0 would sit at the wrong levels there.
 

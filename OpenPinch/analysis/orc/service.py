@@ -22,6 +22,7 @@ from ...domain.targets import DirectOrcTarget
 from ...domain.value import Value
 from ...domain.zone import Zone
 from ..economics import compute_capital_recovery_factor, effective_price
+from ..machine_approach import machine_configuration
 from ..numerics import get_period_index
 from ..targeting.context import without_turbine
 from ..targeting.direct import compute_direct_integration_targets
@@ -202,7 +203,9 @@ def compute_direct_orc_target(
     cold_utilities, cooling, relieved = _cooling_with_an_orc(
         base_target, zone.config, idx
     )
-    inputs = orc_target_inputs(zone.config, args, cooling=cooling, relieved=relieved)
+    inputs = orc_target_inputs(
+        machine_configuration(zone), args, cooling=cooling, relieved=relieved
+    )
     if relieved is not None:
         warnings.warn(
             "The case gives steam or hot water mains but no cooling water or air, "

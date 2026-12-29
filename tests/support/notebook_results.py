@@ -472,10 +472,10 @@ NOTEBOOK_FIGURES: dict[str, tuple[tuple[str, str, float], ...]] = {
         ("475 kW", "air_draw['end (kW)']", 0.03),
     ),
     "21_organic_rankine_cycles.ipynb": (
-        ("2,529 kW", "carnot.orc_net_power", 0.01),
-        ("3,027 kW", "carnot_two.orc_net_power", 0.01),
-        ("4,457 kW", "simulated.orc_net_power", 0.02),
-        ("$1.84 million/y", "-period_table['annual cost change ($/y)'][3] / 1e6", 0.01),
+        ("2,845 kW", "carnot.orc_net_power", 0.01),
+        ("3,294 kW", "carnot_two.orc_net_power", 0.01),
+        ("4,817 kW", "simulated.orc_net_power", 0.02),
+        ("$2.08 million/y", "-period_table['annual cost change ($/y)'][3] / 1e6", 0.01),
     ),
     "22_site_and_retrofit_network_design.ipynb": (
         ("172.7 kW", "placed.total_cold_utility", 0.01),
@@ -563,7 +563,7 @@ NOTEBOOK_FIGURES: dict[str, tuple[tuple[str, str, float], ...]] = {
             0.02,
         ),
         (
-            "$25/MWh",
+            "$24/MWh",
             "break_even['ORC ($/MWh)']",
             0.03,
         ),

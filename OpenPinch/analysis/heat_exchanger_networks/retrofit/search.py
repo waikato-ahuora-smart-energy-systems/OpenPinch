@@ -30,6 +30,7 @@ from ....contracts.synthesis.retrofit import (
 from ....domain.enums import HeatExchangerKind
 from ....domain.heat_exchanger_network import HeatExchangerNetwork
 from ...economics import compute_capital_recovery_factor
+from ...machine_approach import machine_multiplier, scaled_approaches
 from ...parallelism import supported_workers
 from ..context import ensure_target_results
 from ..duty_optimisation import (
@@ -1089,7 +1090,11 @@ class _Evaluator:
         )
 
         config = problem.master_zone.config
-        self.config = config
+        # A heat pump's contributions as the model holds the streams'.
+        self.config = scaled_approaches(
+            config,
+            machine_multiplier(problem.master_zone) * settings.dt_cont_multiplier,
+        )
         self.settings = settings
         # The streams' contributions at the multiplier the existing network
         # was designed at.

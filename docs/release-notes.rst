@@ -6,6 +6,17 @@ Unreleased
 
 Changed results
 
+- The dt_cont multiplier scales the approach of a machine, ``HPR_DT_CONT``,
+  ``HPR_DT_ENV_CONT`` and ``ORC_DT_CONT``, as it scales every stream's
+  contribution, in a target, a design, a retrofit and the case
+  ``with_heat_pump_streams`` writes. A target kept them whole, so at a
+  multiplier of 2 it chose another machine than the design at that
+  multiplier: 257.7 kW condensing at 90 C for 294.3 kW at 95 C on one case
+  with an approach of 5 K. Nothing changes at a multiplier of 1, the default.
+- ``ORC_DT_CONT`` is 1 K by default, as ``HPR_DT_CONT`` is; it was 5 K. A
+  Carnot-model ORC gives 87.2 kW for 82.6 on the packaged ``basic_pinch``
+  and 2,846 kW for 2,529 on ``pulp_mill``. Set ``ORC_DT_CONT`` to 5 for the
+  earlier results.
 - A Total Site target settles its site as one: the steam its processes raise
   serves every use it is hot enough for, and the rest is bought at the cheapest
   utility that is hot enough. It kept the best of three fixed ways and bought a

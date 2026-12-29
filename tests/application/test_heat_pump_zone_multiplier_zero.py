@@ -1,11 +1,11 @@
-"""A heat pump cannot be written into a zone whose multiplier is 0.
+"""A heat pump in a zone whose dt_cont multiplier is 0.
 
-A heat pump's streams are written with their approach over the zone's
-dt_cont multiplier, so the zone scales them back to it. A zone tree may
-give a multiplier of 0, which keeps no contribution at all: the heat pump
-could not stand off the process or the levels as its target assumed, so
-the case is refused with a ``ValueError`` naming the zone. Today the
-utility zones divide by the multiplier and raise ``ZeroDivisionError``.
+A zone tree may give a multiplier of 0, which keeps no contribution at
+all. The heat pump's target takes its approach times the multiplier
+(C-08, review of 0.13.0), so it stands off nothing there either and its
+streams are written as at any other multiplier. Only a process at 0
+beside others is refused with a ``ValueError`` naming it: the target kept
+an approach there that the zone cannot.
 """
 
 from __future__ import annotations
@@ -14,24 +14,24 @@ from types import SimpleNamespace
 
 import pytest
 
-from OpenPinch.application.workflows.case_derivation import (
-    _case_with_utility_heat_pump_zones,
+from tests.application.heat_pump_stream_cases import (
+    full_load_target,
+    two_zone_problem,
 )
-from tests.analysis.heat_pumps.two_level_site import recovering_two_level_site
 
 
-def test_a_utility_heat_pump_on_a_site_with_no_multiplier_is_refused():
-    problem = recovering_two_level_site()
-    problem.set_dt_cont_multiplier(0.0)
-    root = problem._require_prepared_root_zone()
-    target = SimpleNamespace(provenance=SimpleNamespace(zone_address=root.address))
+def test_a_process_with_no_multiplier_refuses_a_heat_pump_its_target_stood_off():
+    # The site's target was at the site's 1, its processes being at 0 and 1.
+    problem = two_zone_problem()
+    problem.set_dt_cont_multiplier(0.0, zone_name="A")
+    target = full_load_target(problem)
 
     with pytest.raises(ValueError, match="multiplier of 0"):
-        _case_with_utility_heat_pump_zones(problem, target, dt_cont=1.0)
+        problem.with_heat_pump_streams(target, zone="A")
 
 
-def test_a_retrofit_heat_pump_in_a_zone_with_no_multiplier_is_refused():
-    # The retrofit's case divides by the zone multiplier as well.
+def test_a_retrofit_heat_pump_in_a_zone_with_no_multiplier_is_written_as_given():
+    # Its as-piped target stood off nothing there, and the zone keeps nothing.
     from OpenPinch.application.workflows.heat_pump_retrofit import heat_pump_case
     from OpenPinch.domain.stream import Stream
     from OpenPinch.domain.stream_collection import StreamCollection
@@ -56,5 +56,11 @@ def test_a_retrofit_heat_pump_in_a_zone_with_no_multiplier_is_refused():
         amb_streams=StreamCollection(),
     )
 
-    with pytest.raises(ValueError, match="multiplier of 0"):
-        heat_pump_case(problem, solved, machine="HP")
+    case = heat_pump_case(problem, solved, machine="HP")
+
+    written = {
+        record["name"]: record["dt_cont"]["value"]
+        for record in case.to_problem_json()["streams"]
+        if record["heat_pump"] is not None
+    }
+    assert written == {"HP_H1": 1.0, "HP_C1": 1.0}

@@ -103,8 +103,10 @@ the problem. The defaults are in brackets.
      - ``ORC_MIN_LIFT`` (10 K)
      - the least difference between evaporating and condensing
    * - ``minimum_approach_temperature``
-     - ``ORC_DT_CONT`` (5 K)
-     - how far the working fluid stands off the heat it takes
+     - ``ORC_DT_CONT`` (1 K)
+     - how far the working fluid stands off the heat it takes, beyond the
+       process streams' own contribution; the zone's dt_cont multiplier
+       scales it
    * - ``second_law_efficiency``
      - ``ORC_ETA_II_CARNOT`` (0.5)
      - share of the Carnot power, ``carnot_orc`` only

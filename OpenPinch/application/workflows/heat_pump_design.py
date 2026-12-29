@@ -26,6 +26,7 @@ from ...analysis.heat_exchanger_networks.solver.arrays import heat_pump_stream_r
 from ...analysis.heat_pumps.common.prices import drawn_emission_factor
 from ...analysis.heat_pumps.common.prices import drawn_price as _drawn_price
 from ...analysis.heat_pumps.design_point import design_point, period_points
+from ...analysis.machine_approach import machine_multiplier
 from ...analysis.targeting.utilities import accounted_emission_factor
 from ...contracts.hpr import (
     HPRFailureSummary,
@@ -339,11 +340,11 @@ def heat_pump_design_case(
     """The case for a heat pump design at ``multiplier``.
 
     The heat pump is targeted on a copy of ``problem`` whose root zone
-    multiplier is scaled by ``multiplier``, with the heat pump's own
-    approach (``levels``' ``minimum_approach_temperature``, else
-    ``HPR_DT_CONT``) scaled alike: the contributions the design at that
-    multiplier works at. Its streams go into ``problem`` itself at the
-    unscaled approach, which the design then scales with every other
+    multiplier is scaled by ``multiplier``. The target scales the heat
+    pump's own approach (``levels``' ``minimum_approach_temperature``, else
+    ``HPR_DT_CONT``) and the air's by it, as every stream's contribution.
+    Its streams go into ``problem`` itself at the approach as given, which
+    the design at that multiplier then scales with every other
     stream's. ``duty``, ``load``, ``levels``, ``cycle_options``,
     ``search`` and ``options`` are those of
     ``target.heat_pump_and_refrigeration``: with ``duty`` "refrigeration"
@@ -366,7 +367,6 @@ def heat_pump_design_case(
     approach = levels.minimum_approach_temperature
     if approach is None:
         approach = float((options or {}).get("HPR_DT_CONT", root.config.hpr.dt_cont))
-    zone_multiplier = float(root.dt_cont_multiplier)
     scaled = _scaled(problem, multiplier)
     if len(problem.period_ids) > 1:
         # One machine over every period, as the network is one network:
@@ -381,11 +381,8 @@ def heat_pump_design_case(
         duty=duty,
         placement=placement,
         load=load,
-        levels=levels.model_copy(
-            update={
-                "minimum_approach_temperature": approach * zone_multiplier * multiplier
-            }
-        ),
+        # At its own approach: the target scales it by the copy's multiplier.
+        levels=levels.model_copy(update={"minimum_approach_temperature": approach}),
         cycle_options=cycle_options,
         search=search,
         options=options,
@@ -432,12 +429,11 @@ def heat_pump_design_case(
     # periods, of each period's.
     point = period_points(target) if target.hpr_shared_design else design_point(target)
     if placement == "utility":
-        # The heat pump's zones of the site; their writer takes the approach
-        # the root's multiplier scales to and writes it over that multiplier.
+        # The heat pump's zones of the site, at its own approach.
         case = _case_with_utility_heat_pump_zones(
             problem,
             target,
-            dt_cont=approach * zone_multiplier,
+            dt_cont=approach,
             machine=machine,
             point=point,
         )
@@ -451,15 +447,10 @@ def heat_pump_design_case(
             target,
             dt_cont=approach,
             machine=machine,
-            # The target stood the evaporator the air's own contribution
-            # under the air, which no multiplier scales; the design scales
-            # every stream's, so the air is written over the multiplier.
-            # At a multiplier of 0 no contribution survives and it is
-            # written as it is.
-            ambient_scale=(
-                1.0 / (zone_multiplier * multiplier)
-                if zone_multiplier * multiplier > 0.0
-                else 1.0
+            # The air at its contribution as given too: the design scales it
+            # as the target did.
+            dt_env_cont=float(
+                (options or {}).get("HPR_DT_ENV_CONT", root.config.hpr.dt_env_cont)
             ),
             point=point,
         )
@@ -467,7 +458,10 @@ def heat_pump_design_case(
         # it: the design at this multiplier sees the heat pump's streams
         # shifted by the approach the target stood them off by.
         case = _on_process_temperatures(
-            case, scaled, approach=approach * zone_multiplier * multiplier
+            case,
+            scaled,
+            approach=approach
+            * machine_multiplier(scaled._require_prepared_root_zone()),
         )
         # The streams the case added go with the machine, so a network of
         # the case can be solved again from the problem and itself alone.

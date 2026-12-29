@@ -177,7 +177,7 @@ HPR_INITIALISE_SIMULATED_CYCLE,hpr,guide,guides/heat-pump-workflows.rst
 ORC_MODEL,orc,internal,
 ORC_N_STAGES,orc,guide,guides/organic-rankine-cycles.rst
 ORC_ETA_II_CARNOT,orc,guide,guides/organic-rankine-cycles.rst
-ORC_DT_CONT,orc,guide,guides/organic-rankine-cycles.rst
+ORC_DT_CONT,orc,guide,guides/heat-pump-workflows.rst
 ORC_T_COND,orc,guide,guides/organic-rankine-cycles.rst
 ORC_MIN_LIFT,orc,guide,guides/organic-rankine-cycles.rst
 ORC_LOAD_FRACTION,orc,guide,guides/organic-rankine-cycles.rst

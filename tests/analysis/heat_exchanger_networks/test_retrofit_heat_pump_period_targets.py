@@ -71,7 +71,12 @@ def _targets(monkeypatch, shared):
     problem = SimpleNamespace(
         period_ids={"a": 0, "b": 1},
         master_zone=SimpleNamespace(
-            config=Configuration(), weights=[0.25, 0.75], targets={}, subzones={}
+            config=Configuration(),
+            weights=[0.25, 0.75],
+            targets={},
+            subzones={},
+            type="Process Zone",
+            dt_cont_multiplier=1.0,
         ),
     )
     return heat_pump_targets.retrofit_heat_pumps(

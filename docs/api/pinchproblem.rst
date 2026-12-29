@@ -429,7 +429,7 @@ on one period what a multiperiod problem runs over all of them, such as
 project_name=None)`` creates an unsolved case that holds the problem's
 streams and the streams of a direct heat pump target: each condenser a hot
 stream, each evaporator a cold stream, at the ``HPR_DT_CONT`` the target
-was solved with, each marked
+was solved with (the zone's dt_cont multiplier scales it), each marked
 ``heat_pump: {"machine": ..., "role": ..., "placement": ...}``. Direct heat
 integration targeting of the new case gives the heat pump target's
 utilities. Given a utility heat pump's target solved on a site, it adds

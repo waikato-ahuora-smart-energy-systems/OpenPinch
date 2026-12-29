@@ -11,6 +11,7 @@ from ...analysis.heat_exchanger_networks.solver.arrays import check_forbidden_ma
 from ...analysis.heat_pumps.common.air import UTILITY_BAND_MAX_SPAN_K
 from ...analysis.heat_pumps.common.streams import get_ambient_air_stream
 from ...analysis.heat_pumps.design_point import design_point, period_points
+from ...analysis.machine_approach import machine_multiplier
 from ...contracts.units import (
     INPUT_UNIT_RULES,
     standardise_input_value,
@@ -245,11 +246,12 @@ def _value_record(value) -> dict:
     return {"value": float(record["value"]), "unit": record["unit"]}
 
 
-def _scaled_record(value, scale: float) -> dict:
-    """``_value_record`` of a single-period ``value`` times ``scale`` (air
-    over several periods is refused where the period outputs are read)."""
-    record = _value_record(value)
-    return {**record, "value": record["value"] * scale}
+def _air_contribution(stream, dt_env_cont: float | None, scale: float) -> dict:
+    """The contribution record of an air ``stream``: ``dt_env_cont`` (K)
+    times ``scale``, or without it the stream's own."""
+    if dt_env_cont is None:
+        return _value_record(stream.delta_t_contribution)
+    return {"value": float(dt_env_cont) * scale, "unit": "delta_degC"}
 
 
 def _heat_pump_stream_record(stream, *, zone: str, dt_cont: dict, mark: dict) -> dict:
@@ -355,34 +357,28 @@ def with_heat_pump_streams(
             "process or on the utility system, or a refrigeration target "
             f"placed on the process; this is a {target.type} target."
         )
-    # The value the target was solved with: a per-call
+    # The values the target was solved with: a per-call
     # ``minimum_approach_temperature`` or a zone's own setting can differ
-    # from the problem's. The target stood the heat pump that far off as
-    # given, and the air its own contribution; the zone the streams join
-    # scales each by its multiplier, so both are written over it.
-    multiplier = _zone_multiplier(
-        problem, _heat_pump_zone_address(problem, target, zone)
-    )
+    # from the problem's. They are written as given, and the zone the streams
+    # join scales them as the target did.
+    settings = target.provenance.effective_settings
     return _case_with_heat_pump_streams(
         problem,
         target,
-        dt_cont=float(target.provenance.effective_settings["HPR_DT_CONT"]) / multiplier,
+        dt_cont=float(settings["HPR_DT_CONT"]),
+        dt_env_cont=float(settings["HPR_DT_ENV_CONT"]),
         zone=zone,
         machine=machine,
         project_name=project_name,
-        ambient_scale=1.0 / multiplier,
         point=_design_points(target),
     )
 
 
 def _zone_multiplier(problem, address: str) -> float:
     """The dt_cont multiplier of the zone at ``address``, which scales
-    every stream written into it.
-
-    A heat pump's streams are written over it so they keep the approach
-    their target stood them off by; at a multiplier of 0 no contribution
-    is kept, so a zone without a positive multiplier raises ``ValueError``.
-    """
+    every stream written into it, for a heat pump whose target stood off
+    at another. At a multiplier of 0 no contribution is kept, so a zone
+    without a positive one raises ``ValueError``."""
     root = problem._require_prepared_root_zone()
     multiplier = float(
         next(
@@ -398,6 +394,19 @@ def _zone_multiplier(problem, address: str) -> float:
             "target stood it off by; give the zone a positive multiplier."
         )
     return multiplier
+
+
+def _approach_scale(problem, target, address: str) -> float:
+    """What the contributions of ``target``'s machine are written times into
+    the process zone at ``address``: 1 where that zone's dt_cont multiplier
+    is the one the target stood the machine off by, as it is unless the
+    process zones below the target differ (``machine_multiplier``)."""
+    root = problem._require_prepared_root_zone()
+    zones = {zone.address: zone for zone in problem._walk_zone_tree(root)}
+    wanted = machine_multiplier(zones[target.provenance.zone_address])
+    if float(zones[address].dt_cont_multiplier) == wanted:
+        return 1.0
+    return wanted / _zone_multiplier(problem, address)
 
 
 def _tree_node(tree: dict, path: list[str]) -> dict:
@@ -535,13 +544,12 @@ def _case_with_utility_heat_pump_zones(
         )
     source = problem.to_problem_json()
     node = _tree_node(source["zone_tree"], _ancestry(scope))
-    # The target stands its streams off a level by ``dt_cont`` as given plus
-    # the level's contribution times the zone's multiplier. The new zones
-    # inherit that multiplier, which scales every stream in them, so the
-    # heat pump's contribution is written over it.
-    approach = float(dt_cont)
-    multiplier = _zone_multiplier(problem, scope.address)
-    dt_cont = {"value": approach / multiplier, "unit": "delta_degC"}
+    # The target stands its streams off a level by ``dt_cont`` and the
+    # level's contribution, each times the zone's multiplier. The new zones
+    # inherit that multiplier, which scales every stream in them.
+    multiplier = float(scope.dt_cont_multiplier)
+    approach = float(dt_cont) * multiplier
+    dt_cont = {"value": float(dt_cont), "unit": "delta_degC"}
     periods = list(problem.period_ids)
     # A shared design over several periods: each stream in every period.
     by_period = _period_heat_pump_streams(target, periods) if len(periods) > 1 else {}
@@ -855,18 +863,19 @@ def _case_with_heat_pump_streams(
     zone=None,
     machine="HP",
     project_name=None,
-    ambient_scale: float = 1.0,
+    dt_env_cont: float | None = None,
     point=None,
 ):
     """``problem`` with the streams of ``target`` at ``dt_cont`` (K), with no
-    check that the target is this problem's own. The air is written at its
-    own contribution times ``ambient_scale``. With ``point``, the target's
-    design point, each condenser and evaporator's mark names its level
-    there (``_stream_level``, W12 row 12.1); a retrofit's as-piped target
-    has none."""
+    check that the target is this problem's own. The air is written at
+    ``dt_env_cont`` (K), or without it at its own contribution. With
+    ``point``, the target's design point, each condenser and evaporator's
+    mark names its level there (``_stream_level``, W12 row 12.1); a
+    retrofit's as-piped target has none."""
     _require_heat_pump_stream_support(problem, target)
     address = _heat_pump_zone_address(problem, target, zone)
-    dt_cont = {"value": float(dt_cont), "unit": "delta_degC"}
+    scale = _approach_scale(problem, target, address)
+    dt_cont = {"value": float(dt_cont) * scale, "unit": "delta_degC"}
     source = problem.to_problem_json()
     taken = {
         record["name"] for record in source["streams"] if record["zone"] == address
@@ -935,7 +944,7 @@ def _case_with_heat_pump_streams(
                 stream,
                 zone=address,
                 dt_cont=(
-                    _scaled_record(stream.delta_t_contribution, ambient_scale)
+                    _air_contribution(stream, dt_env_cont, scale)
                     if role in ("ambient_source", "ambient_sink")
                     else dt_cont
                 ),

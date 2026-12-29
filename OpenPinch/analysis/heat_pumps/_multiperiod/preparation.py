@@ -7,6 +7,7 @@ from copy import deepcopy
 
 import numpy as np
 
+from ....analysis.machine_approach import machine_configuration
 from ....analysis.targeting.direct import compute_direct_integration_targets
 from ....analysis.targeting.indirect import (
     compute_indirect_integration_targets,
@@ -69,6 +70,7 @@ def build_multiperiod_hpr_cases(
 
     _align_hpr_problem_tables([case["optimizer_pt"] for case in raw_cases])
 
+    config = machine_configuration(zone, on_process=is_direct)
     period_cases = []
     for case in raw_cases:
         pt = case["optimizer_pt"]
@@ -97,14 +99,14 @@ def build_multiperiod_hpr_cases(
                 H_hot=np.abs(pt[ProblemTableLabel.H_NET_HOT]) * -1,
                 H_cold=np.abs(pt[ProblemTableLabel.H_NET_COLD]),
                 is_heat_pumping=is_heat_pumping,
-                config=zone.config,
+                config=config,
                 period_idx=period_idx,
                 debug=False,
                 simulation_backend=(args or {}).get("simulation_backend", "coolprop"),
                 search_budget=hpr_search_budget(args),
                 background_is_utility=not is_direct,
                 bill=case_bill(
-                    case["base_target"], zone.config, period_idx, is_direct=is_direct
+                    case["base_target"], config, period_idx, is_direct=is_direct
                 ),
             ),
         )

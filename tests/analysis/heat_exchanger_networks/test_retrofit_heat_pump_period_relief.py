@@ -51,7 +51,12 @@ def _two_periods(monkeypatch, relieved):
     )
     problem = SimpleNamespace(
         period_ids={"a": 0, "b": 1},
-        master_zone=SimpleNamespace(config=Configuration(), weights=[0.5, 0.5]),
+        master_zone=SimpleNamespace(
+            config=Configuration(),
+            weights=[0.5, 0.5],
+            type="Process Zone",
+            dt_cont_multiplier=1.0,
+        ),
     )
     return problem, asked
 
@@ -87,7 +92,12 @@ def test_a_shared_vapour_compression_machine_is_solved_again_at_its_relief(
 
     problem = SimpleNamespace(
         period_ids={"a": 0, "b": 1},
-        master_zone=SimpleNamespace(config=Configuration(), weights=[0.5, 0.5]),
+        master_zone=SimpleNamespace(
+            config=Configuration(),
+            weights=[0.5, 0.5],
+            type="Process Zone",
+            dt_cont_multiplier=1.0,
+        ),
     )
     asked = []
     output = {
@@ -186,7 +196,11 @@ def test_what_a_period_relieves_is_its_heaters_then_at_its_prices(monkeypatch):
         return {}, {"E1": heater}
 
     monkeypatch.setattr(heat_pump_targets, "_as_piped_segments", segments)
-    problem = SimpleNamespace(master_zone=SimpleNamespace(config=Configuration()))
+    problem = SimpleNamespace(
+        master_zone=SimpleNamespace(
+            config=Configuration(), type="Process Zone", dt_cont_multiplier=1.0
+        )
+    )
     network = SimpleNamespace(
         exchangers=[
             SimpleNamespace(exchanger_id="E1", source_stream="HU", sink_stream="C1")

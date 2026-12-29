@@ -632,7 +632,7 @@ CONFIG_FIELD_SPECS: dict[str, ConfigurationFieldSpec] = {
     "ORC_MODEL": _spec(str, "carnot", "orc", "model", validator=partial(_string_choice, choices=frozenset({"carnot", "simulated"}))),
     "ORC_N_STAGES": _spec(int, 1, "orc", "n_stages", numeric_min=1.0),
     "ORC_ETA_II_CARNOT": _spec(float, 0.5, "orc", "eta_ii_carnot", numeric_min=0.0, numeric_max=1.0, positive=True),
-    "ORC_DT_CONT": _spec(float, 5.0, "orc", "dt_cont", numeric_min=0.0),
+    "ORC_DT_CONT": _spec(float, 1.0, "orc", "dt_cont", numeric_min=0.0),
     "ORC_T_COND": _spec(float, 30.0, "orc", "t_cond", validator=_above_absolute_zero),
     "ORC_MIN_LIFT": _spec(float, 10.0, "orc", "min_lift", numeric_min=0.0),
     "ORC_LOAD_FRACTION": _spec(float, 1.0, "orc", "load_fraction", numeric_min=0.0, numeric_max=1.0),

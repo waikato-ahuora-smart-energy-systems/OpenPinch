@@ -131,7 +131,12 @@ def test_a_shared_as_piped_heat_pump_is_sized_at_each_periods_prices(monkeypatch
     )
     problem = SimpleNamespace(
         period_ids={"a": 0, "b": 1},
-        master_zone=SimpleNamespace(config=Configuration(), weights=[0.5, 0.5]),
+        master_zone=SimpleNamespace(
+            config=Configuration(),
+            weights=[0.5, 0.5],
+            type="Process Zone",
+            dt_cont_multiplier=1.0,
+        ),
     )
 
     heat_pump_targets.as_piped_heat_pump(problem, SimpleNamespace(exchangers=[]))

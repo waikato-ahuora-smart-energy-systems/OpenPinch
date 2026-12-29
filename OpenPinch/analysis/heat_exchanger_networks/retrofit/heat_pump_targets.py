@@ -33,6 +33,7 @@ from ...heat_pumps.service import (
     compute_profile_heat_pump_target,
     compute_shared_profile_heat_pump_target,
 )
+from ...machine_approach import machine_multiplier, scaled_approaches
 from ...targeting.cascade import get_process_heat_cascade
 from ...targeting.utilities import accounted_emission_factor
 from ..solver.arrays import (
@@ -68,17 +69,22 @@ def _relieved_price(
 
     A condenser level at ``T`` reaches the part of a heater's shifted range
     below ``T - HPR_DT_CONT``; an evaporator at ``T``, the part of a
-    cooler's above ``T + HPR_DT_CONT``. The ranges are shifted as the
-    target saw them: by each stream's contribution times
-    ``dt_cont_multiplier``, or not at all with an ``approach``, which is
-    then the heat pump's own. ``None`` when it reaches none, which prices it
-    at the side's blend.
+    cooler's above ``T + HPR_DT_CONT``. Both are read as the target saw
+    them: the ranges shifted by each stream's contribution and the heat
+    pump standing off by its own, each times the zone's multiplier and
+    ``dt_cont_multiplier``; or the ranges not shifted at all with an
+    ``approach``, which is then the heat pump's own. ``None`` when it
+    reaches none, which prices it at the side's blend.
     """
 
     hot = side == "hot"
     config = problem.master_zone.config
     if approach is None:
-        approach = float(config.hpr.dt_cont)
+        approach = (
+            float(config.hpr.dt_cont)
+            * machine_multiplier(problem.master_zone)
+            * dt_cont_multiplier
+        )
     else:
         approach, dt_cont_multiplier = float(approach), 0.0
     arrays = problem_to_solver_arrays(
@@ -307,7 +313,13 @@ def retrofit_heat_pumps(
     # at the utilities it relieves, and priced at what that one relieves.
     results["as_piped"], relieved = _sized_on_relief(
         prices,
-        lambda basis: _profile_target(problem, profiles["as_piped"], basis, args),
+        lambda basis: _profile_target(
+            problem,
+            profiles["as_piped"],
+            basis,
+            args,
+            dt_cont_multiplier=settings.dt_cont_multiplier,
+        ),
         lambda result: _relieved_prices(
             problem, network, result, dt_cont_multiplier=settings.dt_cont_multiplier
         ),
@@ -465,7 +477,9 @@ def _shared_as_piped(
             period_ids=problem.period_ids,
             weights=weights,
             config={
-                period: _target_config(problem, prices, load_fraction, cycle, approach)
+                period: _target_config(
+                    problem, prices, load_fraction, cycle, approach, dt_cont_multiplier
+                )
                 for period, prices in basis.items()
             },
             args=args,
@@ -556,6 +570,7 @@ def as_piped_heat_pump(
             load_fraction=load_fraction,
             cycle=cycle,
             approach=approach,
+            dt_cont_multiplier=dt_cont_multiplier,
         ),
         lambda result: _relieved_prices(
             problem,
@@ -627,20 +642,24 @@ def _profile_target(
     load_fraction=None,
     cycle=None,
     approach=None,
+    dt_cont_multiplier=1.0,
 ):
     """The heat pump service's result on ``profile`` (shifted temperatures,
     source and sink) at ``prices``, in the first period, whose states the
     as-piped profiles and prices take. ``load_fraction`` caps the load at
     that share of the sink's, ``cycle`` sets the cycle model and
     ``approach`` the heat pump's own contribution, on a copy of the
-    configuration."""
+    configuration; ``dt_cont_multiplier`` is the one ``profile`` was
+    shifted at."""
 
     T_vals, H_hot, H_cold = profile
     return compute_profile_heat_pump_target(
         T_vals=T_vals,
         H_hot=H_hot,
         H_cold=H_cold,
-        config=_target_config(problem, prices, load_fraction, cycle, approach),
+        config=_target_config(
+            problem, prices, load_fraction, cycle, approach, dt_cont_multiplier
+        ),
         args=args,
         period_id=min(problem.period_ids.items(), key=lambda item: item[1])[0],
         period_idx=0,
@@ -648,13 +667,23 @@ def _profile_target(
 
 
 def _target_config(
-    problem, prices: dict, load_fraction=None, cycle=None, approach=None
+    problem,
+    prices: dict,
+    load_fraction=None,
+    cycle=None,
+    approach=None,
+    dt_cont_multiplier=1.0,
 ):
     """The master zone's configuration at ``prices``, its load capped at
     ``load_fraction`` of the sink's, its cycle model ``cycle`` and the heat
-    pump's own contribution ``approach`` (K), as copies."""
+    pump's own contribution ``approach`` (K), as copies. Without an
+    ``approach`` its contributions are the configuration's times the zone's
+    multiplier and ``dt_cont_multiplier``, as the streams'."""
 
-    config = _at_network_prices(problem.master_zone.config, prices)
+    config = scaled_approaches(
+        _at_network_prices(problem.master_zone.config, prices),
+        machine_multiplier(problem.master_zone) * dt_cont_multiplier,
+    )
     if approach is not None:
         # The approach replaces every contribution: the heat pump's own, the
         # air's (added where it meets air) and the process streams' (added

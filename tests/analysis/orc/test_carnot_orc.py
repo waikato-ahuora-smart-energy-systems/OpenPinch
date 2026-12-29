@@ -126,7 +126,7 @@ def test_a_unit_evaporates_below_its_heat_by_the_approach():
     # 0.01 K phase change, evaporates at 114.99 degC. Above a 30 degC
     # condenser half the Carnot limit is 0.5 x (1 - 303.15 / 388.14) =
     # 0.10948 of its heat; at 119.99 degC it would be 0.11445.
-    source, inputs = _source(), _inputs()
+    source, inputs = _source(), _inputs(dt_cont=5.0)
     T_hi, T_lo = orc_temperature_window(source, inputs)
 
     design = carnot_orc_design(

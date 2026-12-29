@@ -170,6 +170,14 @@ serves the machine only; the process beside it keeps to the case's utilities. Se
 source or sink. No air is then placed, results report zero ambient duty and add
 no ``AIR`` streams; a refrigerator can still reject to the case's cooling water.
 
+``HPR_DT_CONT``, ``HPR_DT_ENV_CONT`` and the ``ORC_DT_CONT`` of an organic
+Rankine cycle are temperature contributions like a stream's ``dt_cont``, so the
+zone's dt_cont multiplier scales them too: at a multiplier of 2 a machine stands
+2 K off the shifted process at the default 1 K. A target, a design, a retrofit
+and the case ``with_heat_pump_streams`` writes all follow this one rule. A target
+on the process takes the multiplier of the processes it serves, or its own zone's
+where they differ; one on the utility system takes its own zone's.
+
 A target of a bare heating and cooling profile has no utilities of its own. Its
 heat costs what electricity does, or the set ratio, and its cooling:
 
