@@ -31,7 +31,7 @@ Changed results
 - No steam is bought to be sold by a target. Where an outlet pays more than steam costs
   the site is served first, and a warning gives its bill and the one with
   steam bought and the heat sold (-22.50 against -27.50 $/h on one site, which
-  reported the second).
+  reported the second). A site design may still buy steam to sell its heat.
 - Hot oil, hot water, flue gas and other utilities that slope are bought at the
   least total cost, on a process and on a site, where each process takes them
   over their whole range and a site buys no more given heat than its processes

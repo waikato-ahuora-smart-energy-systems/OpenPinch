@@ -109,7 +109,8 @@ four rules, so it is not always the least that a site could reach:
 Its utility levels can differ from those in the process rows. A target buys no
 steam to sell it: where an outlet such as district heating pays more than
 steam costs, the site is still served first, and a warning gives its bill
-beside the one with steam bought and the heat sold.
+beside the one with steam bought and the heat sold. A site design may still buy
+steam and sell the heat where that pays, so it can cost less than its target.
 
 A ``maximum_heat_flow`` is the limit of one site. In a Region, a Community or
 a Site that holds other sites, each of those sites has the limit to itself:
