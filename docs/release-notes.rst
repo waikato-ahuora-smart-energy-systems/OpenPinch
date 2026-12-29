@@ -156,9 +156,13 @@ Changed results
   watts of cooling that no cooler can take. Coolers in a row on one utility on a
   condenser are now one exchanger, a trace of cooling left is served by the
   machine, and where still no network is kept the design takes a machine that
-  gives no heat to cooling water and warns. On a dairy with 900 kW of milk to
-  chill the design costs 167,313 $/y, where it cost 179,521 with the earlier
-  machine and 646,024 with none.
+  gives no heat to cooling water and warns. A dairy cools 900 kW of milk from 30
+  to 4 degC and heats 700 kW of wash water from 15 to 60. With one condensing
+  and one evaporating level and no outside air, its design costs 227,412 $/y,
+  where it cost 335,050, and 646,985 without a machine. With outside air on, a
+  design's total can be higher than before, because heat given to cooling water
+  is now billed: 227,412 $/y on the same dairy, where 222,646 left out the bill
+  for the heat that the machine rejected.
 - The last step of a cascade Carnot refrigerator's search moves each level alone.
   Moving one moved every colder one with it, so the search could stop short:
   62.22 $/h where 60.29 is right on a process with loads at two levels.
