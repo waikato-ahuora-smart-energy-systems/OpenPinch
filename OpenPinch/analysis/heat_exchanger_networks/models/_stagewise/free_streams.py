@@ -250,6 +250,9 @@ def profile(owner, side: str, n: int, index: int):
     )
     if _box(owner, side, index) is None:
         return given
+    if _piecewise._off(owner, side, n, index):
+        # Nothing holds its outlet where it carries no heat.
+        return given
     if tail(owner, side, index) is not None:
         # Its tail runs to the solved outlet, in its given frame: on past
         # its end to the farthest stage temperature the solver leaves a
