@@ -904,43 +904,6 @@ def _utility_spans(utility, idx: int | None) -> list[tuple[float, float, float]]
     return spans
 
 
-def _match_utility_gen_and_use_at_same_level(
-    hot_utilities: StreamCollection,
-    cold_utilities: StreamCollection,
-    period_idx: int | None = None,
-) -> Tuple[StreamCollection, StreamCollection]:
-    for u_h in hot_utilities:
-        for u_c in cold_utilities:
-            if (
-                abs(
-                    (
-                        u_h.supply_temperature[period_idx]
-                        - u_c.target_temperature[period_idx]
-                    )
-                )
-                < 1
-                and abs(
-                    (
-                        u_h.target_temperature[period_idx]
-                        - u_c.supply_temperature[period_idx]
-                    )
-                )
-                < 1
-            ):
-                Q = min(u_h.heat_flow[period_idx], u_c.heat_flow[period_idx])
-                u_h.set_value_attr_at_idx(
-                    "heat_flow",
-                    u_h.heat_flow[period_idx] - Q,
-                    idx=period_idx,
-                )
-                u_c.set_value_attr_at_idx(
-                    "heat_flow",
-                    u_c.heat_flow[period_idx] - Q,
-                    idx=period_idx,
-                )
-    return hot_utilities, cold_utilities
-
-
 def _shift_site_process_profiles(
     T_col: np.ndarray,
     H_hot: np.ndarray,

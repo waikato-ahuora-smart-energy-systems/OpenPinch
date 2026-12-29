@@ -246,6 +246,7 @@ class _SiteDesign:
                 step=hens.site_level_step,
                 step_min=hens.site_level_step_min,
                 expired=None if deadline is None else expired,
+                given=self._problem,
             )
         runs = (*runs, given)
         # The given design may have made the problem's results.

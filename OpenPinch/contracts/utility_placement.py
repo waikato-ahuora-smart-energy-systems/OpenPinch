@@ -116,6 +116,9 @@ class PlacementTolerances(StrictFrozenModel):
     relative: _Tolerance = 1e-9
     bounds: _Tolerance = 1e-6
     coverage: _Tolerance = 1e-6
+    # The share of a duty that a site's target may miss by rounding, as the
+    # returned case is held to.
+    coverage_share: _Tolerance = 1e-5
     ordering: _Tolerance = 1e-6
 
 

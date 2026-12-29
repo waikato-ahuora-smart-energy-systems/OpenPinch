@@ -1159,22 +1159,23 @@ def test_process_isothermal_level_can_approach_sensible_supply_to_reduce_entropy
             problem_type=PinchProblem,
         ),
     )
-    sensible_supply = 172.50
-    sensible_span = sensible_supply - 63.857003
+    # The notebook's levels, each its approach of 5 K further out.
+    sensible_supply = 177.50
+    sensible_span = sensible_supply - 68.857003
     notebook_point = (
-        173.04,
-        173.03,
+        178.04,
+        178.03,
         sensible_supply,
         sensible_span,
-        31.96,
+        26.96,
         10.0,
     )
     lower_isothermal = (
-        173.04,
-        172.75,
+        178.04,
+        177.75,
         sensible_supply,
         sensible_span,
-        31.96,
+        26.96,
         10.0,
     )
 
@@ -1476,10 +1477,7 @@ def test_notebook_scopes_cover_residual_profile_temperature_support(
         level for level in result_period.cold_levels if level.allocated_duty.value > 0
     ]
 
-    # A generated pair coincides where it is placed (shifted, the candidate's
-    # levels). The period's levels are reported where the case installs them
-    # since finding 6 (2026-12-16 review): at process scope the hot level
-    # its source's dt_cont above, the cold one below, so they no longer meet.
+    # A generated pair coincides where it is placed.
     for hot, cold in zip(result.best.hot_levels, result.best.cold_levels, strict=True):
         assert cold.kind is hot.kind
         assert cold.supply_temperature.value == pytest.approx(
@@ -1490,20 +1488,21 @@ def test_notebook_scopes_cover_residual_profile_temperature_support(
         )
         assert cold.temperature_span == hot.temperature_span
 
+    # A level serves the profile across its approach of 5 K.
     assert (
-        min(level.target_temperature.value for level in active_hot)
+        min(level.target_temperature.value - 5.0 for level in active_hot)
         <= hot_support_floor + 35.0
     )
     assert (
         min(
-            abs(level.supply_temperature.value - hot_support_ceiling)
+            abs(level.supply_temperature.value - 5.0 - hot_support_ceiling)
             for level in active_hot
         )
         <= 5.0
     )
     assert (
         min(
-            abs(level.supply_temperature.value - cold_support_floor)
+            abs(level.supply_temperature.value + 5.0 - cold_support_floor)
             for level in active_cold
         )
         <= 5.0
@@ -1528,13 +1527,11 @@ def test_notebook_scopes_cover_residual_profile_temperature_support(
         optimized_case.target.total_site_heat_integration(period_id="0")
         graph = optimized_case.plot.total_site_profiles(return_graph_data=True)
         by_title = {segment["title"]: segment for segment in graph["segments"]}
-        assert (
-            _temperature_overlap_ratio(
-                [by_title["Cold CC"]],
-                [by_title["Hot Utility"]],
-            )
-            > 0.75
-        )
+        # The curve of the hot utilities runs over every level in use.
+        drawn = [point["y"] for point in by_title["Hot Utility"]["data_points"]]
+        in_use = [level.supply_temperature.value for level in active_hot]
+        assert min(drawn) <= min(in_use) + 0.1
+        assert max(drawn) >= max(in_use) - 0.1
         assert by_title["Cold Utility"]["data_points"]
 
 

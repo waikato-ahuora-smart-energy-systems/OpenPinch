@@ -33,6 +33,9 @@ class NetworkEmissions:
     electricity_emission_factor: float = 0.0
     annual_op_time: float = 0.0
     period_weights: Mapping[str, float] = field(default_factory=dict)
+    # In a sweep of placed levels, the inputs of the other counts' networks
+    # by level count (0: the case's given levels), as counts share names.
+    by_level_count: Mapping[int, "NetworkEmissions"] = field(default_factory=dict)
 
     @classmethod
     def of_zone(cls, zone, *, costing=None) -> "NetworkEmissions":
@@ -73,6 +76,11 @@ class NetworkEmissions:
         from ....domain.enums import HeatExchangerKind
         from ..site.levels import COLD_PREFIX, HOT_PREFIX, level_utility
 
+        if self.by_level_count:
+            count = network.summary_metrics.get("utility_level_count", 0)
+            own = self.by_level_count.get(count)
+            if own is not None:
+                return own.of(network)
         factors_by_name = self.emission_factors
         periods = list(self.period_weights) or ["0"]
         total = float(sum(self.period_weights.values())) or 1.0

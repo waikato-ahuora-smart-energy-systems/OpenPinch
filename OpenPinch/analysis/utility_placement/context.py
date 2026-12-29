@@ -148,6 +148,9 @@ class PlacementPeriodInput(StrictFrozenModel):
     ambient_temperature_kelvin: float
     coordinate_bounds: tuple[PhysicalCoordinateBound, ...]
     maximum_duties: tuple[tuple[str, float], ...] = ()
+    # The approach contribution (K) that every tried level and fallback utility
+    # carries, before a zone's multiplier.
+    level_approach: float = 0.0
     fallback_temperature_span: float = 0.01
     fallback_hot_target_temperature: float | None = None
     fallback_cold_target_temperature: float | None = None
