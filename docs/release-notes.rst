@@ -257,7 +257,8 @@ Heat exchanger networks
   outlet with a negative price pays only for what the site has left over. That
   is judged on each network's own heaters and coolers: heat that is hot enough
   to replace their steam, through a main or within one process, earns nothing
-  there, in money or in CO2. Where 1,000 kW of heating stands beside 550 kW of
+  there, in money or in CO2; a forbidden match does not count as a way to
+  replace it. Where 1,000 kW of heating stands beside 550 kW of
   cooling and district heating pays 45 $/MWh for steam at 20, the utilities
   cost 67,645 $/y, as the target says; the design recovered nothing, sold all
   550 kW, bought 1,020 kW of steam, and gave -36,105. A warning gives the
