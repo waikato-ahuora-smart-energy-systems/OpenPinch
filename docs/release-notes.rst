@@ -157,9 +157,10 @@ Changed results
   condenser are now one exchanger, a trace of cooling left is served by the
   machine, and where still no network is kept the design takes a machine that
   gives no heat to cooling water and warns. A dairy cools 900 kW of milk from 30
-  to 4 degC and heats 700 kW of wash water from 15 to 60. With one condensing
-  and one evaporating level and no outside air, its design costs 227,412 $/y,
-  where it cost 335,050, and 646,985 without a machine. With outside air on, a
+  to 4 degC and heats 700 kW of wash water from 15 to 60, with brine at -5 degC
+  and 60 $/MWh as its chiller. With one condensing and one evaporating level and
+  no outside air, its design costs 227,412 $/y, where it cost 335,050, and
+  646,985 without a machine. With outside air on, a
   design's total can be higher than before, because heat given to cooling water
   is now billed: 227,412 $/y on the same dairy, where 222,646 left out the bill
   for the heat that the machine rejected.
