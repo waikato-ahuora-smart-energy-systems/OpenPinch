@@ -281,7 +281,8 @@ Heat exchanger networks
   those. Ratings, duty optimisation, overdesign margins, retrofits and the fit
   of a design to every period refused it as "on the wrong side of the stream's
   temperature range", so a design on the default basis with such a unit was
-  lost. A design over all periods (``HENS_DESIGN_BASIS: "all"``) still puts a
+  lost. A retrofit still refuses it for a unit that the existing network runs
+  in that period. A design over all periods (``HENS_DESIGN_BASIS: "all"``) still puts a
   heater or cooler between two matches only where its utility reaches the
   stream in every period.
 - A stream in ``segments``, or given as a ``profile``, may be off in a period

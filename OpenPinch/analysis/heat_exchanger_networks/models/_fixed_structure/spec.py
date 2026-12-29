@@ -89,6 +89,9 @@ class FixedStructureSpec:
     # The solver periods each recovery match is held idle in, by match
     # index: the network being solved carries no duty on it there.
     recovery_idle: Mapping[int, frozenset[int]] = field(default_factory=dict)
+    # The solver periods each heater or cooler of a plant at hand runs in, by
+    # utility index: one out of its utility's reach there raises, not rests.
+    utility_runs: Mapping[int, frozenset[int]] = field(default_factory=dict)
     # The "retrofit" goal widens each installed area by this fraction, to
     # cover the approximate mean's error and rounded plant areas.
     area_tolerance: float = 0.0

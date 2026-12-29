@@ -414,7 +414,8 @@ def _idle_utility_periods(owner) -> list[list[str | None]]:
     An exchanger keeps its approach even at zero duty, so where its utility
     is too cold (or too hot) for its stream it is held idle, with no approach
     to keep, as the design models hold it. One that is out of reach in every
-    period that its stream runs in cannot run at all and raises.
+    period that its stream runs in cannot run at all and raises, and so does
+    one in a period that a plant at hand runs it in (``utility_runs``).
     """
 
     periods = range(owner.N_periods)
@@ -428,6 +429,11 @@ def _idle_utility_periods(owner) -> list[list[str | None]]:
             runs = [n for n in periods if not stream_off(owner, n, match)] or periods
             if all(missed[n] for n in runs):
                 raise ValueError(missed[runs[0]])
+            for n in sorted(owner.spec.utility_runs.get(e, ())):
+                if missed[n]:
+                    raise ValueError(
+                        f"{missed[n]} The given network runs it in period {n}."
+                    )
             for n in periods:
                 idle[n][e] = missed[n]
     return idle

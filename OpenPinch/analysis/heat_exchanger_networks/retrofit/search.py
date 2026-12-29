@@ -1378,6 +1378,21 @@ class _Evaluator:
             ),
         )
 
+    def _utility_runs(self, structure, exchangers) -> dict[int, frozenset[int]]:
+        """The periods the existing network runs each heater and cooler in, by
+        its utility index: at rest there it would not be that network."""
+
+        periods = self.arrays.axis_maps["periods"]
+        return {
+            index: frozenset(
+                periods[str(state.period_id)]
+                for state in exchangers[position].period_states
+                if state.duty > self.tol and str(state.period_id) in periods
+            )
+            for position, (kind, index) in zip(structure.positions, structure.slots)
+            if kind == "utility"
+        }
+
     def evaluate(
         self, state: _State, *, solver_options: Mapping[str, Any] | None = None
     ) -> _Evaluated | None:
@@ -1434,6 +1449,9 @@ class _Evaluator:
                 enhanced_utilities=enhanced["utility"],
                 loops=_loop_links(state, structure, ids),
                 utility_draws=self.utility_draws,
+                utility_runs={}
+                if state.moves
+                else self._utility_runs(structure, exchangers),
             ),
         )
         # A move can leave a structure the model cannot build (streams

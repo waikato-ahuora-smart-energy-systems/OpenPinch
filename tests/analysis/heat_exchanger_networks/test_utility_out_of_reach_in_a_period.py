@@ -149,6 +149,36 @@ def test_every_duty_solve_takes_a_heater_at_rest_out_of_reach(call) -> None:
     assert network.utility_cost <= 1.01 * designed.utility_cost
 
 
+def test_a_retrofit_does_not_rest_a_cooler_that_the_plant_runs(monkeypatch) -> None:
+    # The plant cools S1 from 47.8 degC with the air's first 2.8 K, 28 kW. Its
+    # retrofit reads the whole air, 35 to 40 degC, which is 7.8 K from S1, and
+    # gave the plant 74,966 $/y with that cooler at rest, for 73,571.
+    case = ("Cold", [60.0, 47.8], [400.0, 278.0], 20.0, 1.0)
+    monkeypatch.setitem(_CASES, "sliced air", case)
+
+    def design():
+        return _problem("sliced air").design
+
+    first = design().heat_exchanger_network(width=0, depth=0).selected_network
+    heater, brine = first.exchangers
+    name = "cold-utility:P.S1->Cold Utility.AIR@35-37.8"
+    air = {"exchanger_id": name, "sink_stream": "Cold Utility.AIR", "stage": 1}
+    units = (heater, brine.model_copy(update=air), brine)
+    given = first.model_copy(update={"exchangers": units})
+    plant = (
+        design()
+        .optimise_duties(given, objective="cost", min_approach_temperature=10.0)
+        .selected_network
+    )
+    assert _near_level(plant) == pytest.approx([150.0, 28.0], abs=1e-3)
+    roomy = tuple(
+        unit.model_copy(update={"area": 3.0 * unit.area}) for unit in plant.exchangers
+    )
+
+    with pytest.raises(ValueError, match=r"AIR.* 10 K .* runs it in period 1"):
+        design().retrofit(plant.model_copy(update={"exchangers": roomy}))
+
+
 def test_a_heater_at_rest_leaves_a_balanced_match_solvable() -> None:
     # In the second period C1 comes in at 125 degC, as hot as the steam, and
     # H1 gives it all of its 300 kW. The balance of the resting heater was one
