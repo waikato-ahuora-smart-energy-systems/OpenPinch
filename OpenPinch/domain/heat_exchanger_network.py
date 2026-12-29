@@ -121,6 +121,8 @@ class FreeHeatPumpRecord(BaseModel):
     dropped: bool = False
     # Why the loop stopped at a point it could not move on from.
     reason: str | None = None
+    # The cycle model the machine was moved on, whatever its target's was.
+    backend: str = "coolprop"
 
 
 class NetworkHeatPump(BaseModel):

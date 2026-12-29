@@ -274,6 +274,17 @@ Heat exchanger networks
   order its streams take that order: a network of 268,189 $/y came out at
   358,864, and its rating was refused. A network stored before this keeps the
   mean it records.
+- A heat pump freed in a network is recorded at the capital its target's cost law
+  gives where it ends. It was scaled by its condenser's duty: a water machine
+  moved to 622 kW is recorded at 888,882 $ (961,687 before), and a Carnot
+  machine that draws 204.6 kW at 133,705 $ (145,059 before). A freed
+  refrigerator's COP and ``load_fraction`` are those of its cooling, as its
+  target's are, not of the heat it rejects (2.02, not 3.02), and it may grow to
+  all the cooling there is: one network costs 184,534 $/y (202,449 before). A shared refrigerator's COP over the
+  year is its cooling's too. A step of the loop to a machine over
+  ``HPR_CAPITAL_BUDGET`` or under its turndown is refused, and a machine
+  targeted on TESPy warns that it is moved on CoolProp's cycle
+  (``free.backend``).
 - A site design with ``levels="placed"`` reports the CO2 of every network it
   ranks at the factors of the levels that network was designed on. All took
   the selected count's: a network on the case's given levels came to 0 t/y, and

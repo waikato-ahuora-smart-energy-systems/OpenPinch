@@ -31,7 +31,9 @@ from ...analysis.heat_pumps.design_point import (
     design_point,
     evaluate_design_point,
     level_offsets,
+    machine_capital,
     period_points,
+    turndown_gap,
     with_level_offsets,
 )
 from ...analysis.heat_pumps.local_model import (
@@ -67,6 +69,10 @@ __all__ = [
     "run_at_point",
     "within_exchanger_cap",
 ]
+
+# What a machine may sit under its turndown and still hold, as its target's
+# operation may (``_multiperiod.operation``).
+_TURNDOWN_TOLERANCE = 1e-6
 
 # The design's arguments that set its configuration
 # (``design.heat_exchanger_network``'s ``_arguments``).
@@ -358,6 +364,13 @@ def _moved(
         tolerance_size=float(hens.heat_pump_tolerance_size),
         cost_tolerance=float(hens.heat_pump_cost_tolerance),
     )
+    if run.target.hpr_simulation_backend == "tespy":
+        warnings.warn(
+            f"The heat pump {run.record.machine} was targeted on TESPy and is "
+            "moved on CoolProp's cycle, the one the free heat pump has.",
+            UserWarning,
+            stacklevel=2,
+        )
     placements = ("process", "utility") if site else ("process",)
     # A machine shared over periods starts at its target's point in each
     # (plan row 6.8, per-period temperatures).
@@ -428,25 +441,18 @@ def _moved(
             one.levels(chosen(condenser_levels, n), chosen(evaporator_levels, n))
             for n, one in enumerate(models)
         )
-        upper = 1.0 + size_range
-        if record.load_fraction:
-            # Never above the full load.
-            upper = min(upper, 1.0 / record.load_fraction)
-        if capital_budget is not None and record.capital_cost > 0.0:
-            # Never over HPR_CAPITAL_BUDGET (decision 3 of 2026-12-15): the
-            # record's capital scales with the condenser's size.
-            upper = min(upper, float(capital_budget) / float(record.capital_cost))
-            # Below its smallest size the box closes there; the design leaves
-            # out a machine still over the budget.
-            upper = max(upper, 1.0 - size_range)
-        # The evaporator follows the condenser less the work, whose share
-        # of the heat moves with the temperatures as the local model says.
         spread = max(_spread(one, temperature_range) for one in models)
-        evaporator_upper = upper * (1.0 + spread)
+        refrigerator = points[0].duty == "refrigeration"
+        upper, evaporator_upper = _largest_sizes(
+            record,
+            size_range,
+            spread,
+            capital_budget=capital_budget,
+            refrigeration=refrigerator,
+        )
         # The air a heat pump's evaporator draws on, or a refrigerator's
         # condenser rejects to, at ambient temperature: free to take
         # anything up to all its side's heat at the most that side may.
-        refrigerator = points[0].duty == "refrigeration"
         airs = [key for key, role in roles.items() if role == _air_role(points[0])]
         air = airs[0] if len(airs) == 1 else None
         air_box = None
@@ -596,6 +602,10 @@ def _moved(
 
     def solve_fixed(point, performance):
         moved = run_at_point(run, start, point, performance)
+        if _over_budget(moved.record, run.record, capital_budget):
+            return None
+        if turndown_gap(*_by_period(point, performance)) > _TURNDOWN_TOLERANCE:
+            return None
         at = moved.case.design
         if site:
             # The site network's duties re-solved at the point, each
@@ -905,8 +915,59 @@ def run_at_point(
             performances,
             heat_pump_stream_records(case, machine),
             _period_shares(run.case, len(performances)),
+            # Another evaluator may size no compressor.
+            priced=_target_prices(run.target)
+            and all(one.compressors for one in performances),
+            refrigeration=starts[0].duty == "refrigeration",
         ),
     )
+
+
+def _by_period(point, performance) -> tuple[tuple, tuple]:
+    """A machine's points and performances as one of each a period."""
+    if isinstance(point, tuple):
+        return point, performance
+    return (point,), (performance,)
+
+
+def _over_budget(record, start, capital_budget) -> bool:
+    """Whether a checked point's machine costs more than ``capital_budget``
+    and is no cheaper than the ``start``'s, which a start already over the
+    budget moves away from."""
+    if capital_budget is None or record.capital_cost <= float(capital_budget):
+        return False
+    return record.capital_cost >= start.capital_cost
+
+
+def _largest_sizes(
+    record, size_range, spread, *, capital_budget, refrigeration
+) -> tuple[float, float]:
+    """The most a pass may grow a machine's condensers and evaporators to,
+    as shares of what they are at ``record``.
+
+    Its useful side, the condensers or a refrigerator's evaporators, grows
+    by ``size_range``, never above the full load, nor over
+    ``capital_budget`` with its capital taken as going with its size. The
+    other side follows it and the work, whose share of the heat moves with
+    the temperatures by up to ``spread``."""
+    useful = 1.0 + size_range
+    if record.load_fraction:
+        useful = min(useful, 1.0 / record.load_fraction)
+    if capital_budget is not None and record.capital_cost > 0.0:
+        useful = min(useful, float(capital_budget) / float(record.capital_cost))
+        # Below its smallest size the box closes there; the design leaves
+        # out a machine still over the budget.
+        useful = max(useful, 1.0 - size_range)
+    other = useful * (1.0 + spread)
+    return (other, useful) if refrigeration else (useful, other)
+
+
+def _target_prices(target) -> bool:
+    """Whether ``target`` priced its machine, and so its record holds that
+    price; one of a Carnot target under "auto" holds ``heat_pump_cost`` per
+    kW of condenser instead."""
+    details = getattr(target, "hpr_details", None)
+    return bool(getattr(details, "hpr_machine_internal_capital_costs", None))
 
 
 def _per_period(quantity, unit: str, periods: int) -> list[float]:
@@ -1361,26 +1422,44 @@ def _take_profile(record: dict, profile) -> None:
     ]
 
 
-def _record_at(record, performances, streams, shares):
+def _record_at(
+    record, performances, streams, shares, *, priced=False, refrigeration=False
+):
     """``record``'s machine at ``performances`` (one per period, with
-    their ``shares`` of the year), at the same prices per kW: its work the
-    period-weighted mean, its duties the largest of any period, as a shared
-    design's record holds them (``heat_pump_cost.heat_pump_record``)."""
+    their ``shares`` of the year): its work the period-weighted mean, its
+    duties the largest of any period, as a shared design's record holds them
+    (``heat_pump_cost.heat_pump_record``). Its COP and load share are those
+    of its useful side, the condensers or a refrigerator's evaporators
+    (``refrigeration``). A machine its target ``priced`` costs what the
+    target's cost law gives it here (``machine_capital``); another keeps its
+    price per kW of condenser."""
     work = sum(share * float(one.work) for share, one in zip(shares, performances))
-    delivered = sum(
-        share * _duty(one.condensers) for share, one in zip(shares, performances)
-    )
     condenser = max(_duty(one.condensers) for one in performances)
-    size = condenser / record.condenser_duty
+    evaporator = max(_duty(one.evaporators) for one in performances)
+    useful = tuple(
+        _duty(one.evaporators if refrigeration else one.condensers)
+        for one in performances
+    )
+    delivered = sum(share * duty for share, duty in zip(shares, useful))
+    size = (
+        evaporator / record.evaporator_duty
+        if refrigeration
+        else condenser / record.condenser_duty
+    )
+    capital = (
+        machine_capital(performances) / record.capital_cost
+        if priced
+        else condenser / record.condenser_duty
+    )
     return record.model_copy(
         update={
             "condenser_duty": condenser,
-            "evaporator_duty": max(_duty(one.evaporators) for one in performances),
+            "evaporator_duty": evaporator,
             "work": work,
             "cop": delivered / work,
             "electricity_cost": record.electricity_cost * work / record.work,
-            "capital_cost": record.capital_cost * size,
-            "annual_capital_cost": record.annual_capital_cost * size,
+            "capital_cost": record.capital_cost * capital,
+            "annual_capital_cost": record.annual_capital_cost * capital,
             "load_fraction": (
                 None if record.load_fraction is None else record.load_fraction * size
             ),
@@ -1389,7 +1468,7 @@ def _record_at(record, performances, streams, shares):
         | (
             {
                 "work_by_period": tuple(float(one.work) for one in performances),
-                "duty_by_period": tuple(_duty(one.condensers) for one in performances),
+                "duty_by_period": useful,
             }
             if record.period_ids
             else {}

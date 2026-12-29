@@ -109,6 +109,32 @@ def test_a_years_cop_is_the_years_heat_over_the_years_work():
     assert record.cop == pytest.approx(460.0 / 130.0, rel=1e-12)
 
 
+def test_a_refrigerators_year_cop_is_its_cooling_over_its_work():
+    # 0.25 x 200 + 0.75 x 400 = 350 kW of cooling for 175 kW of work: 2, not
+    # the 3 its condensers' heat gives.
+    low, high = _period(300.0, 200.0, 100.0), _period(600.0, 400.0, 200.0)
+    target = SimpleNamespace(
+        hpr_cycle="Cascade Carnot cycles",
+        hpr_work=100.0,
+        hpr_cop=2.0,
+        hpr_hot_streams=low["hpr_hot_streams"],
+        hpr_cold_streams=low["hpr_cold_streams"],
+        hpr_details=SimpleNamespace(period_outputs={"low": low, "high": high}),
+    )
+
+    record = heat_pump_record(
+        target,
+        machine="R1",
+        costing=COSTING,
+        cost_per_kw=200.0,
+        period_weights={"low": 0.25, "high": 0.75},
+        refrigeration=True,
+    )
+
+    assert record.cop == pytest.approx(2.0)
+    assert record.duty_by_period == (200.0, 400.0)
+
+
 def test_period_weights_that_do_not_sum_to_one_are_shares_of_the_year():
     # Weights of 1, 1 and 1 are a third of the year each: 350 / 3 kW of work
     # at 100 $/MWh over 8,300 h is 96,833 $/y, not three times that.

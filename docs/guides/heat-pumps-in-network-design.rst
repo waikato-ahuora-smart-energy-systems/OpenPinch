@@ -389,8 +389,8 @@ kept only when that network costs less, so the network returned is never
 dearer than the one designed around the target's point; a dearer step
 halves the range and a kept step doubles it back, up to its setting.
 ``HENS_HEAT_PUMP_TEMPERATURE_RANGE`` (10 K) and
-``HENS_HEAT_PUMP_SIZE_RANGE`` (0.25 of the condenser duty, never above the
-full load) bound one pass, ``HENS_HEAT_PUMP_PASSES`` (15) the passes, and
+``HENS_HEAT_PUMP_SIZE_RANGE`` (0.25 of the condenser duty, or of a
+refrigerator's cooling, never above the full load) bound one pass, ``HENS_HEAT_PUMP_PASSES`` (15) the passes, and
 ``HENS_HEAT_PUMP_TOLERANCE_TEMPERATURE`` (0.1 K) and
 ``HENS_HEAT_PUMP_TOLERANCE_SIZE`` (0.001) say when the point stands. A
 machine the network shrinks under a twentieth of its starting size does
@@ -399,6 +399,18 @@ not pay: the loop stops there and its record says it was dropped
 ``HENS_HEAT_PUMP_FREE`` to ``False`` to keep the target's streams; a machine
 the loop cannot free keeps them quietly, with a warning only when the
 option is set in the call.
+
+The machine is recorded as it runs at the point it ends at. Its own capital
+is what its target's cost law gives it there: a compressor by its suction
+flow, a motor by its work, internal exchangers by their area, a machine
+shared over periods each at the most any period asks. A Carnot machine under
+the default objective, which its target does not price, keeps
+``heat_pump_cost`` per kW of condenser. Its COP and ``load_fraction`` are
+those of its useful side, the condensers of a heat pump and the evaporators
+of a refrigerator, whose size is the one a pass bounds. A step to a machine
+over ``HPR_CAPITAL_BUDGET``, or under its turndown in a period, is refused.
+The loop runs CoolProp's cycle, whichever model the target used
+(``free.backend``), and a machine targeted on TESPy says so in a warning.
 
 Each network keeps its own machine: ``NetworkHeatPump.free`` holds the
 design point the loop started at (the target's) and the one it ended at,

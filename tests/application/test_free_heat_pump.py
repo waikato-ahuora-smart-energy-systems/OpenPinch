@@ -87,6 +87,47 @@ def test_a_case_at_a_moved_point_holds_the_machine_there():
     assert moved.record.capital_cost == pytest.approx(200.0 * duty, rel=1e-9)
 
 
+def test_a_case_at_a_moved_point_costs_its_machine_as_its_target_would():
+    # A target that prices its machine gives the record its cost law, not a
+    # price per kW of condenser: 3 K cooler and 2 K warmer the motor draws
+    # less, and costs less, for the same heat.
+    from OpenPinch.analysis.heat_pumps.design_point import machine_capital
+
+    run = heat_pump_design_case(
+        PinchProblem(source=basic_source(), project_name="basic"),
+        1.0,
+        cycle="carnot",
+        load={"fraction": 0.5},
+        levels=ONE_LEVEL,
+        search=SMALL_SEARCH,
+        options={"HPR_OBJECTIVE": "total_annualised_cost"},
+    )
+    start = design_point(run.target)
+    (condenser,), (evaporator,) = start.condensers, start.evaporators
+    point = start.model_copy(
+        update={
+            "condensers": (
+                HeatPumpDesignLevel(
+                    temperature=condenser.temperature - 3.0, duty=condenser.duty
+                ),
+            ),
+            "evaporators": (
+                HeatPumpDesignLevel(
+                    temperature=evaporator.temperature + 2.0, duty=condenser.duty
+                ),
+            ),
+        }
+    )
+    performance = evaluate_design_point(point)
+
+    moved = run_at_point(run, start, point, performance)
+
+    assert machine_capital([performance]) < run.record.capital_cost
+    assert moved.record.capital_cost == pytest.approx(
+        machine_capital([performance]), rel=1e-9
+    )
+
+
 def _half_load_run():
     return heat_pump_design_case(
         PinchProblem(source=basic_source(), project_name="basic"),
@@ -323,6 +364,93 @@ def test_the_loop_models_its_point_past_the_limits_and_checks_within(monkeypatch
     )
 
     assert asked == [False, True]
+
+
+def test_a_moved_point_past_the_machines_limits_is_not_solved_on_the_network(
+    monkeypatch,
+):
+    # A tenth larger, the machine is over a budget 5 % above its capital;
+    # under its turndown in a period, it is no machine its target would run.
+    # Either is refused before a network is solved there: the loop steps back.
+    from types import SimpleNamespace
+
+    from OpenPinch.application.workflows import heat_pump_free
+
+    class NetworkSolved(Exception):
+        pass
+
+    def optimise(*args, **kwargs):
+        raise NetworkSolved
+
+    run = _half_load_run()
+    network = SimpleNamespace(total_annual_cost=1000.0, exchangers=[])
+    monkeypatch.setattr(
+        heat_pump_free,
+        "ranked_networks",
+        lambda result: [SimpleNamespace(network=network)],
+    )
+    design = type(run.case.design)
+    monkeypatch.setattr(design, "_optimise_duties", optimise)
+    monkeypatch.setattr(design, "_design_approach", lambda *args: {})
+    checks = []
+
+    def loop(point, today, *, solve_fixed, **kwargs):
+        checks.append(solve_fixed)
+        return SimpleNamespace(network=None)
+
+    monkeypatch.setattr(heat_pump_free, "run_outer_loop", loop)
+    heat_pump_free.free_heat_pump(
+        run,
+        SimpleNamespace(result=None),
+        arguments={},
+        capital_budget=1.05 * run.record.capital_cost,
+    )
+    (solve_fixed,) = checks
+    start = design_point(run.target)
+    # Each side, the evaporator's duty being the most it may draw.
+    larger = start.model_copy(
+        update={
+            side: tuple(
+                level.model_copy(update={"duty": 1.1 * level.duty})
+                for level in getattr(start, side)
+            )
+            for side in ("condensers", "evaporators")
+        }
+    )
+
+    assert solve_fixed(larger, evaluate_design_point(larger)) is None
+    with pytest.raises(NetworkSolved):
+        solve_fixed(start, evaluate_design_point(start))
+    monkeypatch.setattr(heat_pump_free, "turndown_gap", lambda *args: 0.01)
+    assert solve_fixed(start, evaluate_design_point(start)) is None
+
+
+def test_a_tespy_machine_is_moved_on_coolprop_and_says_so(monkeypatch):
+    # The loop has one evaluator, CoolProp's cycle: the record names it, and
+    # a machine a TESPy target sized warns that it is moved on another model.
+    from dataclasses import replace
+    from types import SimpleNamespace
+
+    from OpenPinch.application.workflows import heat_pump_free
+
+    run = _half_load_run()
+    network = SimpleNamespace(total_annual_cost=1000.0, exchangers=[])
+    monkeypatch.setattr(
+        heat_pump_free,
+        "ranked_networks",
+        lambda result: [SimpleNamespace(network=network)],
+    )
+    monkeypatch.setattr(heat_pump_free, "free_heat_pump_point", lambda *a, **k: None)
+    tespy = replace(
+        run, target=run.target.model_copy(update={"hpr_simulation_backend": "tespy"})
+    )
+
+    with pytest.warns(UserWarning, match="TESPy.*moved on CoolProp's cycle"):
+        kept, _view, _outcome = heat_pump_free.free_heat_pump(
+            tespy, SimpleNamespace(result=None), arguments={}
+        )
+
+    assert kept.record.free.backend == "coolprop"
 
 
 def test_a_machine_that_cannot_be_freed_says_why(monkeypatch):

@@ -26,6 +26,97 @@ def _performance(condenser: float, evaporator: float) -> SimpleNamespace:
     )
 
 
+def _record(**fields) -> NetworkHeatPump:
+    return NetworkHeatPump(
+        **{
+            "machine": "HP",
+            "cycle": "carnot",
+            "condenser_duty": 600.0,
+            "evaporator_duty": 368.062,
+            "work": 231.938,
+            "cop": 600.0 / 231.938,
+            "electricity_cost": 1000.0,
+            "capital_cost": 145_059.0,
+            "annual_capital_cost": 14_505.9,
+        }
+        | fields
+    )
+
+
+def test_a_priced_carnot_machine_is_recorded_with_the_motor_it_has():
+    # A motor's price goes with its work to the 0.65: 145,059 $ at 231.938 kW
+    # is 133,705 $ at 204.605 kW, whatever its condenser gives. It was scaled
+    # by the condenser's duty (review 2026-12-25, V-42).
+    from OpenPinch.contracts.hpr_design_point import HeatPumpCompressor
+
+    moved = _performance(600.0, 600.0 - 204.605)
+    moved.compressors = (
+        HeatPumpCompressor(fluid="R134a", volume_flow=0.0, shaft_power=204.605),
+    )
+    moved.internal_areas = ()
+
+    record = _record_at(_record(), [moved], (), (1.0,), priced=True)
+
+    assert record.capital_cost == pytest.approx(133_705.0, abs=1.0)
+    assert record.annual_capital_cost == pytest.approx(13_370.5, abs=0.1)
+
+
+def test_a_moved_refrigerator_is_recorded_on_its_cooling():
+    # From 150 kW of cooling, half of what there is, to 282.33 kW at 139.61 kW
+    # of work: a COP of 2.022 and 0.941 of the cooling. They were the heat it
+    # rejects over its work, 3.022, and a load share of 1 (V-45).
+    record = _record(
+        condenser_duty=200.0, evaporator_duty=150.0, work=50.0, load_fraction=0.5
+    )
+
+    moved = _record_at(
+        record,
+        [_performance(282.33 + 139.61, 282.33)],
+        (),
+        (1.0,),
+        refrigeration=True,
+    )
+
+    assert moved.cop == pytest.approx(2.022, abs=1e-3)
+    assert moved.load_fraction == pytest.approx(0.941, abs=1e-3)
+
+
+def test_a_refrigerator_grows_to_all_its_cooling_and_no_further():
+    # At 0.8 of its cooling it may grow by a quarter, on its evaporator; its
+    # condenser takes that and the work, whose share moves with the
+    # temperatures. A heat pump is bounded the other way round.
+    from OpenPinch.application.workflows.heat_pump_free import _largest_sizes
+
+    record = _record(load_fraction=0.8)
+
+    condenser, evaporator = _largest_sizes(
+        record, 0.5, 0.1, capital_budget=None, refrigeration=True
+    )
+    assert (condenser, evaporator) == pytest.approx((1.375, 1.25))
+
+    condenser, evaporator = _largest_sizes(
+        record, 0.5, 0.1, capital_budget=None, refrigeration=False
+    )
+    assert (condenser, evaporator) == pytest.approx((1.25, 1.375))
+
+
+def test_a_checked_point_over_the_capital_budget_is_refused():
+    # The free solve bounds a linear price; the law at the point decides. A
+    # start already over the budget may still move to a cheaper machine.
+    from OpenPinch.application.workflows.heat_pump_free import _over_budget
+
+    start = _record(capital_cost=100_000.0)
+
+    assert not _over_budget(_record(capital_cost=119_000.0), start, 120_000.0)
+    assert _over_budget(_record(capital_cost=121_000.0), start, 120_000.0)
+    assert not _over_budget(_record(capital_cost=121_000.0), start, None)
+
+    dear = _record(capital_cost=150_000.0)
+
+    assert not _over_budget(_record(capital_cost=140_000.0), dear, 120_000.0)
+    assert _over_budget(_record(capital_cost=160_000.0), dear, 120_000.0)
+
+
 def test_a_moved_machine_keeps_its_work_and_heat_in_each_period():
     # Moved from 300 and 600 kW of heat to 400 and 500: a call at other
     # weights prices the work of the new point, not of the target's.

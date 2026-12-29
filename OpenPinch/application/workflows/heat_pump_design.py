@@ -421,6 +421,7 @@ def heat_pump_design_case(
         # The zone's weights: the raw list holds one value when the weights
         # are left out or given once.
         period_weights=dict(zip(problem.period_ids, root.weights, strict=True)),
+        refrigeration=duty == "refrigeration",
     )
     asked = None if load is None else HprLoad.model_validate(load).fraction
     if asked is not None:

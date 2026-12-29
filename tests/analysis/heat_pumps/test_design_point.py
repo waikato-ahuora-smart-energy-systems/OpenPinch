@@ -145,6 +145,42 @@ def test_a_vapour_compression_mvr_target_evaluated_at_its_own_point_reproduces_i
     _assert_reproduces(target, performance)
 
 
+@pytest.mark.parametrize(
+    ("cycle", "cycle_options"),
+    [
+        ("carnot", {}),
+        ("vapour_compression", {"refrigerants": ["water"]}),
+        ("mvr", {"refrigerants": ["water"]}),
+    ],
+)
+def test_a_machine_at_its_targets_point_costs_what_the_target_prices(
+    cycle, cycle_options
+):
+    # Its compressors, motors and internal exchangers: what a network records
+    # as the machine's own capital.
+    from OpenPinch.analysis.heat_pumps.design_point import (
+        design_point,
+        evaluate_design_point,
+        machine_capital,
+    )
+
+    target = PinchProblem(
+        BASIC_PINCH, project_name="Point"
+    ).target.heat_pump_and_refrigeration(
+        cycle,
+        levels={"condensers": 1, "evaporators": 1},
+        search={"evaluations": 40},
+        cycle_options=cycle_options,
+        options={"HPR_OBJECTIVE": "total_annualised_cost"},
+    )
+
+    performance = evaluate_design_point(design_point(target))
+
+    assert machine_capital([performance]) == pytest.approx(
+        sum(target.hpr_details.hpr_machine_internal_capital_costs), rel=1e-9
+    )
+
+
 def test_the_air_an_evaporator_draws_on_comes_out_at_its_duty():
     from OpenPinch.analysis.heat_pumps.design_point import (
         design_point,
@@ -968,6 +1004,67 @@ def test_a_refrigerator_cascades_lower_condenser_rejects_its_share():
         rejected, rel=1e-6
     )
     assert performance.work == pytest.approx(float(fresh.work), rel=1e-6)
+
+
+def test_a_stage_idle_in_one_period_is_still_a_stage_of_the_machine():
+    # A machine shared over periods whose top condenser gives heat in one of
+    # them alone has the compressors of the period that runs them all.
+    from OpenPinch.analysis.heat_pumps.design_point import (
+        design_point,
+        evaluate_design_point,
+        machine_capital,
+    )
+
+    def performance(top: float):
+        return evaluate_design_point(
+            design_point(
+                _cascade_target(
+                    [190.0, 165.0, 140.0],
+                    [115.0, 90.0],
+                    [top, 60.0, 40.0],
+                    [50.0],
+                    ["water"] * 4,
+                    [0.0] * 4,
+                )
+            )
+        )
+
+    idle, running = performance(0.0), performance(30.0)
+
+    assert machine_capital([idle, running]) == pytest.approx(
+        machine_capital([running]), rel=1e-9
+    )
+
+
+def test_a_compressor_under_its_turndown_leaves_a_gap():
+    # One machine over two periods: at half its flow in the second it is
+    # over the quarter HPR_TURNDOWN_DUTY lets it down to, at a fifth it is
+    # 0.05 of its flow under; off, it holds.
+    from OpenPinch.analysis.heat_pumps.design_point import (
+        design_point,
+        evaluate_design_point,
+        turndown_gap,
+    )
+
+    full = design_point(_cascade_target([140.0], [90.0], [100.0], [], ["water"], [0.0]))
+
+    def at(share: float):
+        (level,) = full.condensers
+        return evaluate_design_point(
+            full.model_copy(
+                update={
+                    "condensers": (
+                        level.model_copy(update={"duty": share * level.duty}),
+                    )
+                }
+            )
+        )
+
+    def gap(share: float) -> float:
+        return turndown_gap([full, full], [at(1.0), at(share)])
+
+    assert gap(0.5) == 0.0
+    assert gap(0.2) == pytest.approx(0.05, rel=1e-6)
 
 
 def test_a_cascades_idle_top_condenser_is_a_dead_stage_wherever_it_sits():

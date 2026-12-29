@@ -84,7 +84,13 @@ def network_with_component_electricity(
 
 
 def heat_pump_record(
-    target, *, machine: str, costing, cost_per_kw: float, period_weights=None
+    target,
+    *,
+    machine: str,
+    costing,
+    cost_per_kw: float,
+    period_weights=None,
+    refrigeration: bool = False,
 ) -> NetworkHeatPump:
     """A heat pump target as the machine a network records.
 
@@ -98,7 +104,8 @@ def heat_pump_record(
     ($ per kW of condenser capacity). It is annualised at the capital
     recovery factor of ``COSTING_DISCOUNT_RATE`` and
     ``COSTING_SERVICE_LIFE``. The condenser and evaporator are exchangers
-    of the network, priced there.
+    of the network, priced there. A refrigerator's COP (``refrigeration``)
+    is its cooling over its work, over several periods too.
     """
     work = float(target.hpr_work)
     condenser = _duty(target.hpr_hot_streams)
@@ -124,15 +131,20 @@ def heat_pump_record(
         delivered = {
             p: _duty(output["hpr_hot_streams"]) for p, output in running.items()
         }
+        # What its COP counts: a refrigerator's cooling, else its heat.
+        useful = {
+            p: _duty(output["hpr_cold_streams"]) if refrigeration else delivered[p]
+            for p, output in running.items()
+        }
         periods = {
             "period_ids": tuple(share),
             "work_by_period": tuple(
                 float(running[p]["w_net"]) if p in running else 0.0 for p in share
             ),
-            "duty_by_period": tuple(delivered.get(p, 0.0) for p in share),
+            "duty_by_period": tuple(useful.get(p, 0.0) for p in share),
         }
         work = sum(share[p] * float(output["w_net"]) for p, output in running.items())
-        cop = sum(share[p] * delivered[p] for p in running) / work if work else cop
+        cop = sum(share[p] * useful[p] for p in running) / work if work else cop
         condenser = max(delivered.values(), default=0.0)
         evaporator = max(
             (_duty(output["hpr_cold_streams"]) for output in running.values()),

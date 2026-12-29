@@ -22,7 +22,12 @@ from ..optimisation_adapter import (
     search_exhausted,
 )
 
-__all__ = ["DOES_NOT_FIT_REASON", "operate_installed_machine", "operate_within"]
+__all__ = [
+    "DOES_NOT_FIT_REASON",
+    "compressors_turndown_gap",
+    "operate_installed_machine",
+    "operate_within",
+]
 
 DOES_NOT_FIT_REASON = (
     "No operation of the installed heat pump found in this period fits its "
@@ -65,10 +70,8 @@ def operate_installed_machine(
 
     def shortfall(result: HPRBackendResult) -> float:
         needed = result.hpr_machine_components
-        return (
-            _oversize(needed, installed)
-            + _turndown_gap(needed, installed, turndown)
-            + _pressure_ratio_gap(needed, installed, ratio_turndown)
+        return _oversize(needed, installed) + compressors_turndown_gap(
+            needed, installed, turndown, ratio_turndown
         )
 
     def cost(result: HPRBackendResult) -> float | None:
@@ -165,6 +168,19 @@ def operate_within(
     # A period left idle only because the search ran out still says so.
     return HPRBackendResult.failure(reason=reason).with_updates(
         search_budget_exhausted=search_exhausted(candidates)
+    )
+
+
+def compressors_turndown_gap(
+    needed: Sequence[MachineComponents] | None,
+    installed: Sequence[MachineComponents],
+    turndown: float,
+    ratio_turndown: float,
+) -> float:
+    """How far running compressors sit under what they turn down to: their
+    share of the installed volume flow and of the design pressure ratio."""
+    return _turndown_gap(needed, installed, turndown) + _pressure_ratio_gap(
+        needed, installed, ratio_turndown
     )
 
 

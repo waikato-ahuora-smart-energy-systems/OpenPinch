@@ -127,6 +127,55 @@ def test_a_design_case_can_hold_a_refrigerator():
     assert {mark["duty"] for mark in marks} == {"refrigeration"}
 
 
+def test_a_refrigerators_case_at_a_moved_point_records_its_cooling_cop():
+    from OpenPinch.analysis.heat_pumps.design_point import (
+        design_point,
+        evaluate_design_point,
+    )
+    from OpenPinch.application.workflows.heat_pump_free import run_at_point
+
+    run = _refrigerator_design_case()
+    start = design_point(run.target)
+    point = start.model_copy(
+        update={
+            "evaporators": tuple(
+                level.model_copy(update={"duty": 0.8 * level.duty})
+                for level in start.evaporators
+            ),
+            "air_duty": 0.8 * start.air_duty,
+        }
+    )
+    performance = evaluate_design_point(point)
+
+    moved = run_at_point(run, start, point, performance)
+
+    cooling = sum(level.duty for level in performance.evaporators)
+    assert moved.record.cop == pytest.approx(cooling / performance.work, rel=1e-9)
+    assert moved.record.load_fraction == pytest.approx(
+        0.8 * run.record.load_fraction, rel=1e-6
+    )
+
+
+def test_a_refrigerator_over_two_periods_is_recorded_on_its_cooling():
+    # 1,000 and 600 kW of cooling: 800 kW over the year's mean work.
+    from OpenPinch.application.workflows.heat_pump_design import (
+        heat_pump_design_case,
+    )
+    from tests.application.test_refrigerator_at_its_bill import _chilled_load
+
+    run = heat_pump_design_case(
+        _chilled_load(200.0, several=True),
+        1.0,
+        duty="refrigeration",
+        levels={"condensers": 1, "evaporators": 1},
+        search={"restarts": 0, "evaluations": 1},
+        machine="R1",
+    )
+
+    assert run.record.duty_by_period == pytest.approx((1000.0, 600.0))
+    assert run.record.cop == pytest.approx(800.0 / run.record.work)
+
+
 def test_a_design_case_refuses_a_refrigerator_on_the_utility_system():
     from OpenPinch.application.workflows.heat_pump_design import (
         heat_pump_design_case,
