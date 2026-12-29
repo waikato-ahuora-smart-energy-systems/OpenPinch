@@ -188,6 +188,23 @@ def test_a_condensers_coolers_in_a_row_are_one_exchanger_at_one_units_cost(
     assert designed.result.network.total_annual_cost == pytest.approx(water + 4000.0)
 
 
+def test_a_level_of_no_size_has_no_stream_in_the_design_case(monkeypatch):
+    # The search gave the machine a second evaporator, at 19 degC, of 0.08 W. No
+    # network serves such a stream, and the design lost its machine.
+    problem = _dairy(monkeypatch)
+    give_heat_pump_design(monkeypatch, (0.5, 0.1, 0.758454, 1.0))
+
+    run = heat_pump_design.heat_pump_design_case(
+        problem,
+        1.0,
+        duty="refrigeration",
+        levels={"condensers": 1, "evaporators": 2},
+    )
+
+    assert len(run.target.hpr_cold_streams) == 2
+    assert [stream["name"] for stream in run.record.streams] == ["HP_H1", "HP_C2"]
+
+
 def _duty(case, name):
     (stream,) = [s for s in case.to_problem_json()["streams"] if s["name"] == name]
     return stream["heat_flow"]["value"]
@@ -217,6 +234,18 @@ def test_a_few_watts_left_of_the_cooling_are_the_machines(monkeypatch):
     )
     assert whole.record.evaporator_duty == pytest.approx(evaporated[1], rel=1e-12)
     assert whole.record.work == pytest.approx(run.record.work * scale, rel=1e-12)
+
+
+def test_a_machine_grows_enough_for_a_network_to_show_it(monkeypatch):
+    # It left 0.15 W of the milk's cooling. One larger by that alone had no network
+    # either, and one larger by a millionth had.
+    run = heat_pump_design._trimmed(_run(monkeypatch), 1.0 - 2e-7)
+
+    grown = with_the_rest(run, 1.0)
+
+    assert grown.record.evaporator_duty == pytest.approx(
+        run.record.evaporator_duty * (1.0 + 1e-6), rel=1e-9
+    )
 
 
 def test_each_period_gives_the_machine_what_it_left_there(monkeypatch):

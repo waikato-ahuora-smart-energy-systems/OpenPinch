@@ -110,8 +110,10 @@ def with_the_rest(run, multiplier):
     taken = cold - less_cold
     asked = taken + more_hot - hot
     share = np.divide(taken, asked, out=np.zeros_like(asked), where=asked > 0.0)
-    share = np.where((share > 1e-6) & (share < 1.0 - 1e-3), share, 0.0)
-    return _trimmed(run, 1.0 + HEAT_PUMP_TRIM * share) if share.any() else None
+    left = (share > 1e-6) & (share < 1.0 - 1e-3)
+    # By a millionth at least: a network shows no less.
+    growth = np.where(left, np.maximum(HEAT_PUMP_TRIM * share, 1e-6), 0.0)
+    return _trimmed(run, 1.0 + growth) if left.any() else None
 
 
 def join_coolers(run, view, arguments) -> None:

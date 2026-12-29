@@ -457,6 +457,7 @@ def heat_pump_design_case(
             ),
             point=point,
         )
+        case = _without_traces(case, machine)
         # A level the search left a hair off a process temperature goes on
         # it: the design at this multiplier sees the heat pump's streams
         # shifted by the approach the target stood them off by.
@@ -474,6 +475,38 @@ def heat_pump_design_case(
     return HeatPumpDesignCase(
         multiplier=multiplier, target=target, case=case, record=record
     )
+
+
+_TRACE = 1e-3
+"""The duty (kW) under which a machine's stream is left out of a design case."""
+
+
+def _without_traces(case, machine: str):
+    """``case`` without the streams of ``machine`` that carry less than
+    ``_TRACE`` in every period. A search can leave a level at 19 mW beside one
+    of 582 kW: no network serves it, and the design would lose the machine."""
+    source = case.to_problem_json()
+
+    def most(stream) -> float:
+        flows = [part["heat_flow"] for part in stream.get("segments") or (stream,)]
+        heats = [np.abs(flow.get("values", flow.get("value"))) for flow in flows]
+        return float(np.max(np.sum(heats, axis=0)))
+
+    duties = {
+        stream["name"]: most(stream)
+        for stream in source["streams"]
+        if (stream.get("heat_pump") or {}).get("machine") == machine
+    }
+    traces = {name for name, duty in duties.items() if duty < _TRACE}
+    if not traces or len(traces) == len(duties):
+        return case
+    source["streams"] = [
+        stream
+        for stream in source["streams"]
+        if stream["name"] not in traces
+        or (stream.get("heat_pump") or {}).get("machine") != machine
+    ]
+    return type(case)(source, project_name=case.project_name)
 
 
 _REQUEST_KEYS = (
