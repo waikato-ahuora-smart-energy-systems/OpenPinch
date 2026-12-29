@@ -37,6 +37,7 @@ def with_utility_slices(
     *,
     like: PreparedSolverArrays | None = None,
     cuts: dict[str, dict[str, list[float]]] | None = None,
+    whole: dict[str, set[str]] | None = None,
 ) -> PreparedSolverArrays:
     """``arrays`` with each sliding utility replaced by its slices in series.
 
@@ -45,8 +46,9 @@ def with_utility_slices(
     0). ``preparation["utility_slices"]`` maps each slice to its parent and
     its share of the parent's range, per side. With ``like``, the cuts are
     ``like``'s (a child task keeps its parent's slices); with ``cuts`` (by
-    side and parent, shares of its range from its inlet), those. With no
-    cut, ``arrays`` itself is returned.
+    side and parent, shares of its range from its inlet), those. A utility in
+    ``whole`` (by side) keeps its own place before its slices. With no cut,
+    ``arrays`` itself is returned.
     """
 
     if cuts is None:
@@ -70,6 +72,10 @@ def with_utility_slices(
                 fractions.append((0.0, 1.0))
                 new_names.append(name)
                 continue
+            if name in (whole or {}).get(side, ()):
+                order.append(u)
+                fractions.append((0.0, 1.0))
+                new_names.append(name)
             for start, end in zip(shares[:-1], shares[1:]):
                 inlet, outlet = _between(arrays, short, u, start, end)
                 label = f"{name}@{inlet - 273.15:g}-{outlet - 273.15:g}"
@@ -261,13 +267,14 @@ def slice_label(exchanger) -> str | None:
 
 
 def slice_labels(exchangers) -> dict[str, set[str]]:
-    """The slice labels the heaters (``"hot"``) and coolers name."""
+    """The slice labels the heaters (``"hot"``) and coolers name, and the
+    utilities of those that name none, which run on the whole of theirs."""
     labels: dict[str, set[str]] = {"hot": set(), "cold": set()}
     for exchanger in exchangers:
-        label = slice_label(exchanger)
-        if label is not None:
-            side = "hot" if exchanger.kind.value == "hot_utility" else "cold"
-            labels[side].add(label)
+        if exchanger.kind.value == "hot_utility":
+            labels["hot"].add(slice_label(exchanger) or exchanger.source_stream)
+        elif exchanger.kind.value == "cold_utility":
+            labels["cold"].add(slice_label(exchanger) or exchanger.sink_stream)
     return labels
 
 
@@ -275,7 +282,8 @@ def with_named_slices(
     arrays: PreparedSolverArrays, labels: dict[str, set[str]]
 ) -> PreparedSolverArrays:
     """``arrays`` sliced so each slice label in ``labels`` (by side, as
-    ``with_utility_slices`` names them) is a utility on its axis.
+    ``with_utility_slices`` names them) is a utility on its axis, and so is
+    each utility that ``labels`` names itself.
 
     A network designed with slices names each heater's or cooler's slice in
     its exchanger id; the cuts are read back from those labels' inlet and
@@ -313,7 +321,7 @@ def with_named_slices(
                 cuts[side][parent] = merged
             else:
                 del cuts[side][parent]
-    return with_utility_slices(arrays, cuts=cuts)
+    return with_utility_slices(arrays, cuts=cuts, whole=labels)
 
 
 def _span_ends(span: str) -> tuple[str, str]:
