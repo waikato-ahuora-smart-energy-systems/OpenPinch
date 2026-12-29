@@ -107,6 +107,25 @@ def test_a_trace_of_demand_at_the_cold_end_of_a_sloping_main_bars_nothing():
     assert duties == pytest.approx([0.0, 700.0, 0.0], abs=1e-2)
 
 
+def test_a_hair_of_driving_force_at_the_end_of_a_sloping_main_is_not_used_up():
+    # The low steam can take all 400 kW wanted up to 100 degC. A process that starts
+    # 1 mK above the oil's cold end wants 0.5 W there, all the oil has room for: it
+    # would give 35 kW, and the dear steam 165. With 2 W less of the low steam the
+    # oil gives the 200.
+    pieces = [((98.0, 97.9, 1.0),), ((170.0, 100.0, 1.0),), ((200.0, 199.9, 1.0),)]
+    costs = np.array([20.0, 40.0, 45.0])
+    side = Side(
+        True, pieces, [0, 1, 2], np.full(3, np.inf), np.zeros(3, dtype=bool), costs
+    )
+
+    duties = side.duties(
+        np.array([200.0, 140.0, 100.001, 100.0, 97.0, 90.0]),
+        np.array([600.0, 600.0, 400.0005, 400.0, 400.0, 0.0]),
+    )
+
+    assert duties == pytest.approx([400.0, 200.0, 0.0], abs=1e-2)
+
+
 def test_no_programme_is_solved_where_the_plain_order_must_cost_the_least(monkeypatch):
     # Oil that cools from 120 to 80 degC gives half its heat above 100, where
     # 200 kW are wanted: 400 kW, all it could give with nothing beside it. The

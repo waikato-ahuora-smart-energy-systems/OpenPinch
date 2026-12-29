@@ -123,13 +123,13 @@ def cheaper_where_one_slopes(
     given, demand = side.given, side.room
     total = float(demand.max())
     slight = 1e-6 * max(total, 1.0)
-    # A share this small is none: a machine that ends a hair off a utility's end
-    # leaves a trace of demand there, which bars no utility from serving.
-    none = 1e-4
-    free = ~(given[:, demand <= slight] > none).any(axis=1)
+    # A share this small is none here: a machine that ends a hair off a utility's
+    # end leaves a trace of demand there, which bars no utility from serving. Where
+    # a utility is held it still counts: a hair holds it as any row does.
+    free = ~(given[:, demand <= slight] > 1e-4).any(axis=1)
     held = (demand > slight) & (demand - served @ given <= slight)
     along = given[free][:, held]
-    if not ((along > none) & (along < 1.0 - none)).any():
+    if not ((along > 1e-9) & (along < 1.0 - 1e-9)).any():
         return served
     largest = float(np.abs(costs).max())
     spent = costs @ served + 10.0 * largest * max(total - served.sum(), 0.0)
