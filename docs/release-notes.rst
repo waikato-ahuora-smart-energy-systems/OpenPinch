@@ -28,10 +28,10 @@ Changed results
   targets as well. Network designs keep to it too (below).
 - Beyond the limit of the cheapest cooler, the price of cooling at the margin
   is that of the next cooler without a limit, before the default ``CU``.
-- No steam is bought to be sold by a target, nor by a site design (below). Where
-  an outlet pays more than steam costs the site is served first, and a warning
-  gives its bill and the one with steam bought and the heat sold (-22.50
-  against -27.50 $/h on one site, which reported the second).
+- No steam is bought to be sold by a target. Where an outlet pays more than steam costs
+  the site is served first, and a warning gives its bill and the one with
+  steam bought and the heat sold (-22.50 against -27.50 $/h on one site, which
+  reported the second).
 - Hot oil, hot water, flue gas and other utilities that slope are bought at the
   least total cost, on a process and on a site, where each process takes them
   over their whole range and a site buys no more given heat than its processes
@@ -256,17 +256,6 @@ Heat exchanger networks
   streams 21 are cheaper, by up to 26 %, none is dearer, and 10 still lose some
   of their evolutions (44 before). The warning and the error now give the
   solver's reason. Streams without bends keep their figures.
-- **Changed results: a site design does not buy steam to sell its heat.** An
-  outlet with a negative price pays only for what the site has left over. That
-  is judged on each network's own heaters and coolers: heat that is hot enough
-  to replace their steam, through a main or within one process, earns nothing
-  there, in money or in CO2. Where 1,000 kW of heating stands beside 550 kW of
-  cooling and district heating pays 45 $/MWh for steam at 20, the utilities
-  cost 67,645 $/y, as the target says; the design recovered nothing, sold all
-  550 kW, bought 1,020 kW of steam, and gave -36,105. A warning gives the
-  design's total cost and what it would be with that heat sold (91,081 and
-  -19,612 $/y). A site whose outlets pay less than its steam costs does not
-  change, but its search can end at another network of nearly the same cost.
 - **Changed results: a design does not use a chiller beyond the limit of a
   cooler.** Where cooling water or air has a ``maximum_heat_flow``, the heat
   beyond it goes to the other coolers and then to the default ``CU``, as in a

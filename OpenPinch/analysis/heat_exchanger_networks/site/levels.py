@@ -13,8 +13,8 @@ $/y; temperatures are degC per period.
 from __future__ import annotations
 
 import math
-from collections.abc import Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from collections.abc import Collection, Mapping, Sequence
+from dataclasses import dataclass
 
 from ....contracts.synthesis.site import SiteUtilityLevel, SiteUtilityLevels
 from ..solver.arrays import _optional_value
@@ -46,11 +46,6 @@ class SiteUtilitySystem:
     levels: SiteUtilityLevels
     hot_utilities: tuple[tuple[str, str], ...]
     cold_utilities: tuple[tuple[str, str], ...]
-
-    def with_levels(self, levels: Iterable[SiteUtilityLevel]) -> SiteUtilitySystem:
-        """This system with ``levels`` in place of its own, in their order."""
-        site = self.levels.model_copy(update={"levels": tuple(levels)})
-        return replace(self, levels=site)
 
     def members(self, solver_arrays) -> tuple[tuple[int, ...], tuple[int, ...]]:
         """The level index of each hot and each cold utility of
@@ -190,7 +185,7 @@ def site_utility_system(
     )
 
 
-def priced_by_site_balance(network, system: SiteUtilitySystem, solver_arrays=None):
+def priced_by_site_balance(network, system: SiteUtilitySystem):
     """``network`` costed by the site balance of its own duties.
 
     Each level's use is what the network's heaters draw from it and its
@@ -199,22 +194,12 @@ def priced_by_site_balance(network, system: SiteUtilitySystem, solver_arrays=Non
     network's utility cost, and its total annual cost is that plus its
     capital cost. The network gains the site cost metrics and the balance
     a site network's own model gives it (``site_utilities.with_site_cost``).
-    With the ``solver_arrays`` of its case, an outlet that pays for heat pays
-    only for what these duties leave over (``sales.with_sale_limits``).
     """
 
     from ....domain.enums import HeatExchangerKind
     from ..models._stagewise.site_utilities import with_site_cost
-    from .sales import utility_loads, with_sale_limits
     from .utility_system import balance_of_loads
 
-    if solver_arrays is not None:
-        system = with_sale_limits(
-            system,
-            utility_loads(network),
-            solver_arrays,
-            network.source_metadata.get("site_processes", ()),
-        )
     periods = len(system.levels.period_weights)
     sides = {
         HeatExchangerKind.HOT_UTILITY: (dict(system.hot_utilities), {}),

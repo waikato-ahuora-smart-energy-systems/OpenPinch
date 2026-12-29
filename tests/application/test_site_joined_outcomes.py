@@ -40,7 +40,7 @@ def test_each_joined_network_has_its_own_task(monkeypatch):
         site_package, "joined_process_networks", lambda priced, level_held: networks
     )
     monkeypatch.setattr(
-        levels, "priced_by_site_balance", lambda network, system, arrays: network
+        levels, "priced_by_site_balance", lambda network, system: network
     )
 
     outcomes = site._site().design._joined_outcomes(

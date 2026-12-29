@@ -10,14 +10,12 @@ from itertools import product
 from typing import Any, Literal, Mapping, Sequence
 
 from ....contracts.synthesis.result import HeatExchangerNetworkSynthesisResult
-from ....contracts.synthesis.site import SiteUtilityLevels
 from ....domain.enums import HeatExchangerNetworkDesignMethod
 from ....domain.heat_exchanger_network import HeatExchangerNetwork
 from ..extraction.service import (
     extract_heat_exchanger_network,
     extract_network_synthesis_result,
 )
-from ..site.sales import utility_loads, with_sale_limits
 from ..solver import backend
 from ..solver.arrays import (
     PreparedSolverArrays,
@@ -466,7 +464,7 @@ class InternalHeatExchangerNetworkProblem:
                 candidate, "stages", getattr(candidate, "S", self.stages)
             ),
         )
-        balance = priced_site_balance(candidate, self._levels_with_sale_limits(network))
+        balance = priced_site_balance(candidate)
         if balance is not None:
             network = with_site_cost(network, balance)
         if self.approach_share is not None:
@@ -486,19 +484,6 @@ class InternalHeatExchangerNetworkProblem:
                 | {"utility_level_targets": self.utility_level_targets}
             }
         )
-
-    def _levels_with_sale_limits(self, network) -> SiteUtilityLevels | None:
-        """The site's levels, each outlet that pays limited to the heat
-        ``network`` has left over; ``None`` without a site balance."""
-
-        if self.site_utility_system is None:
-            return None
-        return with_sale_limits(
-            self.site_utility_system,
-            utility_loads(network),
-            self.solver_arrays,
-            self.site_processes or (),
-        ).levels
 
     def extract_result(
         self,

@@ -114,42 +114,6 @@ def warned_of_default_utilities(view):
     return view
 
 
-def warned_of_unsold_heat(view):
-    """The site design ``view``, after a warning when one of its networks
-    would cost less than the selected one were all its heat sold: the site is
-    served first (the user, 2026-12-27), so an outlet pays only for the heat
-    left over. Called and quiet as ``warned_of_default_utilities``."""
-    from ....analysis.heat_exchanger_networks.reporting.emissions import (
-        site_balance_of,
-    )
-
-    selected = getattr(view, "selected_network", None)
-    if _INNER_RUN.get() or site_balance_of(selected) is None:
-        return view
-    costs = [
-        (network.total_annual_cost - balance.unsold_credit, balance)
-        for network in (outcome.network for outcome in view.result.ranked_networks)
-        if (balance := site_balance_of(network)) is not None
-        and network.total_annual_cost is not None
-    ]
-    selling, balance = min(costs, key=lambda cost: cost[0], default=(None, None))
-    now = selected.total_annual_cost
-    if balance is None or now is None or selling >= now - 1e-6 * max(abs(now), 1.0):
-        return view
-    outlets = sorted({row.level for row in balance.balances if row.unsold > 1e-3})
-    warnings.warn(
-        f"{' and '.join(outlets)} {'pays' if len(outlets) == 1 else 'pay'} more "
-        "than steam costs the site. The "
-        f"design costs {now:,.0f} $/y in total; it would cost {selling:,.0f} $/y "
-        "with steam bought in place of the heat its processes could use and "
-        "that heat sold. The site is served first, so no steam is bought to be "
-        "sold.",
-        UserWarning,
-        stacklevel=3,
-    )
-    return view
-
-
 def _warn_of_pooling(problem, method: str) -> None:
     """Warn when ``method`` pools the streams of several processes. For a
     method of the design accessor, whose caller the warning points at."""

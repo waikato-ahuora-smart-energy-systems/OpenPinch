@@ -124,7 +124,7 @@ def test_a_joined_network_the_site_balance_cannot_close_is_left_out(monkeypatch)
     # (raised by the review of #596).
     from OpenPinch.analysis.heat_exchanger_networks.site import levels
 
-    def unbalanced(*_args):
+    def unbalanced(network, system):
         raise ValueError("period 0 cannot be balanced")
 
     monkeypatch.setattr(levels, "priced_by_site_balance", unbalanced)

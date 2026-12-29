@@ -26,8 +26,7 @@ class SiteUtilityLevel(BaseModel):
     temperatures per period; in a period heat is let down from one level to
     another only when the first lies wholly above the second, and to none in
     its ``held_periods`` (indices): a chiller beside a cooler with a limit takes
-    only what the processes give it. ``credit_capacity`` bounds what earns a
-    negative ``dump_price`` per period; heat rejected beyond it earns nothing.
+    only what the processes give it.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -41,7 +40,6 @@ class SiteUtilityLevel(BaseModel):
     import_capacity: tuple[float | None, ...] | None = None
     dump_capacity: tuple[float | None, ...] | None = None
     held_periods: tuple[int, ...] = ()
-    credit_capacity: tuple[float | None, ...] | None = None
 
     @model_validator(mode="after")
     def _check(self) -> SiteUtilityLevel:
@@ -106,7 +104,6 @@ class SiteUtilityLevels(BaseModel):
                 level.dump_price,
                 level.import_capacity,
                 level.dump_capacity,
-                level.credit_capacity,
             ):
                 if values is not None and len(values) != periods:
                     raise ValueError(
@@ -125,8 +122,7 @@ class UtilityLevelBalance(BaseModel):
     """One level's balance in one period.
 
     ``use + letdown_out + dump == generation + letdown_in + imported``.
-    ``cost`` is what the level's import, dump and letdown in cost. ``unsold``
-    is the part of the dump that earns no credit.
+    ``cost`` is what the level's import, dump and letdown in cost.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -140,7 +136,6 @@ class UtilityLevelBalance(BaseModel):
     letdown_out: float
     dump: float
     cost: float
-    unsold: float = 0.0
 
 
 class UtilitySystemBalance(BaseModel):
@@ -148,8 +143,7 @@ class UtilitySystemBalance(BaseModel):
 
     ``operating_cost`` is the period-weighted mean of ``period_costs``;
     ``hot_utility`` and ``cold_utility`` are the site's imports and dumps
-    per period. ``unsold_credit`` is what the levels' ``unsold`` heat would
-    have earned at their credits, weighted like ``operating_cost``.
+    per period.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -159,7 +153,6 @@ class UtilitySystemBalance(BaseModel):
     operating_cost: float
     hot_utility: tuple[float, ...]
     cold_utility: tuple[float, ...]
-    unsold_credit: float = 0.0
 
     def level(self, name: str, period_idx: int = 0) -> UtilityLevelBalance:
         for row in self.balances:

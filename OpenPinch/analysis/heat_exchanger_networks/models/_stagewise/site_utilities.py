@@ -84,12 +84,8 @@ def site_balance(model) -> UtilitySystemBalance | None:
     )
 
 
-def priced_site_balance(
-    model, levels: SiteUtilityLevels | None = None
-) -> UtilitySystemBalance | None:
-    """The cheapest balance of a solved model's loads, else ``None``: on
-    ``levels`` where given (the model's own, with what the solved network
-    leaves over to sell), else on the model's.
+def priced_site_balance(model) -> UtilitySystemBalance | None:
+    """The cheapest balance of a solved model's loads, else ``None``.
 
     The model's own balance bounds a credited dump by the steam raised on
     its level, since its loads are variables there; with the loads solved,
@@ -110,7 +106,7 @@ def priced_site_balance(
             row.generation
         )
     return balance_of_loads(
-        _within_tolerance(levels or model.site_utilities.levels, use, generation),
+        _within_tolerance(model.site_utilities.levels, use, generation),
         use,
         generation,
     )

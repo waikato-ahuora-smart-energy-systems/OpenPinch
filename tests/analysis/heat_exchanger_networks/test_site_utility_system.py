@@ -153,27 +153,6 @@ def test_no_heat_is_let_down_to_a_chiller_that_is_held():
     assert balance.operating_cost == pytest.approx(2050.0, abs=1e-4)
 
 
-def test_a_model_sells_no_more_heat_than_its_credit_capacity():
-    """District heating pays 45 $ for the 50 kW that are left over and
-    nothing for the other 450: -2,250 $, in the objective as in the balance."""
-    from OpenPinch.analysis.heat_exchanger_networks.site.utility_system import (
-        period_cost,
-    )
-
-    heating = _level("DH", "cold", 80.0, 60.0, dump=-45.0)
-    levels = SiteUtilityLevels(
-        levels=(heating.model_copy(update={"credit_capacity": (50.0,)}),)
-    )
-
-    run, blocks = _solve(levels, {}, {"DH": (500.0,)})
-    balance = solved_balance(levels, blocks)
-
-    assert run.failure_reason is None, run.failure_reason
-    assert balance.level("DH").unsold == pytest.approx(450.0, abs=1e-6)
-    assert balance.operating_cost == pytest.approx(-2250.0, abs=1e-4)
-    assert period_cost(levels, blocks[0])[1] == pytest.approx(-2250.0, abs=1e-4)
-
-
 def test_a_network_is_priced_by_the_site_balance_of_its_own_duties():
     """A heater draws 30 kW of LPS and a cooler raises 10: the site buys
     the other 20 at 30 $, and that is the network's utility cost."""

@@ -231,11 +231,9 @@ def build_seeded_quality_tasks(
             restrictions, stage_count = _with_empty_end_stages(
                 restrictions, stage_count
             )
-        task_settings = {
-            name: network.source_metadata[name]
-            for name in ("site_processes", "site_loads")
-            if network.source_metadata.get(name) is not None
-        }
+        task_settings = (
+            {} if site_processes is None else {"site_processes": site_processes}
+        )
         # A seed that records utility level targets passes them on, with the
         # part of them it holds: its tasks have no parent task to take
         # either from (``HENS_EVOLUTION_LEVEL_HOLDS``).
