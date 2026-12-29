@@ -277,6 +277,7 @@ EXPECTED_WARNINGS: dict[str, tuple[str, ...]] = {
     "08_carnot_heat_pump_and_refrigeration.ipynb": (
         "No cooling water or air is at or above ENV_TEMPERATURE",
         "to the process's limit",
+        "of cooling asked for",
     ),
     "12_cogeneration.ipynb": ("is outside its range",),
     "13_multiperiod_cogeneration.ipynb": (
