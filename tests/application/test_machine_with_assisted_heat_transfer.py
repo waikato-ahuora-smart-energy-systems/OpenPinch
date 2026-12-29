@@ -12,6 +12,8 @@ import pytest
 
 from OpenPinch import PinchProblem
 from OpenPinch.analysis.heat_pumps import service
+from OpenPinch.analysis.targeting.context import without_pocket_heat
+from OpenPinch.domain.enums import ProblemTableLabel
 
 
 def _problem(**options) -> PinchProblem:
@@ -102,3 +104,21 @@ def test_the_load_kinks_stop_where_the_machine_does(is_refrigeration, most):
     kinks = _problem().target.hpr_load_kinks(is_refrigeration=is_refrigeration)
 
     assert float(kinks.maximum_duty.value) == pytest.approx(most)
+
+
+def test_the_option_leaves_a_machine_the_vertical_curve():
+    # The guide says that the option does not change what a machine is offered.
+    # With the vertical curve on, it gave the one of direct heat transfer.
+    def offered(assisted):
+        problem = _problem(
+            DIRECT_VERTICAL_GCC_ENABLED=True, DIRECT_ASSISTED_HT_ENABLED=assisted
+        )
+        table = without_pocket_heat(problem.target.direct_heat_integration()).pt
+        rows = np.argsort(table[ProblemTableLabel.T])
+        return np.interp(
+            [205.0, 150.0, 105.0, 85.0, 70.0, 55.0, 30.0],
+            table[ProblemTableLabel.T][rows],
+            table[ProblemTableLabel.H_NET_A][rows],
+        )
+
+    assert offered(True) == pytest.approx(offered(False))

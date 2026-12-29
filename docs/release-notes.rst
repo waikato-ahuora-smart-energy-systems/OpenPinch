@@ -4,6 +4,19 @@ Pre-Release Notes
 Unreleased
 ----------
 
+Breaking changes and new refusals
+
+- A Carnot target takes ``second_law_efficiency`` (``HPR_ETA_II_CARNOT``), as
+  an argument, in ``cycle_options`` and in ``CarnotCycleOptions``. It took
+  ``compressor_efficiency`` and ``expander_efficiency`` instead and read
+  neither: 0.7 and 1.0 gave the same COP. Both are now refused, and so are
+  ``expander_efficiency`` and ``allow_integrated_expander`` for vapour
+  compression, whose cycles expand through a valve. The message says what to
+  give instead; a Brayton cycle keeps both efficiencies. An old option given as
+  ``None`` is left out. A design with ``heat_pump=`` refuses a wrong option
+  before it designs anything; a site took one for a machine size without a
+  network, and returned a design with no machine.
+
 Changed results
 
 - The dt_cont multiplier scales the approach of a machine, ``HPR_DT_CONT``,
@@ -18,7 +31,8 @@ Changed results
   pockets. They were offered the heat that a pocket gives and takes back, which
   nobody is billed for: on ``basic_pinch`` 1,235 kW where 750 is needed, and a
   Carnot heat pump cost 34.30 $/h, more than the 32.50 without one. It costs
-  26.43, as with the option off.
+  26.43, as with the option off. With ``DIRECT_VERTICAL_GCC_ENABLED`` on as well
+  they read the vertical curve, as they do with that option alone.
 - ``ORC_DT_CONT`` is 1 K by default, as ``HPR_DT_CONT`` is; it was 5 K. A
   Carnot-model ORC gives 87.2 kW for 82.6 on the packaged ``basic_pinch``
   and 2,846 kW for 2,529 on ``pulp_mill``. Set ``ORC_DT_CONT`` to 5 for the
@@ -96,9 +110,9 @@ Changed results
   steam the process drew without a machine, and one of cooling. Beside steam at
   70 and 20 $/MWh a heat pump that only reached the cheap steam was credited with
   the average, and a case it made dearer was returned as a saving. On the
-  packaged chocolate factory the Carnot heat pump target falls from 212.46 to
-  120.41 $/h and the refrigerator from 172.78 to 120.11 (134.53 without a
-  machine). Cases with one steam and one cooler hardly change.
+  packaged chocolate factory, with one level a side, the Carnot heat pump target
+  falls from 212.46 to 120.41 $/h and the refrigerator from 172.78 to 120.41
+  (134.53 without a machine). Cases with one steam and one cooler hardly change.
 - A refrigerator must serve only what is too cold for the case's cooling water
   and air, and takes warmer heat where that pays. One that costs more than the
   case's own cold utilities is returned, as its load was asked for, with a
@@ -106,14 +120,15 @@ Changed results
   twice, so it takes longer.
 - A refrigerator rejects to the case's cooling water where that takes the heat,
   and to air what is too cold for it. It rejected to air only, so with
-  ``HPR_AMBIENT_AIR_ENABLED`` off a cold load had no refrigerator, whatever water
-  stood beside it: 400 kW cooled to 0 C now costs 12.10 $/h with water at 25 to
-  30 C, where a glycol at 40 $/MWh takes 16.00. The water keeps its own
-  ``dt_cont`` and ``HPR_DT_CONT``, its part of the condenser is sized against it,
-  ``hpr_details.Q_water_condenser`` gives its heat and ``hpr_external_utility``
-  counts it. A design case holds no ``ambient_sink`` stream for that heat, which
-  its cold utilities take. A cold utility that starts below 0 C and below
-  ``ENV_TEMPERATURE`` is no cooling water.
+  ``HPR_AMBIENT_AIR_ENABLED`` off a cold load had no refrigerator, whatever
+  water stood beside it: 400 kW cooled to 0 C now costs 12.10 $/h with water at
+  25 to 30 C, where a glycol at 40 $/MWh takes 16.00. The water keeps its own
+  ``dt_cont``, times its multiplier, and ``HPR_DT_CONT``, its part of the
+  condenser is sized against it, ``hpr_details.Q_water_condenser`` gives its
+  heat and ``hpr_external_utility`` counts it. A design case holds no
+  ``ambient_sink`` stream for that heat, which its cold utilities take. A cold
+  utility that starts below 0 C and below ``ENV_TEMPERATURE`` is no cooling
+  water.
 - The last step of a cascade Carnot refrigerator's search moves each level alone.
   Moving one moved every colder one with it, so the search could stop short:
   62.22 $/h where 60.29 is right on a process with loads at two levels.
@@ -726,13 +741,6 @@ Plots, reports and the summary
 Breaking changes and new refusals
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-- A Carnot target takes ``second_law_efficiency`` (``HPR_ETA_II_CARNOT``), as
-  an argument, in ``cycle_options`` and in ``CarnotCycleOptions``. It took
-  ``compressor_efficiency`` and ``expander_efficiency`` instead and read
-  neither: 0.7 and 1.0 gave the same COP. Both are now refused, and so are
-  ``expander_efficiency`` and ``allow_integrated_expander`` for vapour
-  compression, whose cycles expand through a valve. The message says what to
-  give instead; a Brayton cycle keeps both efficiencies.
 - ``maximum_restarts``, ``HprSearchLimits(restarts=...)``,
   ``HPR_MAX_MULTISTART``, ``HPR_SEARCH_SEED`` and ``HPR_BB_MINIMISER`` given
   in a call to a cascade vapour compression, VC+MVR or refrigeration target

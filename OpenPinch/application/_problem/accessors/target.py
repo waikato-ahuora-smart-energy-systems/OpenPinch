@@ -418,12 +418,15 @@ def _hpr_models(
 
 def _refusing_unused(options_model):
     """A target method that refuses the options its cycle never read, with
-    the message ``options_model`` gives for them in ``cycle_options``."""
+    the message ``options_model`` gives for them in ``cycle_options``. One
+    given as ``None`` is left out, as it is there."""
 
     def decorate(method):
         @wraps(method)
         def call(self, **arguments):
             options_model.refuse_unused(arguments)
+            for name in options_model.unused_options:
+                arguments.pop(name, None)
             return method(self, **arguments)
 
         return call

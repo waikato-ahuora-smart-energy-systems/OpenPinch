@@ -127,7 +127,7 @@ HPR_LOAD_DUTY,hpr,guide,guides/heat-pump-workflows.rst
 HPR_LOAD_PERIOD_VALUES,hpr,guide,guides/heat-pump-workflows.rst
 HPR_MULTIPERIOD_OPTIMIZATION_ENABLED,hpr,notebook,10_multiperiod_heat_pumps.ipynb
 HPR_ENFORCE_HEATING_DUTY,hpr,guide,fundamentals/heat-pump-and-refrigeration-methods.rst
-HPR_OBJECTIVE,hpr,notebook,23_prices_objectives_and_carbon.ipynb
+HPR_OBJECTIVE,hpr,notebook,09_vapour_compression.ipynb
 HPR_CAPITAL_BUDGET,hpr,notebook,23_prices_objectives_and_carbon.ipynb
 HPR_TURNDOWN_DUTY,hpr,guide,guides/heat-pump-workflows.rst
 HPR_TURNDOWN_PRESSURE_RATIO,hpr,guide,guides/heat-pump-workflows.rst

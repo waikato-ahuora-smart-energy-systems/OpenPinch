@@ -194,11 +194,17 @@ def without_pocket_heat(target):
 
     With assisted heat transfer (``DIRECT_ASSISTED_HT_ENABLED``) its curve and
     profiles hold the heat that a pocket gives and takes back. Nobody is billed
-    for that heat, so a machine is offered the curve without pockets instead."""
-    if not target.config.direct.assisted_ht_enabled:
+    for that heat, so a machine is offered the curve without pockets instead, or
+    the vertical one where that is on."""
+    direct = target.config.direct
+    if not direct.assisted_ht_enabled:
         return target
     pt = deepcopy(target.pt)
-    pt[ProblemTableLabel.H_NET_A] = pt[ProblemTableLabel.H_NET_NP]
+    pt[ProblemTableLabel.H_NET_A] = pt[
+        ProblemTableLabel.H_NET_V
+        if direct.vertical_gcc_enabled
+        else ProblemTableLabel.H_NET_NP
+    ]
     pt.update(
         **get_seperated_gcc_heat_load_profiles(
             T_col=pt[ProblemTableLabel.T], H_net=pt[ProblemTableLabel.H_NET_A]

@@ -566,3 +566,20 @@ def test_a_saved_request_that_left_a_refused_option_unset_still_loads(options_mo
     saved = {**options_model().model_dump(), "expander_efficiency": None}
 
     assert options_model.model_validate(saved) == options_model()
+
+
+@pytest.mark.parametrize(
+    ("method", "name"),
+    [
+        ("carnot_heat_pump", "compressor_efficiency"),
+        ("carnot_refrigeration", "expander_efficiency"),
+        ("vapour_compression_heat_pump", "allow_integrated_expander"),
+    ],
+)
+def test_a_named_method_takes_a_refused_option_left_unset(monkeypatch, method, name):
+    # A caller that forwards its own unset defaults, as cycle_options allows.
+    call = _captured(
+        monkeypatch, lambda problem: getattr(problem.target, method)(**{name: None})
+    )
+
+    assert call["surface"] == method

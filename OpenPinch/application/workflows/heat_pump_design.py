@@ -25,6 +25,7 @@ from ...analysis.heat_exchanger_networks.reporting.ranking import (
 from ...analysis.heat_exchanger_networks.solver.arrays import heat_pump_stream_roles
 from ...analysis.heat_pumps.common.prices import drawn_emission_factor
 from ...analysis.heat_pumps.common.prices import drawn_price as _drawn_price
+from ...analysis.heat_pumps.cycles.registry import cycle_spec
 from ...analysis.heat_pumps.design_point import design_point, period_points
 from ...analysis.machine_approach import machine_multiplier
 from ...analysis.targeting.utilities import accounted_emission_factor
@@ -509,7 +510,11 @@ def heat_pump_request(heat_pump) -> dict[str, Any]:
             + ", ".join(_REQUEST_KEYS)
             + "."
         )
-    return {"cycle": "carnot"} | dict(heat_pump)
+    request = {"cycle": "carnot"} | dict(heat_pump)
+    # Refused here: a site design takes a refused target for a size that has no
+    # network, and leaves the machine out.
+    cycle_spec(request["cycle"]).to_configuration(request.get("cycle_options"))
+    return request
 
 
 # The shares of its full load a utility heat pump is tried at without a
