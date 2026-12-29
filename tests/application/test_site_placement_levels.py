@@ -237,6 +237,29 @@ def test_a_region_tries_its_levels_by_what_its_sites_buy_and_raise():
     assert together.cold_duties == pytest.approx((0.0, 1000.0))
 
 
+def test_levels_on_a_region_are_tried_by_the_regions_own_target(monkeypatch):
+    # Also where each site is one process: only the target of a region says
+    # whether its sites share heat, so no trial may pool them by itself.
+    problem = _region(
+        {
+            "SA": [_stream("A1", 230.0, 215.0, 1000.0)],
+            "SB": [_stream("B1", 150.0, 185.0, 1000.0)],
+        }
+    )
+    ran = []
+    target = placement.indirect_heat_integration_service
+
+    def spy(zone, *args, **kwargs):
+        ran.append(zone.name)
+        return target(zone, *args, **kwargs)
+
+    monkeypatch.setattr(placement, "indirect_heat_integration_service", spy)
+
+    _tried(problem, (200.0, 118.0))
+
+    assert ran == ["Site"]
+
+
 def test_a_regions_curve_draws_what_the_processes_of_its_sites_need():
     # The curve checks each trial against the second law. The region's target
     # draws what its sites buy, 1,000 kW at 240 degC here, so nearly every
@@ -294,7 +317,7 @@ def test_a_regions_levels_may_sit_where_a_site_that_serves_itself_needs_them():
 
 @pytest.mark.parametrize(
     ("processes", "options", "limit"),
-    [(2, None, 1000), (2, {"evaluation_limit": 5000}, 5000), (1, None, 5000)],
+    [(2, None, 1000), (2, {"evaluation_limit": 5000}, 5000), (1, None, 1000)],
 )
 def test_a_region_of_sites_searches_with_a_smaller_budget(processes, options, limit):
     # A trial there runs the target of every site, about 0.1 s against 0.005.

@@ -70,10 +70,10 @@ isothermal and zero sensible levels on each side. The small search budget in
 defaults (500 iterations, 5000 evaluations) take about a minute per call
 (``utility_placement(isothermal=2)`` on ``basic_pinch.json`` took 12 s on an
 Apple M3 Max, macOS, Python 3.14, on 2026-12-08 and again on 2026-12-13).
-On a Region, Community or outer Site whose sites have several processes the
-default is 1000 evaluations, since each trial runs the target of every site:
-two sites of two processes took 45 s there on 2026-12-29, and 1000 evaluations
-ended within 0.6 % of 5000 with two and with four levels. Give
+On a Region, Community or outer Site that holds sites the default is 1000
+evaluations, since each trial runs the target of every site: two sites of two
+processes took 45 s there on 2026-12-29, and 1000 evaluations ended within
+0.6 % of 5000 with two and with four levels. More zones take longer. Give
 ``evaluation_limit`` to search longer.
 With one run and one candidate this example has a single task, so it always
 runs serially. When a larger budget gives several tasks, worker processes are
@@ -155,11 +155,11 @@ let down to colder ones, and a duty limit holds once for the whole site. With
 levels at 185 and 110 degC, a process that raises 1,000 kW on the upper one,
 400 kW used there and 1,500 kW needed on the lower one, the site buys 900 kW.
 
-On a Region, Community or outer Site whose sites have several processes, each
-set of levels is tried on every site and on the zone above them, as the
-indirect target settles them. The processes of a site meet through the levels
-only: with levels at 240 and 40 degC, heat leaving one process at 230 degC does
-not reach another that needs 100. The levels may sit anywhere a process of any
+On a Region, Community or outer Site that holds sites, each set of levels is
+tried on every site and on the zone above them, as the indirect target settles
+them. The processes of a site meet through the levels only: with levels at 240
+and 40 degC, heat leaving one process at 230 degC does not reach another that
+needs 100. The levels may sit anywhere a process of any
 site needs or gives heat, also where that site serves itself.
 
 Every placed level carries the temperature contribution ``THERMAL_DT_CONT``

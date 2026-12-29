@@ -133,7 +133,8 @@ Utility placement
   zone's own target, so the returned case buys and rejects what that target
   says: 4,250 and 3,100 kW for two sites of two processes. A trial takes about
   0.1 s, so the default ``evaluation_limit`` is 1,000 there (5,000 elsewhere).
-  Where each site has one process nothing changes.
+  Where each site has one process the answer stays, but the search takes longer:
+  only the target of the zone says what its sites share.
 - A set of levels on a site is no longer refused for the rounding of the site's
   own duties, up to 0.0002 % of them, which refused 20 to 40 % of the good sets
   on the packaged sites.

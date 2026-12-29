@@ -122,12 +122,9 @@ def _clone_zone_tree_for_target_replay(
 
 
 def _settles_its_own_zones(zone: Zone) -> bool:
-    """Whether a target above ``zone`` takes what its zones buy and raise
-    between them, not its streams: a Site, Community or Region of several."""
-    if zone.type in {ZoneType.P.value, ZoneType.UO.value}:
-        return False
-    children = zone.subzones.values()
-    return len(children) > 1 or any(map(_settles_its_own_zones, children))
+    """Whether ``zone`` is a Site, Community or Region: only the target above
+    it says what it shares with the zones beside it."""
+    return zone.type not in {ZoneType.P.value, ZoneType.UO.value}
 
 
 def _trading_zones(zone: Zone) -> tuple[Zone, ...]:
@@ -137,7 +134,7 @@ def _trading_zones(zone: Zone) -> tuple[Zone, ...]:
         part
         for child in zone.subzones.values()
         for part in (
-            _trading_zones(child) if _settles_its_own_zones(child) else (child,)
+            (_settles_its_own_zones(child) and _trading_zones(child)) or (child,)
         )
     )
 
