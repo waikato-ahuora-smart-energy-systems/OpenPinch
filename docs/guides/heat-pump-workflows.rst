@@ -126,50 +126,62 @@ flattening kink ends a steep cold tail). Pass one as
 Heat pumps have no penalty requiring them to consume all low-grade heat.
 Refrigeration retains a feasibility term for unserved selected cooling.
 
-HPR utilities are priced relative to the HPR electricity price
-(``COSTING_HPR_ELE_PRICE``, default $100/MWh):
+A machine is searched at the bill it causes. Every candidate is charged what
+its finished target costs: electricity at ``COSTING_HPR_ELE_PRICE`` (default
+$100/MWh), and the heating and cooling it leaves at the price of the case's own
+utility that serves each level. So:
 
-- External heating costs the price of the hot utility the zone's direct
-  integration target draws (weighted by its duty in the target's period),
-  over the electricity price; ``COSTING_HPR_PRICE_RATIO_HEAT_TO_ELE``
-  overrides that ratio when set. A heat pump that cannot beat the steam it
-  saves at the steam's own price is no target.
-- Ambient air supplies heat for free and takes heat at the cooling water
-  price: heat rejected to air ends at ambient, so it is charged as cooling
-  water is. It supplies and takes heat inside each HPR cascade, as
-  far as its temperature allows: ``ENV_TEMPERATURE`` (default 15 °C) with a
-  ``dt_cont`` of ``HPR_DT_ENV_CONT`` (default 10 K), so a machine stands off
-  air by that and ``HPR_DT_CONT`` together (11 K by default). Set
-  ``HPR_AMBIENT_AIR_ENABLED`` to ``False`` when air is not available as a heat
-  source or sink. No air is then placed, results report zero ambient duty and
-  add no ``AIR`` streams, and cooling water still applies.
-- The heat a machine's condensers reject to air is billed by its duty on the
-  case's cooling water or air, whatever temperature that utility returns at.
-  It is part of ``cold_utility_target``.
-- Cooling water takes heat at ``COSTING_HPR_COOLING_WATER_TEMPERATURE``
-  (default 25 °C) plus ``COSTING_HPR_COOLING_WATER_DT_MIN`` (default 5 K) and
-  costs what the case's cooling costs: the price and emission factor of the
-  cold utility that rejects heat to ambient (the one that sets the cooling
-  price, named in ``provenance.effective_settings["AMBIENT_SINK"]``), so a
-  target's ``hpr_operating_cost`` is its ``utility_cost`` over the year and
+- Heat counts at the price of the steam it relieves. Beside a dear steam at
+  $70/MWh and a cheap one at $20, a condenser that only reaches the cheap one
+  saves $20. A heat pump that cannot beat the utilities it saves is no target.
+- Cooling is the case's own too. A refrigerator must serve what is too cold for
+  cooling water and air; warmer heat it takes only where that pays.
+- The heat condensers reject to air is billed by its duty on the case's cooling
+  water or air, whatever temperature that utility returns at. It is part of
+  ``cold_utility_target``.
+- A cooler with a ``maximum_heat_flow`` sets the price of cooling while the case,
+  with its machine, needs no more than that. Beyond it the next cooler does (see
+  :doc:`input-formats-and-validation`).
+- A target's ``hpr_operating_cost`` is its ``utility_cost`` over the year, and
   its ``hpr_emissions`` its ``utility_emissions``.
-  ``COSTING_HPR_PRICE_RATIO_COOLING_WATER_TO_ELE`` (a ratio to
-  ``COSTING_HPR_ELE_PRICE``, before carbon) and
-  ``COSTING_HPR_COOLING_WATER_EMISSION_FACTOR`` override them when set.
-- Cooling below cooling water uses a default refrigeration utility. It
-  evaporates ``COSTING_HPR_REFRIGERATION_DT`` (default 5 K) below the
-  minimum shifted temperature of the targeted zone's problem table, rejects
-  heat at the cooling-water level and runs at
-  ``COSTING_HPR_REFRIGERATION_ETA_II`` (default 0.4) of the Carnot COP. Its
-  price is the larger of electricity divided by that COP and the cooling-water
-  price ratio, and it falls back to the cooling-water ratio when the
-  condensing temperature does not exceed the evaporating temperature.
+
+``COSTING_HPR_PRICE_RATIO_HEAT_TO_ELE`` sets one price for all hot utility, and
+``COSTING_HPR_PRICE_RATIO_COOLING_WATER_TO_ELE`` (before carbon) and
+``COSTING_HPR_COOLING_WATER_EMISSION_FACTOR`` those of cooling water and air, as
+ratios to ``COSTING_HPR_ELE_PRICE``. When set they replace the case's prices in
+the search, not in the target's ``utility_cost``.
+
+A refrigerator asked for by its load is returned even where the case's own cold
+utilities cost less: the cheapest one that serves the whole load, with a warning
+that gives the bill with it and without it. The second call above does so on
+``basic_pinch``: 36.41 $/h with it and 32.50 without.
+
+Ambient air supplies heat to a machine for free and takes its heat at the price
+of the case's cooling, as far as its temperature allows: ``ENV_TEMPERATURE``
+(default 15 °C) with a ``dt_cont`` of ``HPR_DT_ENV_CONT`` (default 10 K), so a
+machine stands off air by that and ``HPR_DT_CONT`` together (11 K by default). It
+serves the machine only; the process beside it keeps to the case's utilities. Set
+``HPR_AMBIENT_AIR_ENABLED`` to ``False`` when air is not available as a heat
+source or sink. No air is then placed, results report zero ambient duty and add
+no ``AIR`` streams.
+
+A target of a bare heating and cooling profile has no utilities of its own. Its
+heat costs what electricity does, or the set ratio, and its cooling:
+
+- cooling water takes heat at ``COSTING_HPR_COOLING_WATER_TEMPERATURE``
+  (default 25 °C) plus ``COSTING_HPR_COOLING_WATER_DT_MIN`` (default 5 K), at the
+  set ratio or for free;
+- below it a default refrigeration utility evaporates
+  ``COSTING_HPR_REFRIGERATION_DT`` (default 5 K) below the profile's lowest
+  temperature, rejects heat at the cooling-water level and runs at
+  ``COSTING_HPR_REFRIGERATION_ETA_II`` (default 0.4) of the Carnot COP. It costs
+  electricity over that COP, and never less than cooling water.
 
 Four fields of a target say where this heat goes, in kW:
 
 - ``hpr_ambient_hot``: heat the machine takes from ambient air;
-- ``hpr_ambient_cold``: heat it and the process beside it reject to ambient
-  air, zero when ``HPR_AMBIENT_AIR_ENABLED`` is ``False``;
+- ``hpr_ambient_cold``: heat it rejects to ambient air, zero when
+  ``HPR_AMBIENT_AIR_ENABLED`` is ``False``;
 - ``hpr_external_utility``: hot utility and refrigeration still bought, and
   cooling water where the model uses it in place of air;
 - ``hpr_utility_total``: the machine's work, the external utility and the heat

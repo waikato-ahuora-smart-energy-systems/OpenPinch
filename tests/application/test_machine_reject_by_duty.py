@@ -141,22 +141,26 @@ def test_a_reject_beyond_every_limit_goes_to_the_default_cooler_of_the_case():
 
 
 def test_the_warning_names_the_default_cooler_that_takes_the_reject(given_design):
-    # The default CU of this case is priced as refrigeration, for its 1,000 kW
-    # of heat below the water. Beyond the water the reject goes to a cooler at
-    # ambient, CU_1, which the warning called CU.
+    # Without the machine the water takes all the heat and the default CU of this
+    # case is priced as refrigeration. The machine takes the case beyond the
+    # water's limit: the CU then sets the cooling price at its own 100 $/MWh, as
+    # in a case that needs that much by itself, and takes the reject. No second
+    # cooler, CU_1, is made for it.
     given_design(_AT_AMBIENT)
     source = _problem(_stream("Hot load", 60, 90, 500)).to_problem_json()
     source["utilities"][1]["maximum_heat_flow"] = {"value": 1050, "unit": "kW"}
     problem = PinchProblem(source=source, project_name="chiller")
 
-    with pytest.warns(UserWarning, match="default cold utility CU_1 at") as caught:
+    with pytest.warns(UserWarning, match="default cold utility CU at") as caught:
         target = problem.target.carnot_refrigeration(**_WHOLE)
 
-    booked = _duties(target)["CU_1"]
+    duties = _duties(target)
+    booked = duties["CU"]
+    assert "CU_1" not in duties
     assert booked == pytest.approx(1000.0 + target.hpr_work - 1050.0, abs=1e-3)
     assert any(
         f"{booked:.6g} kW" in str(warning.message)
-        and "default cold utility CU_1 at" in str(warning.message)
+        and "default cold utility CU at" in str(warning.message)
         for warning in caught
     )
 
@@ -238,6 +242,90 @@ def test_an_evaporator_is_drawn_where_it_cools_the_process(given_design):
     top = float(target.pt[ProblemTableLabel.T][heat == heat.max()].min())
     evaporator = float(target.hpr_details.T_evap[0])
     assert top == pytest.approx(evaporator + 4.0, abs=1e-4)
+
+
+def test_the_residual_record_holds_the_cooling_the_case_needs(given_design):
+    # The process's 1,500 kW and the machine's work, more than the water's 1,400.
+    # The profile alone leaves out what the condensers reject to ambient, so the
+    # residual case, which holds the water's limit against it, saw too little.
+    given_design((0.7, 0.2, 0.7))
+    problem = PinchProblem(
+        source={
+            "streams": [
+                _stream("Wash", 70, 45, 1000),
+                _stream("Chilled load", 10, 5, 500),
+                _stream("Heated load", 75, 95, 900),
+            ],
+            "utilities": [
+                _utility("Steam", "Hot", 200, 199.9, 40),
+                _utility("CW", "Cold", 20, 25, 5) | {"maximum_heat_flow": 1400},
+                _utility("Brine", "Cold", -5, 0, 60),
+            ],
+            "options": {"COSTING_HPR_ELE_PRICE": 100},
+        },
+        project_name="limited water",
+    )
+    target = problem.target.carnot_refrigeration(**_WHOLE)
+
+    cooling = sum(float(u.heat_flow[0]) for u in target.cold_utilities)
+    assert cooling > 1400.0
+    assert target.hpr_residual.cooling_need == pytest.approx(cooling)
+
+
+def test_the_residual_case_prices_brine_as_the_target_does(given_design):
+    # The target's machine takes the case beyond the water's 1,400 kW, so its
+    # brine's heat leaves at the default cooler's 100 $/MWh and the brine costs
+    # 220 $/MWh. The residual case, which saw room beside the water, asked 68.
+    given_design((0.7, 0.2, 0.7))
+    problem = PinchProblem(
+        source={
+            "streams": [
+                _stream("Wash", 70, 45, 1000),
+                _stream("Chilled load", 10, 5, 500),
+                _stream("Heated load", 75, 95, 900),
+            ],
+            "utilities": [
+                _utility("Steam", "Hot", 200, 199.9, 40),
+                _utility("CW", "Cold", 20, 25, 5) | {"maximum_heat_flow": 1400},
+                _utility("Brine", "Cold", -5, 0, 60),
+            ],
+            "options": {"COSTING_HPR_ELE_PRICE": 100},
+        },
+        project_name="limited water",
+    )
+    target = problem.target.carnot_refrigeration(**_WHOLE)
+
+    residual = problem.residual_utility(base_target=target)
+
+    left = residual.target.direct_heat_integration()
+    electricity = target.hpr_work * 100 / 1000
+    assert left.utility_cost + electricity == pytest.approx(
+        target.utility_cost, abs=1e-4
+    )
+
+
+def test_a_residual_case_buys_at_the_processs_levels_not_the_machines(given_design):
+    # The profile runs on to the machine's evaporator, colder than any heat left:
+    # a default cooler placed there is refrigeration, 67.84 $/h for 53.59.
+    given_design((0.2, 0.1, 0.6))
+    problem = PinchProblem(
+        source={
+            "streams": [_stream("Product", 60, 22, 7600), _stream("Feed", 80, 95, 400)],
+            "utilities": [
+                _utility("Steam", "Hot", 200, 199.9, 40),
+                _utility("CW", "Cold", 20, 30, 5),
+            ],
+            "options": {"COSTING_HPR_ELE_PRICE": 100},
+        },
+        project_name="warm product",
+    )
+    machine = problem.target.carnot_heat_pump(**_WHOLE)
+
+    residual = problem.residual_utility(base_target=machine)
+
+    left = residual.target.direct_heat_integration()
+    electricity = machine.hpr_work * 100 / 1000
+    assert left.utility_cost + electricity == pytest.approx(machine.utility_cost)
 
 
 def test_the_residual_case_bills_what_the_target_does(given_design):

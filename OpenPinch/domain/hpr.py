@@ -71,6 +71,9 @@ class HPRResidualData(StrictFrozenModel):
     # Heat (kW) the condensers reject to ambient. The profile leaves it out:
     # it is booked by duty on the utility that rejects heat to ambient.
     rejected: float = Field(default=0.0, ge=0)
+    # The cooling (kW) the case needs with the machine, which a cooler's limit
+    # is held against; None where no limit makes it matter.
+    cooling_need: float | None = Field(default=None, ge=0)
 
     @model_validator(mode="after")
     def _validate_physical_grid(self):

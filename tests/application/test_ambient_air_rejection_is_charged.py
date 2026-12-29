@@ -12,65 +12,77 @@ from __future__ import annotations
 import pytest
 
 from OpenPinch import PinchProblem
+from tests.support.search import give_heat_pump_design
 
 # A refrigerator rejecting to air lifts further than HPR_MAX_CARNOT_LIFT
 # (140 K); these check how that heat is charged.
 pytestmark = pytest.mark.carnot_lift_unlimited
 
-_SHORT = {"maximum_restarts": 0, "maximum_evaluations": 1}
+_WHOLE = {"load_fraction": 1.0, "condensers": 1, "evaporators": 1}
 
 
-def test_the_objective_charges_heat_rejected_to_air_as_cooling_water():
+def _chiller() -> PinchProblem:
+    """1,000 kW of chilling and 500 of heating by steam, at 40 % of
+    electricity's 100 $/MWh; cooling water costs 2.5 % of it."""
+
+    def stream(name, supply, target, duty):
+        ends = {"t_supply": supply, "t_target": target}
+        return {"zone": "Plant", "name": name, "heat_flow": duty, "dt_cont": 2} | ends
+
+    def utility(name, kind, supply, target, price):
+        ends = {"t_supply": supply, "t_target": target}
+        return {"name": name, "type": kind, "price": price, "dt_cont": 1} | ends
+
+    return PinchProblem(
+        source={
+            "streams": [
+                stream("Chilled load", 12, 7, 1000),
+                stream("Hot load", 60, 90, 500),
+            ],
+            "utilities": [
+                utility("Steam", "Hot", 200, 199.9, 40),
+                utility("CW", "Cold", 20, 30, 5),
+            ],
+            "options": {
+                "HPR_AMBIENT_AIR_ENABLED": True,
+                "COSTING_HPR_CAPITAL_RECOVERY_ENABLED": False,
+                "COSTING_HPR_ELE_PRICE": 100.0,
+                "COSTING_ANNUAL_OP_TIME": 8000.0,
+                "COSTING_HPR_PRICE_RATIO_COOLING_WATER_TO_ELE": 0.025,
+            },
+        },
+        project_name="chiller",
+    )
+
+
+def _bought(target) -> float:
+    """Its work, heat to air and steam, in kW of electricity."""
+    rejected, steam = target.hpr_details.Q_amb_cold, target.hot_utility_target
+    assert rejected > 1000.0
+    return target.hpr_work + 0.025 * rejected + 0.4 * steam
+
+
+def test_the_objective_charges_heat_rejected_to_air_as_cooling_water(monkeypatch):
     """The objective (power-equivalent per kW targeted) priced the work and
     left the heat this design rejects to air free; it is charged at the
     cooling water's price ratio, as rejection to ambient is."""
-    target = PinchProblem("basic_pinch.json").target.carnot_heat_pump(
-        load_fraction=1.0,
-        condensers=1,
-        evaporators=1,
-        options={
-            "HPR_AMBIENT_AIR_ENABLED": True,
-            "COSTING_HPR_PRICE_RATIO_COOLING_WATER_TO_ELE": 0.025,
-        },
-        **_SHORT,
-    )
+    give_heat_pump_design(monkeypatch, (0.88, 0.28, 0.61))
 
-    details = target.hpr_details
-    assert details.Q_amb_cold > 1.0
-    expected = (details.w_net + 0.025 * details.Q_amb_cold) / target.hpr_load.selected
-    assert details.obj == pytest.approx(expected, rel=1e-6)
+    target = _chiller().target.carnot_refrigeration(**_WHOLE)
+
+    assert target.hpr_details.obj == pytest.approx(_bought(target) / 1000.0, rel=1e-6)
 
 
-def test_a_vapour_compression_target_pays_to_reject_heat_to_air():
+def test_a_vapour_compression_target_pays_to_reject_heat_to_air(monkeypatch):
     """A vapour compression target's operating cost was its electricity
     alone with heat rejected to air; that heat is charged at the cooling
     water's price, the electricity price times its ratio."""
-    target = PinchProblem("basic_pinch.json").target.vapour_compression_heat_pump(
-        refrigerants=["Water"],
-        load_fraction=0.25,
-        condensers=1,
-        evaporators=1,
-        maximum_evaluations=10,
-        options={
-            "HPR_AMBIENT_AIR_ENABLED": True,
-            "COSTING_HPR_CAPITAL_RECOVERY_ENABLED": False,
-            "HPR_MAX_PRESSURE_RATIO": 1e6,
-            "HPR_SCREEN_MIN_SUCTION_PRESSURE": 0.0,
-            "COSTING_HPR_ELE_PRICE": 100.0,
-            "COSTING_ANNUAL_OP_TIME": 8000.0,
-            "COSTING_HPR_PRICE_RATIO_COOLING_WATER_TO_ELE": 0.025,
-            "COSTING_HPR_PRICE_RATIO_HEAT_TO_ELE": 0.3,
-        },
+    give_heat_pump_design(monkeypatch, (0.77, 0.4, 0.31, 1.0, 0.0))
+
+    target = _chiller().target.vapour_compression_refrigeration(
+        refrigerants=["Ammonia"], **_WHOLE
     )
 
-    details = target.hpr_details
-    assert details.Q_amb_cold > 1.0
-    # The heating outside the 25 % target (562.5 of basic_pinch's 750 kW) is
-    # hot utility in every design and is priced too (review finding 29).
-    untargeted = 750.0 - target.hpr_load.selected
-    electricity_air_and_heat = (
-        details.w_net + 0.025 * details.Q_amb_cold + 0.3 * (details.Q_ext + untargeted)
-    )
     assert float(target.hpr_operating_cost.to("$/y").value) == pytest.approx(
-        electricity_air_and_heat * 100.0 * 8000.0 / 1000.0, rel=1e-6
+        _bought(target) * 100.0 * 8000.0 / 1000.0, rel=1e-6
     )

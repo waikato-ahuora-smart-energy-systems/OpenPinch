@@ -92,41 +92,7 @@ def drawn_emission_factor(utilities, weights=None, carbon_price: float = 0.0) ->
     return 0.0 if cheapest is None else cheapest[1]
 
 
-def period_heat_price(
-    base_target, period_idx: int, periods: int, carbon_price: float = 0.0
-) -> float | None:
-    """The price ($/MWh) of the hot utility ``base_target`` draws in its
-    period ``period_idx`` of ``periods``: the heat a heat pump displaces
-    (review finding 28), its carbon at ``carbon_price`` priced in."""
-    weights = None
-    if periods > 1:
-        weights = tuple(1.0 if n == period_idx else 0.0 for n in range(periods))
-    return drawn_price(
-        getattr(base_target, "hot_utilities", None),
-        weights=weights,
-        carbon_price=carbon_price,
-    )
-
-
-def period_heat_emission_factor(
-    base_target, period_idx: int, periods: int, carbon_price: float = 0.0
-) -> float:
-    """The emission factor (kg CO2/kWh) of the hot utility ``base_target``
-    draws in its period ``period_idx`` of ``periods``, falling back as
-    ``period_heat_price`` does at ``carbon_price``."""
-    weights = None
-    if periods > 1:
-        weights = tuple(1.0 if n == period_idx else 0.0 for n in range(periods))
-    return drawn_emission_factor(
-        getattr(base_target, "hot_utilities", None),
-        weights=weights,
-        carbon_price=carbon_price,
-    )
-
-
 __all__ = [
     "drawn_emission_factor",
     "drawn_price",
-    "period_heat_emission_factor",
-    "period_heat_price",
 ]

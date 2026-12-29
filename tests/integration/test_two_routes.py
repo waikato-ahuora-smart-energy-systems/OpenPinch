@@ -188,7 +188,10 @@ def test_a_target_and_a_pinch_design_buy_the_same_heat(utilities, duties, bill):
 _LIFT = [_stream("H", 60.0, 50.0, 1000.0), _stream("C", 90.0, 95.0, 800.0)]
 _BOIL = [_stream("H", 100.0, 99.9, 1500.0), _stream("C", 125.0, 130.0, 1600.0)]
 _CHILL = [_stream("H", 12.0, 7.0, 1000.0), _stream("C", 60.0, 90.0, 500.0)]
+_LIFT_AND_BOIL = [*_LIFT, _stream("D", 150.0, 155.0, 800.0)]
 _STEAM = _utility("Steam", "Hot", 160.0, 159.9, 40.0, emission_factor=0.2)
+_DEAR_STEAM = _utility("HPS", "Hot", 200.0, 199.9, 70.0, emission_factor=0.25)
+_CHEAP_STEAM = _utility("LPS", "Hot", 110.0, 109.9, 20.0, emission_factor=0.2)
 _WATER = _utility("CW", "Cold", 20.0, 25.0, 5.0)
 _BRINE = _utility("Brine", "Cold", -5.0, 0.0, 60.0)
 _ONE_STAGE = {"condensers": 1, "evaporators": 1}
@@ -246,6 +249,25 @@ _MACHINES = [
         (0.2563, 0.4, 0.6935, 1.0, 0.0),
         0.05,
         id="ammonia refrigerator",
+    ),
+    # The cheap steam, which the condenser relieves, and the dear one it leaves.
+    pytest.param(
+        "carnot_heat_pump",
+        _ONE_STAGE,
+        _LIFT_AND_BOIL,
+        [_DEAR_STEAM, _CHEAP_STEAM, _WATER],
+        (0.12, 0.76, 0.94),
+        0.0,
+        id="heat pump beside two steams",
+    ),
+    pytest.param(
+        "carnot_heat_pump",
+        {"condensers": 2, "evaporators": 2, "is_cascade_cycle": False},
+        _LIFT_AND_BOIL,
+        [_DEAR_STEAM, _CHEAP_STEAM, _WATER],
+        (0.3, 0.42, 0.5, 0.3, 0.7, 0.7),
+        0.0,
+        id="parallel heat pumps beside two steams",
     ),
 ]
 
@@ -324,6 +346,48 @@ def test_a_machines_bill_is_the_process_with_its_streams_and_its_power(
     )
 
 
+@pytest.mark.parametrize(
+    ("site", "point", "electricity"),
+    [
+        pytest.param(False, (0.3, 0.2, 0.9), 30.0, id="process"),
+        pytest.param(True, (0.4, 0.2, 0.2), 10.0, id="site"),
+    ],
+)
+def test_a_shared_machine_is_chosen_on_the_bill_of_each_period(
+    given_design, site, point, electricity
+):
+    # The condenser heats the colder of two loads, or on a site its main, in
+    # place of steam at 20 $/MWh; the hotter one keeps the steam at 70. The
+    # second period has 60 % of the first one's duties.
+    given_design(point)
+    loads = (("H", 60.0, 50.0, 1200.0), ("C", 70.0, 75.0, 800.0))
+    streams = [
+        _stream(name, supply, target, {"values": [heat, 0.6 * heat], "unit": "kW"})
+        for name, supply, target, heat in (*loads, ("D", 150.0, 155.0, 800.0))
+    ]
+    steams = [
+        _utility("HPS", "Hot", 200.0, 199.9, 70.0),
+        _utility("LPS", "Hot", 100.0, 99.9, 20.0),
+    ]
+    problem = _problem(
+        streams,
+        [*steams, _WATER],
+        HPR_OBJECTIVE="total_annualised_cost",
+        HPR_MULTIPERIOD_OPTIMIZATION_ENABLED=True,
+        COSTING_HPR_ELE_PRICE=electricity,
+        PROBLEM_PERIOD_IDS=["full", "part"],
+    )
+
+    hours = problem.master_zone.config.costing.annual_op_time
+    for period in ("full", "part"):
+        machine = problem.target.carnot_heat_pump(
+            period_id=period, is_utility_heat_pump=site, **_ONE_STAGE
+        )
+        assert float(machine.hpr_operating_cost) / hours == pytest.approx(
+            float(machine.utility_cost), rel=1e-6
+        )
+
+
 @pytest.mark.parametrize("returns", [25.0, 30.0, 40.0])
 def test_a_refrigerators_bill_is_the_one_it_was_chosen_on(given_design, returns):
     # Water that returns warmer than the condenser left the heat to the brine,
@@ -338,6 +402,22 @@ def test_a_refrigerators_bill_is_the_one_it_was_chosen_on(given_design, returns)
     hours = problem.master_zone.config.costing.annual_op_time
     assert float(machine.utility_cost) == pytest.approx(
         float(machine.hpr_operating_cost) / hours, rel=1e-6
+    )
+
+
+def test_a_refrigerator_on_limited_water_is_chosen_on_its_bill(given_design):
+    # Water takes 600 of the 1,306 kW and the machine is chosen on that. The
+    # search had counted all the rest at the default cooler's price.
+    given_design((0.7, 0.4, 0.95))
+    water = _WATER | {"maximum_heat_flow": 600.0}
+
+    problem, machine = _machine_target(
+        "carnot_refrigeration", _ONE_STAGE, _CHILL, [_STEAM, water, _BRINE]
+    )
+
+    hours = problem.master_zone.config.costing.annual_op_time
+    assert float(machine.hpr_operating_cost) / hours == pytest.approx(
+        float(machine.utility_cost), rel=1e-6
     )
 
 

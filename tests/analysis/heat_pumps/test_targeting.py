@@ -91,7 +91,6 @@ def _make_base_utility_collections(
         ),
     ],
 )
-@pytest.mark.parametrize("is_direct", [True, False])
 def test_calc_heat_pump_and_refrigeration_cascade_branches(
     monkeypatch,
     q_amb_hot,
@@ -99,13 +98,11 @@ def test_calc_heat_pump_and_refrigeration_cascade_branches(
     expected_hot,
     expected_cold,
     expected_w_air,
-    is_direct,
 ):
     pt = ProblemTable(
         {
             ProblemTableLabel.T: [120.0, 60.0],
             ProblemTableLabel.H_NET_A: [1.0, 1.0],
-            ProblemTableLabel.H_NET_UT: [11.0, 11.0],
             ProblemTableLabel.H_NET_HOT: [2.0, 2.0],
             ProblemTableLabel.H_NET_COLD: [3.0, 3.0],
         }
@@ -156,14 +153,11 @@ def test_calc_heat_pump_and_refrigeration_cascade_branches(
         is_T_vals_shifted=True,
         is_heat_pumping=True,
         period_idx=0,
-        is_direct=is_direct,
     )
     assert isinstance(out, ProblemTable)
     np.testing.assert_allclose(out[ProblemTableLabel.H_NET_HOT], expected_hot)
     np.testing.assert_allclose(out[ProblemTableLabel.H_NET_COLD], expected_cold)
-    np.testing.assert_allclose(
-        out[ProblemTableLabel.H_NET_W_AIR], expected_w_air + (0 if is_direct else 10)
-    )
+    np.testing.assert_allclose(out[ProblemTableLabel.H_NET_W_AIR], expected_w_air)
 
 
 def test_calc_hpr_cascade_uses_shared_temperature_intervals_for_hpr_and_air(
@@ -265,7 +259,7 @@ def test_calc_hpr_cascade_aligns_air_profile_across_duplicate_temperatures(
     pt = ProblemTable(
         {
             ProblemTableLabel.T: [120.0, 90.0, 90.0, 60.0],
-            ProblemTableLabel.H_NET_UT: [11.0, 11.0, 11.0, 11.0],
+            ProblemTableLabel.H_NET_A: [11.0, 11.0, 11.0, 11.0],
             ProblemTableLabel.H_NET_HOT: [2.0, 2.0, 2.0, 2.0],
             ProblemTableLabel.H_NET_COLD: [3.0, 3.0, 3.0, 3.0],
         }
@@ -316,7 +310,6 @@ def test_calc_hpr_cascade_aligns_air_profile_across_duplicate_temperatures(
             hpr_cold_streams=StreamCollection(),
             amb_streams=ambient,
         ),
-        is_direct=False,
     )
 
     np.testing.assert_allclose(
@@ -501,6 +494,7 @@ def test_compute_indirect_hpr_uses_idx_not_period_id_for_utility_profile(monkeyp
             "cold_utilities": StreamCollection(),
             "hot_utility_target": 0.0,
             "cold_utility_target": 0.0,
+            "cooling_need": 0.0,
             "heat_recovery_target": 0.0,
             "heat_recovery_limit": None,
             "degree_of_int": None,
@@ -594,6 +588,7 @@ def test_indirect_hpr_load_uses_finite_utility_profile_when_base_target_has_nans
             "cold_utilities": StreamCollection(),
             "hot_utility_target": 0.0,
             "cold_utility_target": 0.0,
+            "cooling_need": 0.0,
             "heat_recovery_target": 0.0,
             "heat_recovery_limit": None,
             "degree_of_int": None,
@@ -771,7 +766,9 @@ def test_compute_direct_heat_pump_target_orchestrates_target_summary(
                 ProblemTableLabel.H_NET_HOT: [0.0, -40.0],
                 ProblemTableLabel.H_NET_COLD: [100.0, 0.0],
             }
-        )
+        ),
+        hot_utilities=StreamCollection(),
+        cold_utilities=StreamCollection(),
     )
     captured = {}
     hpr_result = SimpleNamespace(
@@ -824,6 +821,7 @@ def test_compute_direct_heat_pump_target_orchestrates_target_summary(
             "cold_utilities": StreamCollection(),
             "hot_utility_target": 0.0,
             "cold_utility_target": 0.0,
+            "cooling_need": 0.0,
             "heat_recovery_target": 0.0,
             "heat_recovery_limit": None,
             "degree_of_int": None,

@@ -8,6 +8,9 @@ import pytest
 from OpenPinch.analysis.settlement import (
     Demand,
     Main,
+    Side,
+    cheapest_first,
+    given_on_the_pinch_side,
     least_cost,
     least_site_cost,
     net_heat,
@@ -15,6 +18,95 @@ from OpenPinch.analysis.settlement import (
 
 _NOTHING = Demand(np.zeros((1, 1)), np.zeros(1), 0.0)
 _WATER = Main([(20.1, 20.0, 1.0)], 5.0, np.inf)
+
+
+def test_each_utility_in_turn_takes_the_most_that_fits():
+    # 800 of 1,600 kW are wanted below 100 degC, where the low steam gives its
+    # heat. It comes first, up to its limit, and the high steam serves the rest.
+    share_below = np.array([[0.0], [1.0]])
+    process = Demand(share_below, np.array([800.0]), 1600.0)
+
+    alone = cheapest_first(process, [1, 0], [np.inf, np.inf])
+    limited = cheapest_first(process, [1, 0], [np.inf, 500.0])
+
+    assert alone == pytest.approx([800.0, 800.0])
+    assert limited == pytest.approx([1100.0, 500.0])
+
+
+def test_a_sides_utility_serves_no_more_than_is_wanted_below_its_level():
+    # The demand rises evenly from none at 100 degC to 100 kW at 200, with no
+    # row at the low steam's 150: half of it lies below, the rest above.
+    pieces = [((150.0, 149.9, 1.0),), ((250.0, 249.9, 1.0),)]
+    no_limits, no_chillers = np.full(2, np.inf), np.zeros(2, dtype=bool)
+    side = Side(True, pieces, [0, 1], no_limits, no_chillers, None)
+
+    duties = side.duties(np.array([200.0, 100.0]), np.array([100.0, 0.0]))
+
+    assert duties == pytest.approx([50.0, 50.0])
+
+
+@pytest.mark.parametrize("is_hot", [True, False])
+def test_a_utility_at_one_temperature_gives_all_its_heat_beyond_it(is_hot):
+    # Steam, or outside air, given at exactly one temperature: 25 degC.
+    given = given_on_the_pinch_side(
+        np.array([35.0, 25.0, 15.0]), ((25.0, 25.0, 1.0),), is_hot, 1.0
+    )
+
+    assert given == pytest.approx([1.0, 0.0, 0.0] if is_hot else [0.0, 0.0, 1.0])
+
+
+def test_a_side_gives_up_some_of_its_cheapest_utility_for_a_sloping_one():
+    # Steam at 105 degC is the cheapest and could serve all of the 150 kW wanted
+    # below 130, but oil gives a twelfth of its heat there: each kW of steam less
+    # makes room for 12 of oil at 25 $/MWh in place of high steam at 60.
+    pieces = [((105.0, 104.9, 1.0),), ((240.0, 120.0, 1.0),), ((260.0, 259.9, 1.0),)]
+    no_limits, no_chillers = np.full(3, np.inf), np.zeros(3, dtype=bool)
+    costs = np.array([20.0, 25.0, 60.0])
+    side = Side(True, pieces, [0, 1, 2], no_limits, no_chillers, costs)
+    temperatures = np.array([240.0, 130.0, 105.0, 100.0])
+
+    duties = side.duties(temperatures, np.array([650.0, 150.0, 150.0, 0.0]))
+
+    # oil / 12 + steam = 150 and oil + steam = 650
+    assert duties == pytest.approx([1150.0 / 11.0, 6000.0 / 11.0, 0.0], abs=1e-6)
+
+
+def test_no_programme_is_solved_where_the_plain_order_must_cost_the_least(monkeypatch):
+    # Oil that cools from 120 to 80 degC gives half its heat above 100, where
+    # 200 kW are wanted: 400 kW, all it could give with nothing beside it. The
+    # one steam gives the rest, so no other order costs less. A search asks
+    # this of thousands of candidates.
+    def solved(*_args):
+        raise AssertionError("a programme was solved")
+
+    monkeypatch.setattr("OpenPinch.analysis.settlement.least_cost", solved)
+    side = Side(
+        is_hot=True,
+        pieces=[((120.0, 80.0, 1.0),), ((160.0, 159.9, 1.0),)],
+        order=[0, 1],
+        limits=np.full(2, np.inf),
+        chillers=np.zeros(2, dtype=bool),
+        costs=np.array([10.0, 50.0]),
+    )
+
+    duties = side.duties([150.0, 100.0, 60.0], [1000.0, 200.0, 0.0])
+
+    assert duties == pytest.approx([400.0, 600.0])
+
+
+def test_a_chiller_leaves_a_limited_coolers_rest_to_the_default():
+    # 85 kW are wanted above 15 degC and 10 below 5. Water takes 40 at its
+    # limit. Brine, at 30, takes the 15 that no water could, and not a share of
+    # the 40 that water without a limit would have taken.
+    water, brine = ((20.0, 25.0, 1.0),), ((-5.0, 0.0, 1.0),)
+    default = ((-300.0, -299.9, 1.0),)
+    limits, chillers = np.array([40.0, 30.0, np.inf]), np.array([False, True, False])
+    side = Side(False, [water, brine, default], [0, 1, 2], limits, chillers, None)
+    temperatures = np.array([100.0, 15.0, 5.0])
+
+    duties = side.duties(temperatures, np.array([0.0, 85.0, 95.0]))
+
+    assert duties == pytest.approx([40.0, 15.0, 40.0])
 
 
 def test_processes_that_exchange_no_heat_share_a_limit_at_the_least_cost():

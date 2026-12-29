@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import warnings
-from typing import Tuple
+from typing import NamedTuple, Tuple
 
 import numpy as np
 
@@ -19,7 +19,13 @@ from ...domain.problem_table import ProblemTable
 from ...domain.stream import Stream
 from ...domain.stream_collection import StreamCollection
 from ...domain.value import Value
-from ..settlement import Demand, Main, least_cost
+from ..settlement import (
+    Demand,
+    Main,
+    Side,
+    given_on_the_pinch_side,
+    refined,
+)
 from .cascade import get_utility_heat_cascade
 from .grand_composite import get_seperated_gcc_heat_load_profiles
 
@@ -488,93 +494,53 @@ def _calculate_assigned_utility_duties(
     idx: int | None,
     by_price: bool = True,
     carbon_price: float = 0.0,
-    limits: tuple[float, ...] | None = None,
 ) -> tuple[float, ...]:
     """Return ordered utility duties using the canonical targeting algorithm,
-    each within its ``limits`` (kW): by default its ``maximum_heat_flow``, and
-    for a chiller beside a limited cooler what no cooler could take if none
-    had a limit. A cooler at its limit leaves the rest to the other coolers
-    and the default CU (the user, 2026-12-27)."""
-    if limits is None:
-        limits = tuple(_limit(u, idx) for u in u_ls)
-        chillers = [(idx or 0) in getattr(u, CHILLER, ()) for u in u_ls]
-        coolers = [
-            np.inf if not chiller else limit
-            for limit, chiller in zip(limits, chillers, strict=True)
-        ]
-        if not is_hot_ut and any(chillers) and tuple(coolers) != limits:
-            needed = _calculate_assigned_utility_duties(
-                T_vals=T_vals,
-                H_vals=H_vals,
-                u_ls=u_ls,
-                pinch_row=pinch_row,
-                is_hot_ut=is_hot_ut,
-                is_real_temperatures=is_real_temperatures,
-                idx=idx,
-                by_price=by_price,
-                carbon_price=carbon_price,
-                limits=tuple(coolers),
-            )
-            limits = tuple(
-                duty if chiller else limit
-                for limit, chiller, duty in zip(limits, chillers, needed, strict=True)
-            )
-    utilities = tuple(u_ls)
-    levels, pieces, T_segment, H_demand = _demand_curve(
-        utilities, T_vals, H_vals, pinch_row, is_hot_ut, is_real_temperatures, idx
+    each within its ``maximum_heat_flow`` (``Side.duties``)."""
+    temperatures, demand = _demand_segment(T_vals, H_vals, pinch_row, is_hot_ut)
+    side = utility_side(
+        u_ls,
+        idx,
+        is_hot=is_hot_ut,
+        is_real_temperatures=is_real_temperatures,
+        by_price=by_price,
+        carbon_price=carbon_price,
     )
-    segment_limit = H_demand[0] if is_hot_ut else H_demand[-1]
-    duties = [0.0] * len(utilities)
+    return tuple(float(duty) for duty in side.duties(temperatures, demand))
+
+
+def utility_side(
+    utilities,
+    idx: int | None,
+    *,
+    is_hot: bool,
+    is_real_temperatures: bool,
+    by_price: bool = True,
+    carbon_price: float = 0.0,
+) -> Side:
+    """``utilities`` as they serve one side of a target in a period."""
+    utilities = tuple(utilities)
+    levels, pieces = _levels(utilities, idx, is_hot, is_real_temperatures)
     # By temperature alone (DIRECT_UTILITY_ORDER "temperature"), every
     # utility ranks at one price.
     prices = [_price_at(u, idx, carbon_price) if by_price else 0.0 for u in utilities]
-    indices = _serving_order(utilities, levels, prices, is_hot_ut)
-    Q_assigned = 0.0
-    # The demand no utility serves yet, interval by interval: a utility
-    # taken out of temperature order (by price) serves the intervals within
-    # its reach nearest its level first, which no colder hot (hotter cold)
-    # utility could, so a capped one leaves the rest to them (Codex review
-    # of #818). In temperature order this is the earlier scalar reduction.
-    H_residual = H_demand
-    for utility_index in indices:
-        Q_ut_max = _maximise_utility_duty(
-            T_segment,
-            H_residual,
-            pieces[utility_index],
-            is_hot_ut,
-            0.0,
-        )
-        Q_ut_max = min(Q_ut_max, limits[utility_index])
-        if Q_ut_max > tol:
-            duties[utility_index] = float(Q_ut_max)
-            Q_assigned += Q_ut_max
-            H_residual = _served(
-                T_segment, H_residual, pieces[utility_index], Q_ut_max, is_hot_ut
-            )
-
-        if abs(segment_limit - Q_assigned) < tol:
-            break
-
-    if by_price:
-        given = [
-            _given_on_the_pinch_side(T_segment, each, is_hot_ut, 1.0) for each in pieces
-        ]
-        costs = _ranked_costs(utilities, prices, indices)
-        return _cheaper_where_one_slopes(duties, given, H_demand, costs, limits)
-    return tuple(duties)
+    order = _serving_order(utilities, levels, prices, is_hot)
+    chillers = [not is_hot and (idx or 0) in getattr(u, CHILLER, ()) for u in utilities]
+    return Side(
+        is_hot,
+        pieces,
+        order,
+        np.array([_limit(u, idx) for u in utilities]),
+        np.array(chillers, dtype=bool),
+        _ranked_costs(utilities, prices, order) if by_price else None,
+    )
 
 
-def _demand_curve(
-    utilities,
-    T_vals: np.ndarray,
-    H_vals: np.ndarray,
-    pinch_row: int,
-    is_hot_ut: bool,
-    is_real_temperatures: bool,
-    idx: int | None,
-):
-    """The levels and pieces of ``utilities``, and the temperatures and the
-    cumulative demand (kW) from the pinch of the side they serve."""
+def _demand_segment(
+    T_vals: np.ndarray, H_vals: np.ndarray, pinch_row: int, is_hot_ut: bool
+) -> tuple[np.ndarray, np.ndarray]:
+    """The temperatures and the cumulative demand (kW) from the pinch of the
+    side that utilities serve."""
     # Assisted heat transfer can keep a pocket below the pinch whose heating
     # demand still needs hot utility. Extend the hot segment to the last row of
     # the demand profile that has any, so the utility balance closes. Without
@@ -610,7 +576,11 @@ def _demand_curve(
             "Error in utility targeting. Please report the data that produced "
             "this error."
         )
+    return T_segment, H_segment
 
+
+def _levels(utilities, idx: int | None, is_hot_ut: bool, is_real_temperatures: bool):
+    """The supply level and the pieces of each of ``utilities``."""
     levels = []
     for u in utilities:
         if is_real_temperatures:
@@ -625,11 +595,7 @@ def _demand_curve(
         _pieces(utility, idx, is_real_temperatures, default=level)
         for utility, level in zip(utilities, levels, strict=True)
     ]
-    # Every utility's ends on the grid, the curve straight between rows, so
-    # a level inside an interval serves only the demand beyond it (a frozen
-    # residual's grid omits them; Codex review of #818).
-    ends = [end for each in pieces for piece in each for end in piece[:2]]
-    return levels, pieces, *_refined(T_segment, H_segment, ends)
+    return levels, pieces
 
 
 def _serving_order(utilities, levels, prices, is_hot_ut: bool) -> list[int]:
@@ -666,17 +632,15 @@ def process_demand(
     side, on the curve its Direct target serves."""
     pt = direct_target.pt
     label = ProblemTableLabel.H_NET_COLD if is_hot else ProblemTableLabel.H_NET_HOT
-    _levels, pieces, temperatures, demand = _demand_curve(
-        utilities,
-        pt[ProblemTableLabel.T],
-        np.abs(pt[label]),
-        pt.pinch_idx(ProblemTableLabel.H_NET_A)[0 if is_hot else 1],
-        is_hot,
-        False,
-        idx,
+    _, pieces = _levels(utilities, idx, is_hot, False)
+    pinch_row = pt.pinch_idx(ProblemTableLabel.H_NET_A)[0 if is_hot else 1]
+    temperatures, demand = _demand_segment(
+        pt[ProblemTableLabel.T], np.abs(pt[label]), pinch_row, is_hot
     )
+    ends = [end for each in pieces for piece in each for end in piece[:2]]
+    temperatures, demand = refined(temperatures, demand, ends)
     given = [
-        _given_on_the_pinch_side(temperatures, each, is_hot, 1.0) for each in pieces
+        given_on_the_pinch_side(temperatures, each, is_hot, 1.0) for each in pieces
     ]
     return Demand(np.array(given), demand, float(np.max(demand, initial=0.0)))
 
@@ -728,38 +692,13 @@ def _ranked_costs(
     """``prices`` as a programme is to weigh them: a default utility dearer by
     ``default_beyond`` times the largest, and at one price the first in
     ``order`` the cheapest, by a hair."""
-    largest = max(1.0, *map(abs, prices))
+    largest = max([1.0, *map(abs, prices)])
     costs = np.array(prices, dtype=float)
     for rank, i in enumerate(order):
         costs[i] += 1e-7 * largest * rank
         if is_default_utility(utilities[i]):
             costs[i] += default_beyond * largest
     return costs
-
-
-def _cheaper_where_one_slopes(duties, given, demand, costs, limits):
-    """``duties``, or those of least cost where they cost less or serve more.
-
-    Serving the cheapest utility first costs the least unless one that slopes
-    is held somewhere along its range (``given``, the share of each utility's
-    heat on the pinch side of each temperature, is neither none nor all of it
-    where no demand is left): it then uses up driving force that a dearer
-    utility needs.
-    """
-    given, served = np.asarray(given), np.asarray(duties)
-    total = float(demand.max())
-    slight = 1e-6 * max(total, 1.0)
-    free = ~(given[:, demand <= slight] > 1e-9).any(axis=1)
-    held = (demand > slight) & (demand - served @ given <= slight)
-    along = given[free][:, held]
-    if not ((along > 1e-9) & (along < 1.0 - 1e-9)).any():
-        return tuple(duties)
-    best = least_cost([Demand(given, demand, total)], costs, limits)
-    if best is None:
-        return tuple(duties)
-    largest = float(np.abs(costs).max())
-    spent = costs @ served + 10.0 * largest * max(total - served.sum(), 0.0)
-    return tuple(best) if costs @ best < spent - slight * largest else tuple(duties)
 
 
 def _limit(utility, idx: int | None) -> float:
@@ -769,27 +708,6 @@ def _limit(utility, idx: int | None) -> float:
         return np.inf
     limit = float(StreamCollection._value_at_idx(utility._maximum_heat_flow, idx))
     return limit if np.isfinite(limit) else np.inf
-
-
-def _refined(T_segment, H_segment, temperatures):
-    """``T_segment`` (descending) with each of ``temperatures`` strictly
-    inside it inserted, and ``H_segment`` read straight between rows."""
-    T = np.asarray(T_segment, dtype=float)
-    H = np.asarray(H_segment, dtype=float)
-    if T.size < 2:
-        return T, H
-    low, high = float(T.min()), float(T.max())
-    inside = [
-        float(t)
-        for t in temperatures
-        if low + tol < float(t) < high - tol and not np.any(np.abs(T - float(t)) <= tol)
-    ]
-    if not inside:
-        return T, H
-    refined = np.unique(np.concatenate([T, np.asarray(inside)]))[::-1]
-    # np.interp needs ascending abscissae; the rows are kept as they were.
-    heat = np.interp(refined, T[::-1], H[::-1])
-    return refined, heat
 
 
 def _pieces(utility, idx, is_real_temperatures, *, default):
@@ -820,77 +738,6 @@ def _pieces(utility, idx, is_real_temperatures, *, default):
         low, high = (float(StreamCollection._value_at_idx(t, idx)) for t in ends)
         pieces.append((low, high, share))
     return tuple(pieces)
-
-
-def _served(
-    T_segment: np.ndarray,
-    H_segment: np.ndarray,
-    pieces,
-    duty: float,
-    is_hot_ut: bool,
-) -> np.ndarray:
-    """The cumulative demand left once a utility serves ``duty``.
-
-    ``pieces`` are the utility's (end, end, share) pieces (``_pieces``). Each
-    gives its share of the heat (a cold utility takes it) evenly along its
-    range, an isothermal one at its level; what an interval does not need
-    passes on towards the pinch, as heat cascades: down for a hot utility,
-    up for a cold one. So a sensible or segmented utility serves the
-    intervals along its whole profile, not only those nearest its supply
-    (Codex review of #818).
-
-    ``H_segment`` is cumulative from the pinch: for the hot side it falls
-    to the pinch at its last row, for the cold side it rises from the pinch
-    at its first.
-    """
-    T = np.asarray(T_segment, dtype=float)
-    H = np.asarray(H_segment, dtype=float)
-    if H.size < 2:
-        return H
-    upper, lower = T[:-1], T[1:]
-    given = np.zeros(len(upper))
-    beyond = 0.0
-    for first, second, share in pieces:
-        low, high = min(first, second), max(first, second)
-        part = float(duty) * float(share)
-        span = high - low
-        if span > tol:
-            overlap = np.clip(np.minimum(upper, high) - np.maximum(lower, low), 0, None)
-            given += overlap * (part / span)
-            # The part of the range beyond the segment enters at its far end.
-            beyond += (
-                max(high - max(low, upper[0]), 0.0)
-                if is_hot_ut
-                else max(min(high, lower[-1]) - low, 0.0)
-            ) * (part / span)
-            continue
-        # An isothermal piece gives its heat where it sits, or at the far end
-        # of the segment when it lies beyond it.
-        inside = np.flatnonzero(
-            (lower < high) & (high <= upper)
-            if is_hot_ut
-            else (lower <= low) & (low < upper)
-        )
-        if inside.size:
-            given[inside[0]] += part
-        else:
-            beyond += part
-    if is_hot_ut:
-        demand = H[:-1] - H[1:]
-        order = range(len(demand))
-    else:
-        demand = H[1:] - H[:-1]
-        order = range(len(demand) - 1, -1, -1)
-    demand = np.maximum(demand, 0.0)
-    carry = float(beyond)
-    for k in order:
-        available = carry + float(given[k])
-        take = min(available, float(demand[k]))
-        demand[k] -= take
-        carry = available - take
-    if is_hot_ut:
-        return H[-1] + np.concatenate([np.cumsum(demand[::-1])[::-1], [0.0]])
-    return H[0] + np.concatenate([[0.0], np.cumsum(demand)])
 
 
 def _net_assisted_utilities(
@@ -1005,74 +852,6 @@ def _price_at(utility, idx: int | None, carbon_price: float = 0.0) -> float:
     return price + float(carbon_price) * accounted_emission_factor(utility, idx or 0)
 
 
-def _maximise_utility_duty(
-    T_segment: np.ndarray,
-    H_segment: np.ndarray,
-    pieces,
-    is_hot_ut: bool,
-    Q_assigned: float,
-) -> float:
-    """Determine remaining heat duty within temperature and assignment limits.
-
-    ``pieces`` are the utility's (end, end, share) pieces (``_pieces``), a
-    plain utility being one piece. At each temperature the utility can give
-    (take up) on the pinch side no more than the demand there, so its duty is
-    at most that demand over the share of its heat it gives there.
-    """
-    if T_segment.size < 2:
-        return 0.0
-
-    ends = [end for piece in pieces for end in piece[:2]]
-    if is_hot_ut:
-        Ts, Tt = max(ends), min(ends)
-        current_T = T_segment[1:]
-        previous_T = T_segment[:-1]
-        current_H = H_segment[1:]
-        adjacent_H = H_segment[:-1]
-        dt_tar = Tt - current_T
-        dt_sup = Ts - previous_T
-    else:
-        Ts, Tt = min(ends), max(ends)
-        current_T = T_segment[:-1]
-        next_T = T_segment[1:]
-        current_H = H_segment[:-1]
-        adjacent_H = H_segment[1:]
-        dt_tar = current_T - Tt
-        dt_sup = next_T - Ts
-    Q_pot = adjacent_H - Q_assigned
-
-    valid_mask = (adjacent_H != current_H) & (dt_sup >= -tol) & (Q_pot > tol)
-    if not np.any(valid_mask):
-        return 0.0
-
-    # Within tol, as dt_sup is: a level a rounding past its step serves it.
-    if dt_tar[valid_mask].max() < -tol:
-        return 0.0
-
-    span = abs(Tt - Ts)
-    given = _given_on_the_pinch_side(current_T, pieces, is_hot_ut, span)
-    limited = valid_mask & (given > tol)
-    limits = (current_H - Q_assigned)[limited] / given[limited] * span
-    return min(Q_pot[valid_mask].max(), limits.min(initial=np.inf))
-
-
-def _given_on_the_pinch_side(
-    temperatures: np.ndarray, pieces, is_hot_ut: bool, span: float
-) -> np.ndarray:
-    """The share of a utility's heat its ``pieces`` give on the pinch side of
-    each temperature, times ``span``: for one piece over ``span``, the
-    temperature difference to its pinch end."""
-    given = np.zeros(len(temperatures))
-    for first, second, share in pieces:
-        low, high = min(first, second), max(first, second)
-        reach = temperatures - low if is_hot_ut else high - temperatures
-        if high - low > tol:
-            given += np.clip(reach, 0.0, high - low) * (share * (span / (high - low)))
-        else:
-            given += np.where(reach > tol, share * span, 0.0)
-    return given
-
-
 def compute_utility_cost(
     *utilities, period_idx: int, carbon_price: float = 0.0
 ) -> float:
@@ -1129,6 +908,86 @@ AMBIENT_ORDER = "_ambient_order"
 
 # Refrigeration holds here the indices of the periods it is priced as such in.
 CHILLER = "_chiller"
+
+# What a cold utility costs on either side of a capped ambient cooler's limit,
+# by period (``AmbientMargin``).
+AMBIENT_MARGIN = "_ambient_margin"
+
+
+class AmbientMargin(NamedTuple):
+    """The cooling (kW) the case was priced at, the ``cap`` of the cooler that
+    rejects it, and what a utility costs ``within`` that and ``beyond`` it: its
+    price ($/MWh), its emission factor and whether it is the ``ambient_sink``."""
+
+    need: float
+    cap: float
+    within: tuple[float, float, bool]
+    beyond: tuple[float, float, bool]
+
+    @property
+    def room(self) -> float:
+        """The cooling (kW) a machine may add before the cap binds."""
+        return self.cap - self.need + max(_UNMET_DEMAND_ABS_TOL, 1e-6 * self.cap)
+
+    def at(self, need: float) -> tuple[float, float, bool]:
+        """What the utility costs where the case needs ``need`` kW."""
+        return self.beyond if need - self.need > self.room else self.within
+
+
+def cooling_margin(cold_utilities, period_idx: int) -> AmbientMargin | None:
+    """The margin that ``cold_utilities`` are priced at in a period; ``None``
+    where no limit makes the need matter."""
+    margins = (getattr(u, AMBIENT_MARGIN, None) or {} for u in cold_utilities)
+    return next((at[period_idx] for at in margins if period_idx in at), None)
+
+
+def chillers_at_their_duty(cold_utilities, period_idx: int):
+    """``cold_utilities`` with each chiller limited to the duty it has: beside
+    a site's mains it takes no heat that another main carries, though the
+    default cooler's main, which stands for heat of any level, is colder."""
+    chillers = [period_idx in getattr(u, CHILLER, ()) for u in cold_utilities]
+    if not any(chillers):
+        return cold_utilities
+    cold_utilities = cold_utilities.copy(deep=True)
+    for utility, chiller in zip(cold_utilities, chillers, strict=True):
+        if chiller:
+            limits = [_limit(utility, n) for n in range(utility.num_periods or 1)]
+            limits[period_idx] = min(limits[period_idx], _duty(utility, period_idx))
+            utility.maximum_heat_flow = limits
+    return cold_utilities
+
+
+def priced_at_need(cold_utilities, need: float | None, period_idx: int):
+    """``cold_utilities`` at the prices of a case that needs ``need`` kW of
+    cooling in a period: a copy where a limit then binds, or no longer does."""
+    margins = [
+        (getattr(utility, AMBIENT_MARGIN, None) or {}).get(period_idx)
+        for utility in cold_utilities
+    ]
+    if need is None or all(m is None or m.at(need) == m.at(m.need) for m in margins):
+        return cold_utilities
+    cold_utilities = cold_utilities.copy(deep=True)
+    for utility, margin in zip(cold_utilities, margins, strict=True):
+        if margin is None:
+            continue
+        (price, factor, sink), was = margin.at(need), margin.at(margin.need)
+        getattr(utility, AMBIENT_MARGIN)[period_idx] = margin._replace(need=need)
+        sinks = getattr(utility, AMBIENT_SINK)
+        sinks.pop(period_idx, None)
+        if sink:
+            sinks[period_idx] = price
+        if price != was[0]:
+            utility.set_value_attr_at_idx("price", price, period_idx)
+        if factor != was[1]:
+            own = float(utility.emission_factor)
+            count = max(utility.num_periods or 1, period_idx + 1)
+            factors = list(
+                getattr(utility, ACCOUNTED_EMISSION_FACTOR, None) or (own,) * count
+            )
+            factors[period_idx] = factor
+            setattr(utility, ACCOUNTED_EMISSION_FACTOR, tuple(factors))
+    return cold_utilities
+
 
 # A steam main priced at what its turbine's power leaves of it holds the price
 # and emission factor of the turbine's inlet steam by period index here.

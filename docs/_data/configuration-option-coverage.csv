@@ -163,7 +163,7 @@ HPR_MAX_DISCHARGE_PRESSURE,hpr,guide,fundamentals/heat-pump-and-refrigeration-me
 HPR_MAX_DISCHARGE_PRESSURE_CO2,hpr,guide,fundamentals/heat-pump-and-refrigeration-methods.rst
 HPR_MIN_STAGE_LIFT,hpr,guide,guides/heat-pumps-in-network-design.rst
 HPR_MIN_MVR_STAGE_LIFT,hpr,guide,fundamentals/heat-pump-and-refrigeration-methods.rst
-HPR_MAX_CARNOT_LIFT,hpr,notebook,08_carnot_heat_pump_and_refrigeration.ipynb
+HPR_MAX_CARNOT_LIFT,hpr,guide,guides/heat-pumps-in-network-design.rst
 HPR_SCREEN_MIN_SUCTION_PRESSURE,hpr,guide,fundamentals/heat-pump-and-refrigeration-methods.rst
 HPR_SCREEN_CRITICAL_MARGIN,hpr,guide,fundamentals/heat-pump-and-refrigeration-methods.rst
 HPR_SCREEN_MAX_STAGE_LIFT,hpr,guide,fundamentals/heat-pump-and-refrigeration-methods.rst

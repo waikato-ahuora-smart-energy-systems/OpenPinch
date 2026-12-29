@@ -64,36 +64,6 @@ def test_with_no_duty_drawn_the_factor_is_the_drawn_prices_fallbacks():
     assert drawn_emission_factor(utilities, carbon_price=100.0) == pytest.approx(0.0)
 
 
-def test_a_periods_heat_factor_falls_back_as_its_heat_price_does():
-    # No duty drawn. Gas at 10 $/MWh and 0.5 kg/kWh costs 60 at 100 $/t,
-    # electric heat at 20 and 0 costs 20: the heat price falls back to the
-    # electric heat, so the factor is its 0, not the gas's 0.5.
-    from OpenPinch.analysis.heat_pumps.common.prices import (
-        period_heat_emission_factor,
-        period_heat_price,
-    )
-
-    target = SimpleNamespace(
-        hot_utilities=[
-            SimpleNamespace(
-                price=Value(10.0, "$/MWh"),
-                heat_flow=Value(0.0, "kW"),
-                emission_factor=0.5,
-            ),
-            SimpleNamespace(
-                price=Value(20.0, "$/MWh"),
-                heat_flow=Value(0.0, "kW"),
-                emission_factor=0.0,
-            ),
-        ]
-    )
-
-    assert period_heat_price(target, 0, 1, carbon_price=100.0) == pytest.approx(20.0)
-    assert period_heat_emission_factor(
-        target, 0, 1, carbon_price=100.0
-    ) == pytest.approx(0.0)
-
-
 def test_a_vapour_result_reports_its_emissions_in_tonnes_a_year():
     # 40 kW of electricity at 0.4, 100 kW of hot utility at 0.2 and 100 kW
     # rejected to air, charged as cooling water, at 0.01 kg/kWh, for 8300 h:
@@ -208,7 +178,7 @@ def test_a_target_takes_its_hot_utilitys_emission_factor_from_the_case(monkeypat
     seen = []
 
     def handler(args, **_kwargs):
-        seen.append(args.heat_emission_factor)
+        seen.extend(args.bill.hot_rates[:, 1])
         raise Stop
 
     monkeypatch.setattr(service, "_placement_handler", lambda _cycle: handler)
@@ -236,7 +206,8 @@ def test_a_shared_design_takes_its_hot_utility_emission_factor_from_the_case(
     seen = []
 
     def capture(*, period_cases, **_kwargs):
-        seen.extend(case.solver_case.args.heat_emission_factor for case in period_cases)
+        for case in period_cases:
+            seen.extend(case.solver_case.args.bill.hot_rates[:, 1])
         raise Stop
 
     monkeypatch.setattr(service, "get_multiperiod_hpr_targets", capture)
@@ -341,12 +312,10 @@ def test_target_inputs_carry_every_utilitys_emission_factor():
                 "COSTING_HPR_REFRIGERATION_EMISSION_FACTOR": 0.3,
             }
         ),
-        heat_emission_factor=0.2,
     )
 
     assert (
-        args.heat_emission_factor,
         args.ele_emission_factor,
         args.cooling_water_emission_factor,
         args.refrigeration_emission_factor,
-    ) == (0.2, 0.4, 0.01, 0.3)
+    ) == (0.4, 0.01, 0.3)

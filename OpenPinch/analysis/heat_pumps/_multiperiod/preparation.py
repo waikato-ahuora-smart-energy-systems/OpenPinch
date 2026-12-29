@@ -19,11 +19,10 @@ from ....domain.problem_table import ProblemTable
 from ....domain.stream_value_state import resolve_period_weights
 from ....domain.zone import Zone
 from ...targeting.cascade import get_process_heat_cascade
-from ...targeting.utilities import ambient_cooling
+from ..common.bill import case_bill
 from ..common.bundles import HPRPeriodCase
 from ..common.load_selection import resolve_hpr_target_load
 from ..common.preprocessing import construct_HPRTargetInputs
-from ..common.prices import period_heat_emission_factor, period_heat_price
 from .state import _PreparedHPRPeriodCase
 
 
@@ -104,19 +103,9 @@ def build_multiperiod_hpr_cases(
                 simulation_backend=(args or {}).get("simulation_backend", "coolprop"),
                 search_budget=hpr_search_budget(args),
                 background_is_utility=not is_direct,
-                heat_price=period_heat_price(
-                    case["base_target"],
-                    period_idx,
-                    len(zone.period_ids or ()),
-                    carbon_price=zone.config.costing.carbon_price,
+                bill=case_bill(
+                    case["base_target"], zone.config, period_idx, is_direct=is_direct
                 ),
-                heat_emission_factor=period_heat_emission_factor(
-                    case["base_target"],
-                    period_idx,
-                    len(zone.period_ids or ()),
-                    carbon_price=zone.config.costing.carbon_price,
-                ),
-                cooling=ambient_cooling(zone.cold_utilities, period_idx),
             ),
         )
         period_cases.append(

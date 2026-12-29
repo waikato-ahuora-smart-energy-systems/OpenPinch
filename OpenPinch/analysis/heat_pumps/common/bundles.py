@@ -23,6 +23,7 @@ from ....contracts.hpr import (
 )
 from ....domain.stream_collection import StreamCollection
 from ....domain.value import Value
+from .bill import CaseBill
 
 
 class HeatPumpTargetInputs(BaseModel):
@@ -92,6 +93,8 @@ class HeatPumpTargetInputs(BaseModel):
     # Refrigeration only: the default refrigeration that the cooling warmer
     # than the targeted coldest Q_hpr_target needs on its own.
     refrigeration_allowance: float | None = None
+    # Refrigeration: serve the whole target, also what water or air could take.
+    enforce_cooling_duty: bool = False
     # Heat pumps that must serve their whole target (enforce_heating_duty):
     # the hot utility the untargeted heating needs on its own.
     enforce_heating_duty: bool = False
@@ -106,6 +109,9 @@ class HeatPumpTargetInputs(BaseModel):
     ele_emission_factor: float = 0.0
     cooling_water_emission_factor: float = 0.0
     refrigeration_emission_factor: float = 0.0
+    # The case's own utilities, which bill what each design leaves; None where a
+    # profile has none, and the price ratios then do.
+    bill: CaseBill | None = None
     # Heat pumps: the heating outside the targeted coldest Q_hpr_target, which
     # hot utility serves; priced into every design's operating cost so a
     # target's costs cover the whole process at any load fraction.
@@ -116,6 +122,9 @@ class HeatPumpTargetInputs(BaseModel):
     # An installed machine's running stages keep at least this share of their
     # design (installed) pressure ratio.
     turndown_pressure_ratio: float = 0.0
+    # The cheapest machine a search with fewer levels found: a start of a
+    # cascade Carnot search.
+    fewer_levels: HPRBackendResult | None = None
     # A shared machine's outer size search: resized machines tried after the
     # peak one (0 keeps the peak machine).
     size_search_evaluations: int = 0
@@ -185,6 +194,14 @@ def fixes_heating_load(args: Any) -> bool:
     return bool(getattr(args, "enforce_heating_duty", False)) or (
         getattr(args, "objective", "auto") in ("least_work", "payback")
     )
+
+
+def electricity_basis(args: Any) -> tuple[float, float]:
+    """The price ($/MWh) that one unit of a per-kW objective and of the price
+    ratios stands for, and electricity's own in those units: its price and 1,
+    or 1 $/MWh and 0 where it is free."""
+    price = max(float(getattr(args, "ele_price", 1.0)), 0.0)
+    return (price, 1.0) if price > 0.0 else (1.0, 0.0)
 
 
 class HeatPumpTargetOutputs(BaseModel):
@@ -574,6 +591,7 @@ def _detach_hpr_output_value(value: Any) -> Any:
 
 __all__ = [
     "HeatPumpTargetInputs",
+    "electricity_basis",
     "HPRPeriodCase",
     "MultiPeriodHPRTargetInputs",
     "HeatPumpTargetOutputs",

@@ -26,6 +26,7 @@ from ..common.bundles import HeatPumpTargetInputs, HPRBackendResult, HPRParsedSt
 from ..common.encoding import (
     DutyAllocationRequest,
     decode_available_fractions,
+    encode_available_fractions,
     limit_available_duty,
     map_T_arr_to_x_arr,
     map_x_arr_to_T_arr,
@@ -76,7 +77,10 @@ def carnot_opt_setup(
     pump has a second, its evaporators lifted to where the source above
     them holds the condensers' duty (``_evaporators_at_the_duty``): from the
     first alone a one-run search on basic_pinch fell onto the machine off
-    (review finding 1). The search runs from the better first.
+    (review finding 1). Where a machine with fewer levels was found
+    (``args.fewer_levels``) it is a start too, with the levels it lacks
+    idle: without it three condensers ended dearer than two. The search
+    runs from the better first.
     """
     n_stages = int(args.n_cond)
     layout = _carnot_layout(args)
@@ -95,7 +99,32 @@ def carnot_opt_setup(
         if args.is_heat_pumping and _one_run(args)
         else None
     )
-    return (x0 if lifted is None else np.vstack([x0, lifted])), bounds
+    fewer = getattr(args, "fewer_levels", None)
+    smaller = None if fewer is None else _with_idle_levels(fewer, args)
+    starts = [start for start in (x0, lifted, smaller) if start is not None]
+    return (x0 if len(starts) == 1 else np.vstack(starts)), bounds
+
+
+def _with_idle_levels(
+    machine: HPRBackendResult, args: HeatPumpTargetInputs
+) -> np.ndarray:
+    """``machine``, found with fewer levels than ``args`` has, as a point of
+    this search. The condensers it lacks sit without duty at its hottest, as
+    a condenser takes what the sink holds down to the next colder one, and
+    the evaporators at its coldest."""
+    T_cond = np.asarray(machine.T_cond, dtype=float)
+    T_evap = np.asarray(machine.T_evap, dtype=float)
+    idle = int(args.n_cond) - T_cond.size
+    duty = np.zeros(int(args.n_cond))
+    duty[idle:] = machine.Q_cond
+    if machine.Q_cond_he is not None:
+        duty[idle:] += machine.Q_cond_he
+    T_cond = np.pad(T_cond, (idle, 0), mode="edge")
+    T_evap = np.pad(T_evap, (0, int(args.n_evap) - T_evap.size), mode="edge")
+    whole = np.asarray(_pack_levels(args, T_cond, T_evap, np.ones(duty.size)))
+    available = parse_carnot_state_variables(whole, args).Q_heat_available
+    split = encode_available_fractions(duty, available)
+    return np.asarray(_pack_levels(args, T_cond, T_evap, split))
 
 
 def _one_run(args: HeatPumpTargetInputs) -> bool:

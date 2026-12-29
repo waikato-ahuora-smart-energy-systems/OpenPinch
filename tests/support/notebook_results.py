@@ -385,9 +385,9 @@ NOTEBOOK_FIGURES: dict[str, tuple[tuple[str, str, float], ...]] = {
             "screen_table.loc['basic pinch, heat pump', 'bill ($/y)']",
             0.01,
         ),
-        ("239 kW", "refrigeration.hpr_work", 0.02),
+        ("86 kW", "refrigeration.hpr_work", 0.02),
         (
-            "$1,178,000/y",
+            "$1,014,000/y",
             "screen_table.loc['chocolate factory, refrigerator', 'bill ($/y)']",
             0.01,
         ),
@@ -396,7 +396,7 @@ NOTEBOOK_FIGURES: dict[str, tuple[tuple[str, str, float], ...]] = {
         ("$269,750/y", "cost_table['no machine ($/y)'][0]", 0.001),
         ("$246,500/y", "cost_table['with machine ($/y)'][0]", 0.02),
         ("18.9 kW", "coolprop_target.hpr_work", 0.03),
-        ("$1,258,000/y", "cost_table['with machine ($/y)'][1]", 0.03),
+        ("$1,029,000/y", "cost_table['with machine ($/y)'][1]", 0.03),
     ),
     "10_multiperiod_heat_pumps.ipynb": (
         ("229 kW", "work_table.loc['water heat pump with MVR (kW)', 'base']", 0.05),

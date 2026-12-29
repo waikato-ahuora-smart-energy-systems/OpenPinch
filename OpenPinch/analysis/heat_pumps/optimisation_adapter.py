@@ -42,6 +42,7 @@ from ...optimisation.models import (
     OptimisationResult,
 )
 from ...optimisation.service import run_multistart_minimisation
+from .common.bill import UtilityCharge
 from .common.bundles import (
     AIR_ON_BOTH_SIDES_REASON,
     INFEASIBLE_HEAT_PUMP_REASON,
@@ -51,6 +52,7 @@ from .common.bundles import (
     HeatPumpTargetOutputs,
     HPRBackendResult,
     MultiPeriodHPRTargetInputs,
+    electricity_basis,
     fixes_heating_load,
 )
 from .common.capital import installed_capital, installed_machine
@@ -1588,11 +1590,13 @@ def build_hpr_accounting(
     penalty_terms: object = None,
     penalise_external_cold_when_refrigerating: bool = False,
     refrigeration_allowance: float = 0.0,
+    charge: UtilityCharge | None = None,
 ) -> tuple[float, float, float, float]:
     """Standardise HPR utility, feasibility-penalty, and objective semantics.
 
     ``Q_ext_cold`` is the external cold met by refrigeration and
-    ``Q_cooling_water`` the part met by cooling water.
+    ``Q_cooling_water`` the part met by cooling water. The utilities cost their
+    ``charge``, or without one their duties at the price ratios.
     """
     # Violations are relative to the targeted duty; the dimensionless penalty
     # is priced in power-equivalent units at the targeted service's no-heat-
@@ -1625,6 +1629,11 @@ def build_hpr_accounting(
         if positive_penalty_terms.size
         else 0.0
     )
+    if charge is not None:
+        unit, electricity = electricity_basis(args)
+        utilities = 1000.0 * charge.cost / unit
+        objective = (work * electricity + utilities + penalty) / args.Q_hpr_target
+        return float(Q_ext_heat), float(Q_ext_cold), penalty, float(objective)
     objective = calc_hpr_obj(
         work=work,
         Q_ext_heat=Q_ext_heat,

@@ -17,7 +17,6 @@ from OpenPinch.analysis.targeting.grand_composite import (
 from OpenPinch.analysis.targeting.utilities import (
     _apply_utility_duties,
     _calculate_assigned_utility_duties,
-    _maximise_utility_duty,
     compute_utility_cost,
     target_utilities_for_load_profiles,
 )
@@ -568,34 +567,50 @@ def test_assignment_matches_pure_duty_oracle_and_is_idempotent(
     assert observed_twice == pytest.approx(expected)
 
 
-def test_maximise_utility_duty_returns_zero_for_single_point_segment():
-    assert (
-        _maximise_utility_duty(
-            T_segment=np.array([200.0]),
-            H_segment=np.array([0.0]),
-            pieces=((210.0, 190.0, 1.0),),
-            is_hot_ut=True,
-            Q_assigned=0.0,
-        )
-        == 0.0
+def _hot_duty(temperatures, demand, supply: float, target: float) -> float:
+    """The duty of one hot utility on the ``demand`` above a pinch."""
+    utility = Stream(
+        "Steam", supply_temperature=supply, target_temperature=target, heat_flow=0.0
     )
+    (duty,) = _calculate_assigned_utility_duties(
+        T_vals=np.asarray(temperatures),
+        H_vals=np.asarray(demand),
+        u_ls=StreamCollection([utility]),
+        pinch_row=len(temperatures) - 1,
+        is_hot_ut=True,
+        is_real_temperatures=True,
+        idx=0,
+    )
+    return duty
+
+
+def test_a_utility_has_no_duty_on_a_single_point_segment():
+    assert _hot_duty([200.0], [0.0], 210.0, 190.0) == 0.0
 
 
 def test_a_level_a_rounding_below_its_demand_step_still_serves_it():
     """Pulp mill after a utility-level heat pump (review finding 21): the
     residual's LPS step ends 5.4e-8 K above the LPS level's target, so LPS
     was judged too cold for it and its 15,995 kW went to HPS."""
-    duty = _maximise_utility_duty(
-        T_segment=np.array([153.525358, 153.425358, 138.525358, 138.425358, 136.6]),
-        H_segment=np.array(
-            [15998.923664, 15998.923664, 15998.923664, 4.381202, 4.381202]
-        ),
-        pieces=((138.525357946545, 138.425357946545, 1.0),),
-        is_hot_ut=True,
-        Q_assigned=4.381202,
+    duty = _hot_duty(
+        [153.525358, 153.425358, 138.525358, 138.425358, 136.6],
+        [15994.542462, 15994.542462, 15994.542462, 0.0, 0.0],
+        138.525357946545,
+        138.425357946545,
     )
 
     assert duty == pytest.approx(15994.542462)
+
+
+def test_a_level_a_rounding_above_its_demand_step_serves_no_more_than_it():
+    duty = _hot_duty(
+        [153.525358, 138.525358, 138.425358, 136.6],
+        [20000.0, 15994.542462, 0.0, 0.0],
+        138.525358053455,
+        138.425358053455,
+    )
+
+    assert duty == pytest.approx(15994.542462, abs=1e-6)
 
 
 def test_sensible_hot_utility_duty_is_limited_by_interior_gcc_breakpoint():
@@ -605,13 +620,7 @@ def test_sensible_hot_utility_duty_is_limited_by_interior_gcc_breakpoint():
     supply = 174.01
     target = 62.9556
 
-    duty = _maximise_utility_duty(
-        T_segment=temperatures,
-        H_segment=process_gcc,
-        pieces=((supply, target, 1.0),),
-        is_hot_ut=True,
-        Q_assigned=0.0,
-    )
+    duty = _hot_duty(temperatures, process_gcc, supply, target)
 
     utility_profile = duty * np.clip(
         (temperatures - target) / (supply - target), 0.0, 1.0

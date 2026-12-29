@@ -16,10 +16,12 @@ from ....analysis.power.steam_price import (
 )
 from ....analysis.targeting.utilities import (
     ACCOUNTED_EMISSION_FACTOR,
+    AMBIENT_MARGIN,
     AMBIENT_ORDER,
     AMBIENT_SINK,
     CHILLER,
     TURBINE_INLET,
+    AmbientMargin,
     is_default_utility,
     mark_default_utility,
 )
@@ -281,7 +283,13 @@ def _price_rejection_at_ambient(
         setattr(u, _AMBIENT_SINK, {})
         setattr(u, AMBIENT_ORDER, {})
         setattr(u, CHILLER, set())
-    for n in range(periods):
+        setattr(u, AMBIENT_MARGIN, {})
+
+    def price(n: int, overflows: bool | None, notes: list[str]):
+        """Each utility's price and factor in period ``n``, and the one that
+        sets the ambient price; ``overflows``: whether the case needs more
+        than a capped rejector gives."""
+        rates: dict[int, tuple[float, float]] = {}
         supply = {id(u): at(u.supply_temperature, "degC", n) for u in utilities}
         own = {id(u): at(u.price, "$/MW/h", n) for u in utilities}
         coolers = ambient_coolers(utilities, config, n)
@@ -293,9 +301,7 @@ def _price_rejection_at_ambient(
         default = next((u for u in utilities if is_default_utility(u)), None)
         backup = next((u for u in coolers if not _capped(u, n)), default)
         capped = rejector is not None and _capped(rejector, n)
-        overflows = capped and (
-            cooling_need is None or cooling_need(n) > _cap(rejector, n)
-        )
+        overflows = capped and overflows
         marginal = (
             backup
             if backup is not None and (rejector is None or overflows)
@@ -304,10 +310,9 @@ def _price_rejection_at_ambient(
         if marginal is None:
             # Mains only, and they take all the cooling: nothing tells what
             # their heat costs to reject, so each keeps its own price.
-            for u in utilities:
-                priced[id(u)].append(own[id(u)])
-                factors[id(u)].append(float(u.emission_factor))
-            continue
+            return {
+                id(u): (own[id(u)], float(u.emission_factor)) for u in utilities
+            }, None
         # Every cooler costs what it is given at.
         own_priced = {id(marginal), *map(id, coolers)}
         if overflows and default is not None:
@@ -343,7 +348,6 @@ def _price_rejection_at_ambient(
         # weather colder than what it gives.
         cooler = marginal if rejector is None else rejector
         chilled = min(supply[id(cooler)], _COOLING_WATER_START)
-        getattr(marginal, _AMBIENT_SINK).update({n: ambient})
         for place, u in enumerate(coolers):
             getattr(u, AMBIENT_ORDER).update({n: place})
         if rejector is not None and marginal is not rejector:
@@ -356,27 +360,45 @@ def _price_rejection_at_ambient(
         for u in utilities:
             factor = float(u.emission_factor)
             if id(u) in own_priced:
-                priced[id(u)].append(own[id(u)])
-                factors[id(u)].append(factor)
+                rates[id(u)] = (own[id(u)], factor)
             elif supply[id(u)] < max(t_env, chilled):
                 # Refrigeration: its work, then its heat and work rejected.
                 if not is_default_utility(u):
                     # The default takes what no other cooler can.
                     getattr(u, CHILLER).add(n)
                 work = own[id(u)] / electricity if electricity > 0.0 else 0.0
-                priced[id(u)].append(own[id(u)] + ambient * (1.0 + work))
-                factors[id(u)].append(factor + ambient_factor * (1.0 + work))
+                rates[id(u)] = (
+                    own[id(u)] + ambient * (1.0 + work),
+                    factor + ambient_factor * (1.0 + work),
+                )
             elif own[id(u)] < 0.0:
                 # An export: a neighbour pays its price for the steam raised
                 # (user, 2026-12-08). Alone at its level all of it is
                 # exported; the site balance credits only dumps of raised
                 # steam, net of the level's use.
-                priced[id(u)].append(own[id(u)])
-                factors[id(u)].append(factor)
+                rates[id(u)] = (own[id(u)], factor)
             else:
                 # Its heat leaves through the ambient sink, and emits as it.
-                priced[id(u)].append(ambient)
-                factors[id(u)].append(ambient_factor)
+                rates[id(u)] = (ambient, ambient_factor)
+        return rates, marginal
+
+    for n in range(periods):
+        rejector = next(iter(ambient_coolers(utilities, config, n)), None)
+        cap = np.inf if rejector is None else _cap(rejector, n)
+        need = np.inf if cooling_need is None else cooling_need(n)
+        rates, marginal = price(n, need > cap, notes)
+        for u in utilities:
+            priced[id(u)].append(rates[id(u)][0])
+            factors[id(u)].append(rates[id(u)][1])
+        if marginal is not None:
+            getattr(marginal, _AMBIENT_SINK).update({n: rates[id(marginal)][0]})
+        if np.isfinite(cap) and np.isfinite(need):
+            # A machine moves the need: the prices on either side of the cap.
+            sides = [price(n, beyond, []) for beyond in (False, True)]
+            for u in utilities:
+                within, beyond = ((*side[id(u)], at_ is u) for side, at_ in sides)
+                margin = AmbientMargin(float(need), float(cap), within, beyond)
+                getattr(u, AMBIENT_MARGIN).update({n: margin})
     for note in dict.fromkeys(notes):
         warnings.warn(note, UserWarning, stacklevel=2)
     for u in utilities:

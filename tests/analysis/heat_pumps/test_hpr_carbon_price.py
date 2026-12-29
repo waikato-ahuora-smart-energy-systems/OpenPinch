@@ -10,6 +10,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
+from OpenPinch import PinchProblem
 from OpenPinch.analysis.heat_pumps.common import preprocessing as hp_pre
 from OpenPinch.domain.configuration import Configuration
 
@@ -74,31 +75,11 @@ def test_the_drawn_hot_utility_price_carries_each_utilitys_carbon():
     assert drawn_price(utilities, carbon_price=50.0) == pytest.approx(95.0)
 
 
-def test_a_periods_heat_price_carries_the_carbon_price():
-    from types import SimpleNamespace
-
-    from OpenPinch.analysis.heat_pumps.common.prices import period_heat_price
-    from OpenPinch.domain.value import Value
-
-    base_target = SimpleNamespace(
-        hot_utilities=[
-            SimpleNamespace(
-                price=Value(100.0, "$/MWh"),
-                heat_flow=Value(50.0, "kW"),
-                emission_factor=0.2,
-            )
-        ]
-    )
-
-    assert period_heat_price(base_target, 0, 1, carbon_price=50.0) == 110.0
-
-
 def test_a_target_prices_the_heat_it_displaces_with_its_carbon(monkeypatch):
     # The case's hot utility at 0.2 kg/kWh and 50 $/t: its heat costs 10
     # $/MWh more, 0.1 of electricity's 100 $/MWh.
     import json
 
-    from OpenPinch import PinchProblem
     from OpenPinch.analysis.heat_pumps import service
 
     class Stop(Exception):
@@ -126,7 +107,6 @@ def test_a_target_prices_the_heat_it_displaces_with_its_carbon(monkeypatch):
 def test_a_shared_design_prices_the_heat_it_displaces_with_its_carbon(monkeypatch):
     import json
 
-    from OpenPinch import PinchProblem
     from OpenPinch.analysis.heat_pumps import service
 
     class Stop(Exception):
@@ -158,15 +138,17 @@ def test_a_shared_design_prices_the_heat_it_displaces_with_its_carbon(monkeypatc
     assert seen[1][0] - seen[0][0] == pytest.approx(0.1)
 
 
-def test_the_heat_ratio_is_over_electricitys_effective_price():
-    # The drawn heat price, 110 $/MWh with its carbon, over electricity's
-    # 100 + 50 x 0.4 = 120 $/MWh.
+def test_a_set_heat_ratio_is_over_electricitys_effective_price():
+    # Half of electricity's 100 + 50 x 0.4 = 120 $/MWh.
     args = _target_inputs(
-        {"COSTING_CARBON_PRICE": 50.0, "COSTING_ELE_EMISSION_FACTOR": 0.4},
-        heat_price=110.0,
+        {
+            "COSTING_CARBON_PRICE": 50.0,
+            "COSTING_ELE_EMISSION_FACTOR": 0.4,
+            "COSTING_HPR_PRICE_RATIO_HEAT_TO_ELE": 0.5,
+        }
     )
 
-    assert args.heat_to_power_ratio == pytest.approx(110.0 / 120.0)
+    assert args.heat_to_power_ratio * args.ele_price == pytest.approx(60.0)
 
 
 def test_default_refrigeration_is_priced_with_its_own_carbon():

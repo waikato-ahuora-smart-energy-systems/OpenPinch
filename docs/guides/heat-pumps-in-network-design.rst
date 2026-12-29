@@ -185,7 +185,8 @@ pump targeted at 1.0 would sit at the wrong levels there.
 The target is priced as the networks are ranked: heat and cooling at the
 utilities the direct integration target draws (the Total Site target, for a
 heat pump on a site's utilities), weighted by their duties, over
-``COSTING_HPR_ELE_PRICE``, as a heat pump target draws its heat price.
+``COSTING_HPR_ELE_PRICE``. These are one price a side; a heat pump target
+bills each level at its own (:doc:`heat-pump-workflows`).
 A heat pump that cannot
 beat the steam it saves at the steam's own price is not designed at all.
 To size it on other prices, set ``COSTING_HPR_PRICE_RATIO_HEAT_TO_ELE``

@@ -156,8 +156,8 @@ fixed.
      - As configured
    * - ``"operating_cost"``
      - kW/kW
-     - Compressor work and the utilities left, priced in power at their
-       price ratios, over the targeted duty; no capital.
+     - Compressor work and the utilities left, at what the case pays for them
+       over the electricity price, over the targeted duty; no capital.
      - As configured
    * - ``"least_work"``
      - kW/kW
@@ -178,8 +178,7 @@ it serves. With the load free, a heat pump serves as much of its target as
 pays.
 
 **Payback.** The saving is the operating cost with no heat pump (the
-process's utilities on the same cascades, priced as a design's are) less the
-design's. A design that saves nothing is not a target. The penalty is priced
+case's utilities serving the process alone) less the design's. A design that saves nothing is not a target. The penalty is priced
 in years at ``COSTING_SERVICE_LIFE``, and only the heat pump's own capital
 counts, not the hot utility or refrigeration plant.
 
@@ -228,9 +227,16 @@ targets also report their emissions; see :doc:`carbon-pricing-and-emissions`.
 Utilities and Ambient Air
 -------------------------
 
-Ambient air supplies heat for free to heat pumps and takes heat from
-refrigeration at the cooling water price (heat rejected to air ends at
-ambient, so it is charged as cooling water is), unless
+Each candidate of a search is billed as its finished target is: the heating it
+leaves is served from the pinch by the case's own hot utilities, the cooling by
+its cold ones, each at its price with its carbon, and what the condensers reject
+goes to the case's cooling water or air by duty. The search and the target share
+one fill, so a design is ranked on the bill it causes, and the bill of no machine
+is the plain target's.
+
+Ambient air supplies heat for free to a machine and takes its heat at the price
+of the case's cooling (heat rejected to air ends at ambient, so it is charged as
+cooling water is), unless
 ``HPR_AMBIENT_AIR_ENABLED`` is ``False``. Heat a heat
 pump's condensers reject to air is heat the process could not use, so a
 vapour-compression heat pump is penalised for it.

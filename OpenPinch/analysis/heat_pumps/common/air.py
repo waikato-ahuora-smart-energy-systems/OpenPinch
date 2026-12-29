@@ -11,7 +11,7 @@ of the cascade needs refrigeration.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 
@@ -91,7 +91,8 @@ class CascadeWithAir:
     ``Q_ext_bottom`` the heat still to be removed at the bottom, after air
     and any cooling water. ``Q_air_source`` is the heat air supplies,
     ``Q_air_sink`` the heat air takes and ``Q_cooling_water`` the heat cooling
-    water takes.
+    water takes. ``flows`` is the heat (kW) that runs down through each of the
+    falling ``temperatures`` once air has given its heat, before any is taken.
     """
 
     Q_ext_top: float
@@ -99,6 +100,8 @@ class CascadeWithAir:
     Q_air_source: float
     Q_air_sink: float
     Q_cooling_water: float = 0.0
+    temperatures: np.ndarray | None = field(default=None, compare=False)
+    flows: np.ndarray | None = field(default=None, compare=False)
 
 
 # Utility levels are modelled as narrow bands, usually 0.1 K. One on an air or
@@ -121,8 +124,8 @@ def cascade_with_air(
     T: np.ndarray,
     H_net: np.ndarray,
     *,
-    T_air_source: float,
-    T_air_sink: float,
+    T_air_source: float | None,
+    T_air_sink: float | None,
     T_cooling_water: float | None = None,
     utility_bands: Sequence[tuple[float, float]] = (),
     air: bool = True,
@@ -141,35 +144,46 @@ def cascade_with_air(
     Cooling water at ``T_cooling_water`` then takes heat the same way from
     what is left. A level inside one of ``utility_bands``, each ``(upper, lower)``,
     moves to the end of that band, so the band counts as at the level. With
-    ``air`` false no air is placed and only cooling water acts.
+    ``air`` false no air is placed and only cooling water acts; air without a
+    ``T_air_source`` supplies nothing and without a ``T_air_sink`` takes none.
     """
     T = np.asarray(T, dtype=float)
     H_net = np.maximum(np.asarray(H_net, dtype=float), 0.0)
     if T.size == 0:
         return CascadeWithAir(0.0, 0.0, 0.0, 0.0)
 
-    T_air_source = _level_covering_band(T_air_source, utility_bands, is_source=True)
-    T_air_sink = _level_covering_band(T_air_sink, utility_bands)
+    if T_air_source is not None:
+        T_air_source = _level_covering_band(T_air_source, utility_bands, is_source=True)
+    if T_air_sink is not None:
+        T_air_sink = _level_covering_band(T_air_sink, utility_bands)
     if T_cooling_water is not None:
         T_cooling_water = _level_covering_band(T_cooling_water, utility_bands)
-    levels = (T_air_source, T_air_sink) + (
-        () if T_cooling_water is None else (T_cooling_water,)
+    levels = tuple(
+        level
+        for level in (T_air_source, T_air_sink, T_cooling_water)
+        if level is not None
     )
     T_grid, H_grid = _with_levels(T, H_net, levels)
 
     # Air heat enters at the source level and can only meet deficits below it;
     # it also lowers every flow above that level, which must stay non-negative.
     Q_air_source = 0.0
-    if air and T_air_source > T_grid[-1]:
+    remaining = H_grid
+    if air and T_air_source is not None and T_air_source > T_grid[-1]:
         above = T_grid >= T_air_source
         at = float(np.interp(T_air_source, T_grid[::-1], H_grid[::-1]))
         absorbed_below = at - float(H_grid[T_grid <= T_air_source].min())
         flow_limit = float(H_grid[above].min()) if above.any() else float(H_grid[0])
         Q_air_source = max(min(flow_limit, absorbed_below), 0.0)
-
-    remaining = H_grid - np.where(_at_or_above(T_grid, T_air_source), Q_air_source, 0.0)
-    Q_air_sink = _sink_duty(T_grid, remaining, T_air_sink) if air else 0.0
-    remaining = remaining - np.where(_at_or_below(T_grid, T_air_sink), Q_air_sink, 0.0)
+        given = np.where(_at_or_above(T_grid, T_air_source), Q_air_source, 0.0)
+        remaining = H_grid - given
+    flows = remaining
+    Q_air_sink = 0.0
+    if air and T_air_sink is not None:
+        Q_air_sink = _sink_duty(T_grid, remaining, T_air_sink)
+        remaining = remaining - np.where(
+            _at_or_below(T_grid, T_air_sink), Q_air_sink, 0.0
+        )
     Q_cooling_water = (
         0.0
         if T_cooling_water is None
@@ -182,6 +196,8 @@ def cascade_with_air(
         Q_air_source=Q_air_source,
         Q_air_sink=Q_air_sink,
         Q_cooling_water=Q_cooling_water,
+        temperatures=T_grid,
+        flows=np.maximum(flows, 0.0),
     )
 
 

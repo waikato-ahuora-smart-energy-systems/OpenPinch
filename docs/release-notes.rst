@@ -73,6 +73,31 @@ Changed results
   approach, so hot and cold utility were both too low: by 40 kW each at 4 K
   on one case, and 172.79 $/h for 171.12 with a refrigerator on the packaged
   chocolate factory.
+- A heat pump or refrigerator is searched at the bill it causes. Every candidate
+  is charged at the price of each utility level it relieves or leaves, as its
+  finished target is; the search used one average price of heat, weighted by the
+  steam the process drew without a machine, and one of cooling. Beside steam at
+  70 and 20 $/MWh a heat pump that only reached the cheap steam was credited with
+  the average, and a case it made dearer was returned as a saving. On the
+  packaged chocolate factory the Carnot heat pump target falls from 212.46 to
+  120.41 $/h and the refrigerator from 172.78 to 120.11 (134.53 without a
+  machine). Cases with one steam and one cooler hardly change.
+- A refrigerator must serve only what is too cold for the case's cooling water
+  and air, and takes warmer heat where that pays. One that costs more than the
+  case's own cold utilities is returned, as its load was asked for, with a
+  warning that gives the bill with it and without it. Such a target is searched
+  twice, so it takes longer.
+- A cascade Carnot target that tries several level counts starts each from the
+  cheapest machine with fewer levels, so another level never makes it dearer: a
+  refrigerator on ``pulp_mill`` costs 4,886 $/h where it cost 4,926.
+- A ``maximum_heat_flow`` on cooling water is held against the cooling that the
+  case needs with its heat pump or refrigerator in place. A heat pump that brought
+  the process back under the limit was still billed, and chosen, at the price
+  beyond it, so its target cost 134.28 $/h where its residual case cost 58.28;
+  both are now 43.35.
+- Free outside air serves a heat pump or refrigerator only. The search let it warm
+  and cool the process beside the machine too, so a machine was compared with a
+  cheaper case than the plain target.
 - ``hpr_utility_total`` counts the heat a machine rejects to air, as it counts
   that to cooling water, so the same machine gives the same total whether its
   heat leaves by air or by water.

@@ -126,6 +126,7 @@ def _residual_summary():
         "cold_utilities": StreamCollection(),
         "hot_utility_target": 0.0,
         "cold_utility_target": 0.0,
+        "cooling_need": 0.0,
         "heat_recovery_target": 0.0,
         "heat_recovery_limit": 100.0,
         "degree_of_int": 0.0,
