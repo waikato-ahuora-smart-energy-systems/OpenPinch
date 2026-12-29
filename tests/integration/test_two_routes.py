@@ -536,6 +536,102 @@ def test_a_shared_machine_on_a_limited_main_spares_the_dear_one(given_design):
     assert (bought["HPS"], bought["LPS"]) == pytest.approx((200.0, 300.0))
 
 
+@pytest.mark.parametrize(
+    "periods",
+    [
+        {},
+        {
+            "PROBLEM_PERIOD_IDS": ["day", "night"],
+            "HPR_MULTIPERIOD_OPTIMIZATION_ENABLED": True,
+        },
+    ],
+    ids=["one period", "shared"],
+)
+@pytest.mark.parametrize(
+    ("load", "mains", "bill"),
+    [
+        (
+            _stream("Washer", 60.0, 80.0, 1000.0, zone="Q"),
+            [
+                _utility("HPS", "Both", 200.0, 199.9, 60.0),
+                _utility("Oil", "Both", 160.0, 90.0, 30.0),
+                _utility("LPW", "Both", 110.0, 109.9, 20.0, maximum_heat_flow=300.0),
+                _utility("HW", "Both", 60.0, 59.9, 0.5),
+            ],
+            37.0,
+        ),
+        (
+            _stream("Dryer", 85.0, 95.0, 1000.0, zone="Q"),
+            [
+                _utility("LPS", "Both", 125.0, 124.9, 30.0),
+                _utility("District heat", "Cold", 40.0, 75.0, -3.0),
+                _utility("HW", "Cold", 59.9, 60.0, -8.0, maximum_heat_flow=300.0),
+            ],
+            22.5,
+        ),
+    ],
+    ids=["hot oil", "district heat"],
+)
+def test_a_machine_of_no_size_gives_the_settled_bill_back(
+    given_design, load, mains, bill, periods
+):
+    # A main limited to 300 kW lies inside the range of one that slopes. What is
+    # wanted beyond the limit was laid at the limited main's level, where the
+    # sloping one could not serve it: 1 kW of heat moved 37.00 $/h to 57.95.
+    given_design((0.05, 0.5, 1.0))
+    problem = _problem(
+        [_stream("Waste heat", 95.0, 75.0, 2000.0), load],
+        [*mains, _utility("CW", "Cold", 15.0, 25.0, 5.0)],
+        HPR_OBJECTIVE="operating_cost",
+        HPR_DT_CONT=2.0,
+        COSTING_HPR_ELE_PRICE=30.0,
+        **periods,
+    )
+    settled = problem.target.total_site_heat_integration()
+    assert float(settled.utility_cost) == pytest.approx(bill)
+
+    machine = problem.target.carnot_heat_pump(
+        is_utility_heat_pump=True, load_duty=1.0, condensers=1, evaporators=1
+    )
+
+    (condenser,) = machine.hpr_hot_streams
+    assert float(condenser.heat_flow[0]) == pytest.approx(1.0)
+    assert float(machine.utility_cost) == pytest.approx(bill, abs=0.05)
+
+
+def test_limits_that_settle_a_site_otherwise_leave_a_machine_what_is_bought(
+    given_design,
+):
+    # With no limit on its oil the site would recover 8 kW less from the vapour.
+    # A machine of 1 kW, laid against that, bought them from the steam: 45.88
+    # $/h, and not the 45.61 of the site without it.
+    given_design((0.05, 0.5, 1.0))
+    problem = _problem(
+        [
+            _stream("Waste heat", 95.0, 75.0, 2400.0),
+            _stream("Kiln", 60.0, 115.0, 1300.0, zone="R"),
+            _stream("Vapour", 140.0, 100.0, 100.0),
+        ],
+        [
+            _utility("MPS", "Both", 165.0, 164.9, 45.0),
+            _utility("LPS", "Both", 120.0, 119.9, 30.0),
+            _utility("Oil", "Both", 100.0, 80.0, 20.0, maximum_heat_flow=300.0),
+            _utility("CW", "Cold", 15.0, 25.0, 5.0),
+        ],
+        HPR_OBJECTIVE="operating_cost",
+        HPR_DT_CONT=2.0,
+        COSTING_HPR_ELE_PRICE=30.0,
+    )
+    settled = problem.target.total_site_heat_integration()
+
+    machine = problem.target.carnot_heat_pump(
+        is_utility_heat_pump=True, load_duty=1.0, condensers=1, evaporators=1
+    )
+
+    before, after = _duties(settled), _duties(machine)
+    assert after == pytest.approx(before, abs=1.0 + 1e-3)
+
+
 def test_a_main_of_many_decimals_serves_what_a_part_load_leaves(given_design):
     # A placed level's ends carry more decimals than the problem table keeps. The
     # table's row lay a hair above the main, and the dear steam served 0.046 kW.

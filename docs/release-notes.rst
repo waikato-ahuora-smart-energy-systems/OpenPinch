@@ -117,6 +117,8 @@ Changed results
   of it, so it now applies to what the machine leaves. A dryer that can take 1,000
   kW of a steam limited to 300 offered a heat pump those 300 only: its target
   cost 44.18 $/h with a machine of 300 kW, and costs 23.93 with one of 1,000.
+  What it leaves beyond the limit goes to the utilities that made up for it
+  before, so a machine of hardly any size leaves the site's bill as it was.
 - A heat pump or refrigerator on a site's utilities warns where one of its levels
   ends part way along a utility that runs over a range of temperatures, such as
   hot oil, and another utility lies beyond it. The target takes what the machine

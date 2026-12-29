@@ -251,6 +251,74 @@ def test_mains_that_overlap_keep_their_demand_where_no_machine_serves_it():
     assert left == pytest.approx(wanted)
 
 
+def test_what_a_limited_main_leaves_lies_over_the_range_of_the_one_that_serves():
+    # The processes take all of their 1,000 kW at 110 degC, where 300 may be
+    # bought. The oil gives them 700 between 160 and 90 degC, and could not serve
+    # them at 110: laid there, a dearer steam was bought for all of it.
+    wanted = [[(160.0, 90.0, 0.0)], [(110.0, 109.9, 1000.0)]]
+    settled = [[(160.0, 90.0, 700.0)], [(110.0, 109.9, 300.0)]]
+
+    grid, left = over_their_ranges(
+        [160.0, 110.0, 109.9, 90.0],
+        [1000.0, 1000.0, 0.0, 0.0],
+        wanted,
+        is_hot=True,
+        settled=settled,
+        order=[1, 0],
+    )
+
+    assert grid == pytest.approx([160.0, 110.0, 109.9, 90.0])
+    assert left == pytest.approx([1000.0, 500.0, 199.0, 0.0])
+
+
+@pytest.mark.parametrize(
+    ("is_hot", "sign"), [(True, 1.0), (False, -1.0)], ids=["heating", "cooling"]
+)
+def test_a_main_that_reaches_a_limited_one_serves_its_heat_where_it_lies(is_hot, sign):
+    # Steam at 200 degC can serve what is wanted of the limited main at 110, and
+    # a machine at 115 may serve it before the steam does. Spread to the steam's
+    # level, that heat was out of the machine's reach. Cold mains mirror it.
+    mains = [(200.0, 199.9), (110.0, 109.9)]
+    wanted, settled = (
+        [
+            [(max(sign * a, sign * b), min(sign * a, sign * b), heat)]
+            for (a, b), heat in zip(mains, duties, strict=True)
+        ]
+        for duties in ((0.0, 1000.0), (700.0, 300.0))
+    )
+    falling = sorted((sign * end for main in mains for end in main), reverse=True)
+    demand = [0.0 if sign * end <= 109.9 else 1000.0 for end in falling]
+
+    grid, left = over_their_ranges(
+        falling, demand, wanted, is_hot=is_hot, settled=settled, order=[1, 0]
+    )
+
+    assert grid == pytest.approx(falling)
+    assert left == pytest.approx(demand)
+
+
+def test_a_colder_main_that_a_machine_relieves_serves_nothing_beyond_its_reach():
+    # The steam at 200 degC gives the 500 kW wanted at 155 beyond the limit. A
+    # machine serves 700 of the 1,400 kW at 125, and the steam there is the
+    # cheapest and has room, but it is too cold for them.
+    levels = [200.0, 155.0, 125.0]
+    wanted, settled = (
+        [
+            [(level, level - 0.1, heat)]
+            for level, heat in zip(levels, duties, strict=True)
+        ]
+        for duties in ((0.0, 600.0, 1400.0), (500.0, 100.0, 1400.0))
+    )
+    falling = [200.0, 199.9, 155.0, 154.9, 125.0, 124.9]
+    demand = [1300.0, 1300.0, 1300.0, 700.0, 700.0, 0.0]
+
+    _, left = over_their_ranges(
+        falling, demand, wanted, is_hot=True, settled=settled, order=[2, 1, 0]
+    )
+
+    assert left == pytest.approx(demand)
+
+
 def test_a_level_serves_what_is_left_where_the_table_rounds_its_ends():
     # A placed level carries every decimal and the problem table six. A machine
     # left 680 of its 1,000 kW, and the level served 679.985 kW of them.

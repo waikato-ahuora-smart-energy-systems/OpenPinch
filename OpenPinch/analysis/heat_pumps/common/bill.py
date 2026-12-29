@@ -25,9 +25,9 @@ from ...targeting.utilities import (
     is_default_utility,
     price_at,
     priced_at_need,
-    settled_uses,
     utility_side,
     with_ambient_sink,
+    without_a_machine,
 )
 from .air import CascadeWithAir
 
@@ -90,9 +90,9 @@ class CaseBill:
     ``room`` (kW), at which a limited cooler no longer sets the ambient price.
     ``ambient`` holds the levels at which water and air take heat, and last one
     for what is too cold for them; ``untargeted`` the temperatures and heating
-    (kW) of the process that is not the machine's load. ``uses`` holds the heat
-    of a site's hot mains and of its cold ones with no machine, each main's
-    pieces ``(high, low, kW)``.
+    (kW) of the process that is not the machine's load. ``uses`` holds, for a
+    site's hot mains and for its cold ones, what ``over_their_ranges`` asks of
+    them with no machine.
     """
 
     hot: Side
@@ -103,7 +103,7 @@ class CaseBill:
     ambient: Side
     water: Water | None = None
     untargeted: tuple[np.ndarray, np.ndarray] | None = None
-    uses: tuple[list, list] | None = None
+    uses: tuple[dict, dict] | None = None
 
     @property
     def dearest(self) -> tuple[float, float]:
@@ -134,7 +134,7 @@ class CaseBill:
         served = float(wanted[-1])
         wanted = wanted - served
         if self.uses is not None:
-            T, wanted = over_their_ranges(T, wanted, self.uses[0], is_hot=True)
+            T, wanted = over_their_ranges(T, wanted, **self.uses[0], is_hot=True)
         if wanted[0] > 0.0:
             bought = self.hot.duties(T, wanted)
             cost += bought @ self.hot_rates
@@ -143,7 +143,7 @@ class CaseBill:
             cost += unserved * self.hot_rates[np.argmax(self.hot_rates[:, 0])]
         T, offered = _without_pockets(cooling, is_hot=False)
         if self.uses is not None:
-            T, offered = over_their_ranges(T, offered, self.uses[1], is_hot=False)
+            T, offered = over_their_ranges(T, offered, **self.uses[1], is_hot=False)
         rejected = float(heating.Q_air_sink + heating.Q_cooling_water)
         rejected = max(rejected - served, 0.0)
         over = float(offered[-1]) + rejected > self.room
@@ -247,10 +247,11 @@ def case_bill(
     margin = cooling_margin(base_target.cold_utilities, period_idx)
     uses = None
     if not is_direct:
+        bought = base_target.hot_utilities, base_target.cold_utilities
         uses = tuple(
-            settled_uses(mains, side(mains, is_hot), period_idx)
-            for mains, is_hot in zip(
-                wanted_of_the_mains(base_target), (True, False), strict=True
+            without_a_machine(mains, settled, side(mains, is_hot), period_idx)
+            for mains, settled, is_hot in zip(
+                wanted_of_the_mains(base_target), bought, (True, False), strict=True
             )
         )
     return CaseBill(

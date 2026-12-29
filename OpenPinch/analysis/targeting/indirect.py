@@ -24,7 +24,15 @@ from ...domain.targets import IndirectIntegrationTarget, SubzoneAggregateTarget
 from ...domain.value import Value
 from ...domain.zone import Zone
 from ..numerics import get_period_index
-from ..settlement import Demand, Main, least_cost, least_site_cost, net_heat
+from ..settlement import (
+    Demand,
+    Main,
+    Side,
+    least_cost,
+    least_site_cost,
+    net_heat,
+    over_their_ranges,
+)
 from .cascade import get_process_heat_cascade
 from .context import without_turbine
 from .direct import _create_net_hot_and_cold_stream_collections_for_site_analysis
@@ -41,6 +49,8 @@ from .utilities import (
     process_demand,
     site_mains,
     target_utilities_for_load_profiles,
+    utility_side,
+    without_a_machine,
 )
 
 __all__ = [
@@ -336,18 +346,56 @@ def _wanted_utilities(
     zone: Zone, idx: int | None, settlement: _Settlement
 ) -> tuple[StreamCollection, StreamCollection]:
     """What the zone would take of each hot and cold utility if none had a
-    limit: by temperature, or as the programme that settled it has it."""
+    limit: by temperature, or as the programme that settled it has it. A side
+    that its limits would then settle otherwise (``_settles_as``) is as it was
+    settled: a machine of no size has to give the settled bill back."""
     children, settled, way, by_programme = settlement
+    if by_programme and all(
+        _cap(utility, idx) is None for side in settled for utility in side
+    ):
+        return settled
+    direct, carbon_price = zone.config.direct, zone.config.costing.carbon_price
+    best = None
     if by_programme:
-        if all(_cap(utility, idx) is None for side in settled for utility in side):
-            return settled
-        carbon_price = zone.config.costing.carbon_price
         best = _least_cost_settlement(
             zone, idx, children, way, carbon_price, limited=False
         )
-        if best is not None:
-            return best[1]
-    return _settled(zone, idx, way, limited=False)
+    wanted = _settled(zone, idx, way, limited=False) if best is None else best[1]
+    sides = (
+        utility_side(
+            bought,
+            idx,
+            is_hot=is_hot,
+            is_real_temperatures=True,
+            by_price=direct.utility_order == "price",
+            carbon_price=carbon_price,
+        )
+        for bought, is_hot in zip(settled, (True, False), strict=True)
+    )
+    return tuple(
+        mains if _settles_as(bought, mains, side, idx) else bought
+        for bought, mains, side in zip(settled, wanted, sides, strict=True)
+    )
+
+
+def _settles_as(bought, wanted, side: Side, idx: int | None) -> bool:
+    """Whether the mains of a ``side`` serve what is ``wanted`` of them, within
+    their limits, at the duties ``bought``."""
+    mains = without_a_machine(wanted, bought, side, idx)
+    pieces = [piece for each in mains["uses"] for piece in each]
+    falling = np.unique([end for piece in pieces for end in piece[:2]])[::-1]
+    # What is wanted, the way a cascade adds it up.
+    demand = np.zeros(len(falling))
+    for high, low, heat in pieces:
+        above = np.clip((falling - low) / max(high - low, 1e-6), 0.0, 1.0)
+        demand += heat * (above if side.is_hot else 1.0 - above)
+    if not demand.any():
+        return True
+    duties = side.duties(
+        *over_their_ranges(falling, demand, **mains, is_hot=side.is_hot)
+    )
+    settled = np.array([float(utility.heat_flow[idx]) for utility in bought])
+    return bool(np.abs(duties - settled).max() <= 1e-6 * max(settled.sum(), 1.0))
 
 
 # A utility over a wider span than this (K) slopes; steam at 250 to 249 degC

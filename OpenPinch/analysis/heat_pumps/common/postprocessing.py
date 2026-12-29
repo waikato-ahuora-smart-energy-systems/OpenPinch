@@ -17,9 +17,9 @@ from ....analysis.targeting.utilities import (
     cooling_margin,
     priced_at_need,
     retarget_residual_utilities,
-    settled_uses,
     utility_side,
     with_ambient_sink,
+    without_a_machine,
 )
 from ....domain.configuration import tol
 from ....domain.enums import ProblemTableLabel
@@ -182,15 +182,20 @@ def _over_the_mains(temperatures, heating, cooling, base_target, period_idx: int
     there."""
     left = []
     hot_mains, cold_mains = wanted_of_the_mains(base_target)
-    for utilities, profile, is_hot in (
-        (hot_mains, heating, True),
-        (cold_mains, np.abs(cooling), False),
+    for mains, bought, profile, is_hot in (
+        (hot_mains, base_target.hot_utilities, heating, True),
+        (cold_mains, base_target.cold_utilities, np.abs(cooling), False),
     ):
         side = utility_side(
-            utilities, period_idx, is_hot=is_hot, is_real_temperatures=True
+            mains,
+            period_idx,
+            is_hot=is_hot,
+            is_real_temperatures=True,
+            by_price=_by_price(base_target),
+            carbon_price=_carbon_price(base_target),
         )
-        uses = settled_uses(utilities, side, period_idx)
-        left.append(over_their_ranges(temperatures, profile, uses, is_hot=is_hot))
+        uses = without_a_machine(mains, bought, side, period_idx)
+        left.append(over_their_ranges(temperatures, profile, **uses, is_hot=is_hot))
     falling = np.unique(np.concatenate([grid for grid, _ in left]))[::-1]
     heating, cooling = (
         np.interp(falling, grid[::-1], profile[::-1]) for grid, profile in left

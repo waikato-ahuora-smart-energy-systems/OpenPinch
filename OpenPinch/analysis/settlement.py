@@ -180,7 +180,9 @@ def _at_the_rows(temperatures: np.ndarray, pieces) -> list[tuple]:
     return [(at(first), at(second), heat) for first, second, heat in pieces]
 
 
-def over_their_ranges(temperatures, demand, uses, *, is_hot: bool):
+def over_their_ranges(
+    temperatures, demand, uses, *, is_hot: bool, settled=None, order=()
+):
     """The ``demand`` on a site's mains, which adds up from the pinch along the
     falling ``temperatures``, with what a machine leaves inside the range of a
     main spread evenly over that range.
@@ -189,26 +191,84 @@ def over_their_ranges(temperatures, demand, uses, *, is_hot: bool):
     read where the machine stopped, all of it lies at one end, which the main
     could not reach. ``uses`` holds each main's pieces ``(high, low, kW)`` with
     no machine. Mains that overlap share what is left there as they did before,
-    and demand outside every range stays where it is. Returns the falling
-    temperatures, with the ends of the ranges among them, and the demand there.
+    and demand outside every range stays where it is. ``settled`` holds the
+    pieces at the duties that the mains' limits leave them with no machine, for
+    what is left beyond a limit (``_from_the_limited``), and ``order`` the order
+    they serve in. Returns the falling temperatures, with the ends of the ranges
+    among them, and the demand there.
     """
     ends = [end for pieces in uses for piece in pieces for end in piece[:2]]
     grid, demand = refined(temperatures, demand, ends)
-    left, width = np.abs(np.diff(demand)), -np.diff(grid)
-    middle = (grid[:-1] + grid[1:]) / 2.0
-    used = np.zeros((len(uses), len(left)))
+    left, used = np.abs(np.diff(demand)), _over_the_grid(grid, uses)
+    before, whole = used.sum(axis=0), used.sum(axis=1)
+    share = np.divide(left, before, out=np.zeros(len(left)), where=before > 0.0)
+    kept = np.divide(used @ share, whole, out=np.zeros(len(whole)), where=whole > 0.0)
+    left = np.where(before > 0.0, kept @ used, left)
+    if settled is not None:
+        bought = _over_the_grid(grid, settled)
+        left = left + _from_the_limited(kept, used, bought, order, is_hot=is_hot)
+    if is_hot:
+        return grid, demand[-1] + np.append(np.cumsum(left[::-1])[::-1], 0.0)
+    return grid, demand[0] + np.insert(np.cumsum(left), 0, 0.0)
+
+
+def _over_the_grid(grid: np.ndarray, uses) -> np.ndarray:
+    """The heat (kW) of each of ``uses`` between the rows of ``grid``."""
+    width, middle = -np.diff(grid), (grid[:-1] + grid[1:]) / 2.0
+    used = np.zeros((len(uses), len(width)))
     for own, pieces in zip(used, uses, strict=True):
         for high, low, heat in _at_the_rows(grid, pieces):
             if high - low > tol:
                 within = (middle < high) & (middle > low)
                 own += np.where(within, width * heat / (high - low), 0.0)
-    before, whole = used.sum(axis=0), used.sum(axis=1)
-    share = np.divide(left, before, out=np.zeros(len(left)), where=before > 0.0)
-    kept = np.divide(used @ share, whole, out=np.zeros(len(whole)), where=whole > 0.0)
-    left = np.where(before > 0.0, kept @ used, left)
-    if is_hot:
-        return grid, demand[-1] + np.append(np.cumsum(left[::-1])[::-1], 0.0)
-    return grid, demand[0] + np.insert(np.cumsum(left), 0, 0.0)
+    return used
+
+
+def _from_the_limited(kept, used, bought, order, *, is_hot: bool) -> np.ndarray:
+    """The change (kW) between the rows where what a machine leaves of a main
+    beyond its limit goes to the mains that stand in for it.
+
+    ``used`` is what the processes want of each main, of which ``kept`` is left,
+    and ``bought`` what the limits let them have. The mains stand in by
+    ``order``, each up to what is bought of it. One can serve that heat where it
+    lies if it gives none nearer the pinch. Hot oil that returns colder than
+    limited steam does, and the processes take its heat over its own range: it
+    stands in for no more than it does with no machine (``_standing_in``)."""
+    wanted, most = used.sum(axis=1), bought.sum(axis=1)
+    over = np.maximum(kept * wanted - most, 0.0)
+    room = np.maximum(most - kept * wanted, 0.0)
+    moved = np.zeros(used.shape[1])
+    if not (over > tol).any():
+        return moved
+    from_the_pinch = slice(None, None, -1 if is_hot else 1)
+    plan = _standing_in(used[:, from_the_pinch], bought[:, from_the_pinch])
+    for limited in np.flatnonzero(over > tol):
+        for main in np.asarray(order)[most[order] > 0.0]:
+            change = bought[main] / most[main] - used[limited] / wanted[limited]
+            nearer = (np.cumsum(change[from_the_pinch]) > 1e-9).any()
+            reach = plan[limited, main] if nearer else np.inf
+            part = min(over[limited], room[main], reach)
+            over[limited], room[main] = over[limited] - part, room[main] - part
+            if nearer:
+                moved += part * change
+    return moved
+
+
+def _standing_in(used, bought) -> np.ndarray:
+    """How much (kW) each main stands in for each other with no machine: what is
+    ``bought`` of it over what is ``used`` for what is wanted of the other beyond
+    its limit, the nearest to the pinch for the nearest. The rows run from the
+    pinch."""
+    beyond = used.sum(axis=1) - bought.sum(axis=1)
+    plan, left = np.zeros((len(beyond), len(beyond))), np.abs(beyond)
+    given = np.where(beyond[:, None] > 0.0, used, bought)
+    middle = given @ np.arange(used.shape[1]) / np.maximum(given.sum(axis=1), tol)
+    nearest = np.argsort(middle, kind="stable")
+    for limited in nearest[beyond[nearest] > 0.0]:
+        for main in nearest[beyond[nearest] < 0.0]:
+            plan[limited, main] = min(left[limited], left[main])
+            left[[limited, main]] -= plan[limited, main]
+    return plan
 
 
 def given_on_the_pinch_side(

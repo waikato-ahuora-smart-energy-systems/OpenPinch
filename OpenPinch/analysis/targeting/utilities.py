@@ -544,6 +544,17 @@ def settled_uses(utilities, side: Side, idx: int) -> list[list[tuple]]:
     ]
 
 
+def without_a_machine(wanted, bought, side: Side, idx: int) -> dict:
+    """What ``over_their_ranges`` asks of the mains on a site's ``side`` with no
+    machine: the pieces of what the processes ``wanted`` of each, those of what
+    is ``bought`` within the limits, and the order they serve in."""
+    return {
+        "uses": settled_uses(wanted, side, idx),
+        "settled": settled_uses(bought, side, idx),
+        "order": side.order,
+    }
+
+
 def _demand_segment(
     T_vals: np.ndarray, H_vals: np.ndarray, pinch_row: int, is_hot_ut: bool
 ) -> tuple[np.ndarray, np.ndarray]:
