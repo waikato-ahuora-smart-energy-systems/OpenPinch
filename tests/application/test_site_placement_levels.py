@@ -142,6 +142,50 @@ def test_a_tried_level_is_shifted_by_each_processs_own_multiplier():
     assert tried.hot_duties == pytest.approx((0.0, 500.0))
 
 
+def test_a_default_utility_stands_beyond_every_level():
+    # With a multiplier of 6 the 45 degC of B is cooled from -15 degC down, 30 K
+    # for the stream and 30 for the level. CU stood 50 K below the process, at
+    # -5: it took 347 of the 613 kW that a level at -15 degC can serve.
+    problem = PinchProblem(
+        {
+            "streams": [_stream("B", 90.0, 45.0, 1200.0)],
+            "utilities": _three_processes().to_problem_json()["utilities"],
+            "zone_tree": {
+                "name": "Site",
+                "type": "Site",
+                "children": [
+                    {"name": "B", "type": "Process Zone", "dt_cont_multiplier": 6.0}
+                ],
+            },
+        },
+        project_name="Site",
+    )
+
+    tried = _tried(problem, (8.01, -15.0), zone="B")
+
+    assert tried.cold_fallback_duty == pytest.approx(0.0)
+    assert tried.cold_duties == pytest.approx((586.67, 613.33), abs=0.5)
+
+
+def test_the_given_utilities_do_not_move_the_default_ones():
+    # The processes end at 205 degC, so HU stands at 255. The levels of a site
+    # may be tried up to the steam it is given at 250 degC, but none needs to
+    # be hotter than 175 to serve B, and HU went to 280 degC with them.
+    problem = _three_processes()
+    request = placement._build_problem_placement_request(
+        problem,
+        selected_zone=placement._resolve_placement_zone(problem, None),
+        isothermal=2,
+        sensible=None,
+        period_ids=("0",),
+    )
+
+    _, context = placement.build_problem_placement_context(problem, request)
+
+    (period,) = context.periods
+    assert period.fallback_hot_target_temperature == pytest.approx(254.99)
+
+
 def test_a_sites_curve_draws_each_process_with_its_own_multiplier():
     # The curve checks each trial against the second law. The site's target
     # draws B's 400 kW from 180 to 185 degC, where a level may serve it; the
@@ -384,3 +428,37 @@ def test_a_zone_of_sites_is_placed_at_its_own_targets_duties(monkeypatch, top):
     target = placed.target.indirect_heat_integration()
     assert target.hot_utility_target == pytest.approx(4050.0)
     assert target.cold_utility_target == pytest.approx(2900.0)
+
+
+@pytest.mark.parametrize("zone", [None, "P"], ids=["site", "process"])
+def test_heat_beyond_a_levels_limit_goes_to_one_default_cooler(monkeypatch, zone):
+    # P gives 900 kW at 95 to 35 degC. The level at 45 degC takes 600 of them
+    # and the one at 25 its limit of 150; CU, 50 K below the process, takes the
+    # rest. The rule that a chiller does not take over from a limited cooler
+    # held CU too, so preparing the case added a second default cooler, CU_1 at
+    # 25 degC, which no trial on a site knew of: the placed site raised "Final
+    # utility allocation differs from the winning placement."
+    problem = PinchProblem(
+        {
+            "streams": [_stream("P", 95.0, 35.0, 900.0)],
+            "utilities": [
+                _utility("Steam", "Hot", 250.0, 249.0, 30.0),
+                _utility("Water", "Cold", 15.0, 20.0, 2.0),
+            ],
+        },
+        project_name="Site",
+    )
+    _with_only_these_levels_tried(monkeypatch, (45.0, 25.0))
+
+    placed = problem.target.utility_placement(
+        isothermal=2,
+        zone=zone,
+        maximum_duties={"cold_iso_2": 150.0},
+        options={"candidate_limit": 1},
+    )
+
+    (period,) = placed.utility_placement_result.best.period_results
+    assert {
+        level.template_key.name: level.allocated_duty.value
+        for level in period.cold_levels
+    } == pytest.approx({"cold_iso_1": 600.0, "cold_iso_2": 150.0, "CU": 150.0}, abs=0.5)

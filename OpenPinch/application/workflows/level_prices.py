@@ -29,8 +29,10 @@ from .._problem.input.utilities import (
 # A utility within this span (K) gives its heat at one temperature, as steam
 # does (``analysis/power/steam_price.py:given_steam_main``).
 _STEAM_SPAN = 1.0
-# How far (K) a utility may fall short of a level by rounding.
 _ROUNDING = 1e-6
+# How far (K) a utility may fall short of a level: what the level's own span
+# and the search leave of the place where it belongs.
+_NEAR = 0.1
 
 
 class GivenUtility(NamedTuple):
@@ -72,15 +74,18 @@ def level_cost(
             if inlet is None
             else max(utility, inlet, key=lambda one: _cost(one, n, config))
         )
-    if all(utility is serving[0] for utility in serving):
-        given = serving[0].given
-        return {key: given.get(key) for key in ("price", "emission_factor")}
+    # As prepared, not as given: the heating side of an export costs what the
+    # export earns, and a price given on the segments is on the whole.
     prices = [
         _at(input_price(utility.prepared), "$/MWh", n)
         for n, utility in enumerate(serving)
     ]
+    same = all(price == prices[0] for price in prices)
     return {
-        "price": {"values": prices, "unit": "$/MWh"},
+        "price": {
+            **({"value": prices[0]} if same else {"values": prices}),
+            "unit": "$/MWh",
+        },
         "emission_factor": max(float(u.prepared.emission_factor) for u in serving),
     }
 
@@ -110,7 +115,7 @@ def serving_utility(
     coolers = [] if side == "Hot" else ambient_coolers(streams, config, period_idx)
 
     def beyond(has: float, wants: float) -> bool:
-        return (has - wants if side == "Hot" else wants - has) >= -_ROUNDING
+        return (has - wants if side == "Hot" else wants - has) >= -_NEAR
 
     def serves(utility: Stream) -> bool:
         first, last = _utility_ends(utility, side, period_idx)
@@ -128,7 +133,8 @@ def serving_utility(
     enough = [
         utility
         for utility in able
-        if not _capped(utility.prepared, period_idx) or utility.prepared.name == name
+        if not _capped(utility.prepared, period_idx)
+        or is_placed_for(utility.prepared, name, side)
     ]
     if enough:
         return min(enough, key=cost)
@@ -149,6 +155,12 @@ def serving_utility(
             stacklevel=2,
         )
     return furthest
+
+
+def is_placed_for(utility: Stream, name: str, side: str) -> bool:
+    """Whether the ``side`` level ``name`` is ``utility``'s own: it has its
+    name, with the side behind it where the utility serves both."""
+    return name in (utility.name, f"{utility.name} ({side.lower()})")
 
 
 def _cost(utility: GivenUtility, period_idx: int, config: Configuration) -> float:
@@ -196,7 +208,15 @@ def supply_temperature(utility: Stream, period_idx: int = 0) -> float:
 def _utility_ends(utility: Stream, side: str, period_idx: int) -> tuple[float, float]:
     main = given_steam_main(utility, period_idx) if side == "Hot" else None
     if main is not None:
-        return main.temperature, main.temperature
+        # Steam given from 150 to 149 degC serves up to 150: the span only
+        # draws its line. Any superheat above it does not count.
+        supplies = [
+            supply_temperature(part, period_idx)
+            for part in utility.segments or (utility,)
+        ]
+        most = main.temperature + _STEAM_SPAN + _ROUNDING
+        hottest = max(supply for supply in supplies if supply <= most)
+        return hottest, hottest
     return _ends(
         supply_temperature(utility, period_idx),
         _temperature(utility.target_temperature, period_idx),

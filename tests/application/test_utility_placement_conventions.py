@@ -120,7 +120,8 @@ def test_direct_case_keeps_the_nearest_original_utility_properties():
                 abs(item["t_supply"]["value"] - level.supply_temperature.value),
             ),
         )
-        assert utility["price"] == source["price"]
+        # The input gives a bare number in $/MWh; the level says its unit.
+        assert utility["price"] == {"value": source["price"], "unit": "$/MWh"}
         assert utility["htc"] == source["htc"]
         # The case holds each level as it was tried, with THERMAL_DT_CONT and
         # not its source's own 2 K.

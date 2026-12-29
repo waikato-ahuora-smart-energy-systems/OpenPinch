@@ -86,12 +86,21 @@ from ..targeting import (
     direct_heat_integration_service,
     indirect_heat_integration_service,
 )
-from .level_prices import GivenUtility, level_cost, supply_temperature
+from .level_prices import (
+    GivenUtility,
+    is_placed_for,
+    level_cost,
+    supply_temperature,
+)
 
 if TYPE_CHECKING:
     from ..problem import PinchProblem
 
+# How far (K) the default utilities stand beyond the process, and at least
+# beyond the farthest that a level needs to stand: any nearer, one would serve
+# heat in the place of the levels.
 _FALLBACK_TEMPERATURE_MARGIN = 50.0
+_FALLBACK_LEVEL_MARGIN = 25.0
 
 # The default search budget where each trial runs the target of every site,
 # about 0.1 s: two or four levels end within 0.6 % of 5,000 evaluations.
@@ -877,6 +886,24 @@ def _process_extremes(periods) -> tuple[float, float]:
     return max(temperatures), min(temperatures)
 
 
+def _level_reaches(problem: "PinchProblem", zone: str | None) -> tuple[float, float]:
+    """The hottest and coldest temperature (degC) that a level needs to serve
+    every process of ``zone``: with a large approach far beyond them."""
+    from .residual_utility import residual_basis
+
+    basis = residual_basis(problem)
+    placed = _resolve_placement_zone(problem, zone)
+    if basis is None:
+        hottest, coldest = _find_extreme_process_temperatures(
+            hot_streams=placed.hot_streams, cold_streams=placed.cold_streams
+        )
+    else:
+        temperatures = basis.data.profile.temperatures
+        hottest, coldest = max(temperatures), min(temperatures)
+    approach = placed.config.thermal.dt_cont * _largest_dt_cont_multiplier(placed)
+    return hottest + approach, coldest - approach
+
+
 def build_problem_placement_context(
     problem: "PinchProblem",
     request: UtilityPlacementRequest,
@@ -894,8 +921,15 @@ def build_problem_placement_context(
     )
     fallback_span = normalized.options.default_isothermal_span.value
     hottest, coldest = _process_extremes(periods)
-    fallback_hot_target = hottest + _FALLBACK_TEMPERATURE_MARGIN - fallback_span
-    fallback_cold_target = coldest - _FALLBACK_TEMPERATURE_MARGIN + fallback_span
+    highest, lowest = _level_reaches(problem, normalized.zone)
+    fallback_hot_target = (
+        max(hottest + _FALLBACK_TEMPERATURE_MARGIN, highest + _FALLBACK_LEVEL_MARGIN)
+        - fallback_span
+    )
+    fallback_cold_target = (
+        min(coldest - _FALLBACK_TEMPERATURE_MARGIN, lowest - _FALLBACK_LEVEL_MARGIN)
+        + fallback_span
+    )
     periods = tuple(
         period.model_copy(
             update={
@@ -1515,7 +1549,7 @@ def _source_utility(sources, level, utility_type, config, others=()):
     nearest = min(
         sources,
         key=lambda source: (
-            source.prepared.name != name,
+            not is_placed_for(source.prepared, name, utility_type),
             abs(supply_temperature(source.prepared) - supply),
         ),
     )

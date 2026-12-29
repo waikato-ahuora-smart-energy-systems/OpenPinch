@@ -82,7 +82,8 @@ settles the site as one:
 3. A ``maximum_heat_flow`` moves only the heat beyond it, to the next cheapest
    utility that can take it. Beyond the limit of cooling water that is another
    cooler, then the default ``CU``. A chiller does not take over from a cooler
-   at its limit, and a warning names what each costs. This is a rule of the
+   at its limit, and a warning names what each costs; with
+   ``DIRECT_UTILITY_ORDER`` "temperature" it does. This is a rule of the
    targets: a heat exchanger network design may still use the chiller there.
 
 Where a main slopes (hot oil, hot water, flue gas) the processes and the mains

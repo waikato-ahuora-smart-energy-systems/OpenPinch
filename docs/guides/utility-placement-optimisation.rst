@@ -134,17 +134,24 @@ canonical period order. If only a subset is selected, the returned case leaves
 that utility unbounded in unselected periods. When named capacity cannot cover
 the target, residual-only
 ``HU`` or ``CU`` supplies the shortfall and is retained in the returned case.
-Its supply temperature is fixed 50 K above the context-wide maximum process
-temperature for ``HU`` or 50 K below the context-wide minimum for ``CU``. This
-keeps fallback last in ordinary utility targeting.
+Its supply temperature is 50 K above the context-wide maximum process
+temperature for ``HU`` or 50 K below the context-wide minimum for ``CU``. Where
+large contributions, times the zone's ``dt_cont`` multiplier, take the levels
+far beyond the process, it stands at least 25 K beyond the farthest place where
+one is needed. This keeps fallback last in ordinary utility targeting. Heat
+beyond the limit of a level goes to the next colder one (hotter for heating) and
+at last to the fallback, by temperature: the rule that a chiller does not take
+over from a limited cooler is for utilities that serve by price.
+
 The optimizer changes temperatures and sensible spans only. For every
 candidate and period, a direct-scope placement installs those utilities in a
-detached case and runs the ordinary direct target method. A Total Site, or a
-zone whose sites have one process each, instead replays cached child-zone
-profiles without touching the problem. After the optimization, the real direct, Total Site, or indirect target
-method runs on the returned case and must reproduce the optimizer duties, or
-placement raises. That exact target determines named duties, how far the steam
-raised on a site is used there, target totals, and fallback duty. A requested
+detached case and runs the ordinary direct target method, and a zone that holds
+sites runs its own indirect target. A Total Site of processes instead replays
+cached child-zone profiles without touching the problem. After the
+optimization, the real direct, Total Site, or indirect target method runs on
+the returned case and must reproduce the optimizer duties, or placement raises.
+That exact target determines named duties, how far the steam raised on a site
+is used there, target totals, and fallback duty. A requested
 candidate level may therefore have zero duty; there is no implicit minimum-duty
 constraint. Retargeting replaces prior utility duties, including writing exact
 zero for capped, unused, and zero-load levels.
@@ -293,7 +300,7 @@ For multiple selected periods, the objective is the raw weighted sum
 ``sum(w_p * S_gen,p)``. It is not divided by total weight, and a candidate must
 be feasible in every selected period. Generated fallback utilities named
 ``HU`` and ``CU`` are not placement options. They are residual-only balancing
-utilities positioned 50 K beyond the process-temperature extremes; positive
+utilities at least 50 K beyond the process-temperature extremes; positive
 fallback duty remains feasible. Each of ``result.best.period_results`` reports
 four duties a side: ``residual_hot_duty``, the hot utility the process needs;
 ``allocated_hot_duty``, what all levels carry with ``HU`` among them;
@@ -319,7 +326,8 @@ dimensionless penalty is exposed separately as ``fallback_penalty``.
 Placement looks for the least entropy generation, not the least cost. In the
 returned case each level costs, in each period, what the cheapest utility you
 gave that can serve it costs, with its carbon at ``COSTING_CARBON_PRICE``:
-steam is let down for free but never raised to a hotter level. With steam at
+steam is let down for free but never raised to a hotter level (0.1 K is not
+counted, as a search stops that near to its best place). With steam at
 250 degC for 40 $/MWh and at 150 degC for 20, a level at 187 degC costs 40 and
 one at 140 degC 20. Cooling water serves any level warmer than its supply. A
 utility with a ``maximum_heat_flow`` sets the price only of the level of its
@@ -331,9 +339,14 @@ the level has the highest of their factors.
 
 With ``POWER_TURBINE_WORK_ENABLED`` the returned case takes its turbine steam
 from its hottest steam level, so that level costs what the steam that enters
-the turbine of your case does. The bill is then never below that of the same
-duties from your own steam, and above it where a cheap colder main lies beside
-a dear hot one.
+the turbine of your case does. That makes the bill dearer where a cheap colder
+main lies beside a dear hot one.
+
+A placed level carries ``THERMAL_DT_CONT``, not the contribution of the utility
+that sets its price. Where the two differ the bill can be below or above that
+of your own case: steam at 150 degC with a contribution of 20 K heats only to
+125 degC, for a stream with 5 K, but a level placed at 145 degC at its price
+heats to 135.
 
 Temperatures and duties retain explicit units. Default canonical units are
 ``degC``, ``delta_degC``, ``kW``, and ``kW/K``. Invalid input is rejected before

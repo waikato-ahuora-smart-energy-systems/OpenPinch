@@ -70,6 +70,56 @@ def test_a_level_hotter_than_every_main_costs_what_the_hottest_costs():
     assert cost["price"]["value"] == 40.0
 
 
+def test_a_main_serves_a_level_at_its_own_supply():
+    # Steam given from 150 to 149 degC condenses at 150. A level that heats to
+    # 140 degC stands there, but for what its own 0.01 K and the search leave,
+    # and took the price of the steam at 250 without a word.
+    cost = _cost(_MAINS, "Hot", 150.008, 149.998)
+
+    assert cost["price"]["value"] == 20.0
+
+
+def test_a_few_hundredths_of_a_kelvin_do_not_change_the_price():
+    # A search stops that far beyond the main that a level belongs on, and the
+    # level took the price of the next one.
+    cost = _cost(_MAINS, "Hot", 150.06, 150.05)
+
+    assert cost["price"]["value"] == 20.0
+
+
+def test_a_level_heated_by_an_export_main_pays_for_its_steam():
+    # Steam that could be sold at 15 $/MWh costs that much to use. The level
+    # took the credit of -15 as given, and was paid for the heat it bought.
+    export = _given("MP", "Both", 180.0, 179.0, -15.0, emission_factor=-0.2)
+
+    cost = _cost([*_MAINS, export], "Hot", 170.0, 169.99)
+
+    assert cost["price"]["value"] == 15.0
+    assert cost["emission_factor"] == 0.2
+
+
+def test_the_prices_of_a_utilitys_segments_reach_the_level_it_serves():
+    # Hot oil priced on its two segments has no price of its own, so the level
+    # was written with none and cost COSTING_UTILITY_PRICE, 100 $/MWh.
+    oil = {
+        "name": "Oil",
+        "type": "Hot",
+        "segments": [
+            {
+                "t_supply": {"value": supply, "unit": "degC"},
+                "t_target": {"value": target, "unit": "degC"},
+                "heat_flow": {"value": 50.0, "unit": "kW"},
+                "price": {"value": price, "unit": "$/MWh"},
+            }
+            for supply, target, price in ((290.0, 240.0, 26.0), (240.0, 190.0, 24.0))
+        ],
+    }
+
+    cost = _cost([_MAINS[0], oil, _WATER], "Hot", 180.0, 179.99)
+
+    assert cost["price"]["value"] == pytest.approx(25.0)
+
+
 def test_a_main_with_a_limit_sets_no_price():
     # 100 kW of the cheap steam cannot feed all that the level may draw.
     limit = {"value": 100.0, "unit": "kW"}
@@ -78,6 +128,27 @@ def test_a_main_with_a_limit_sets_no_price():
     cost = _cost([*_MAINS, limited], "Hot", 190.0, 189.99)
 
     assert cost["price"]["value"] == 40.0
+
+
+def test_a_limited_main_of_both_sides_prices_the_level_placed_for_it():
+    # Counts left out, the level placed for LP's heating is named "LP (hot)".
+    # LP was not known by that name, so its level took the price of HP.
+    limit = {"value": 5000.0, "unit": "kW"}
+    both = _given("LP", "Both", 160.0, 159.0, 20.0, maximum_heat_flow=limit)
+
+    cost = _cost([_MAINS[0], both, _WATER], "Hot", 120.0, 119.99, name="LP (hot)")
+
+    assert cost["price"]["value"] == 20.0
+
+
+def test_a_level_keeps_the_film_coefficient_of_the_both_main_it_is_placed_for():
+    # The level "LP (hot)" at 220 degC lies nearer to HP than to LP.
+    htc = {"value": 5.0, "unit": "kW/m^2/delta_degC"}
+    both = _given("LP", "Both", 160.0, 159.0, 20.0, htc=htc)
+
+    taken = _cost([_MAINS[0], both, _WATER], "Hot", 220.0, 219.99, name="LP (hot)")
+
+    assert taken["htc"] == htc
 
 
 def test_a_level_costs_what_the_cheapest_main_costs_in_each_period():

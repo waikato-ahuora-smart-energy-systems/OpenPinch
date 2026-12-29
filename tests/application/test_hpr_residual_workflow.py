@@ -92,6 +92,33 @@ def test_residual_allocation_reconciles_and_placement_retains_basis(solved_hpr):
     assert residual.plot.grand_composite_curve().data
 
 
+def test_levels_placed_after_a_heat_pump_keep_the_zones_multiplier():
+    # The residual case has a multiplier of 1 and holds what each utility
+    # carries in the zone. A placed level took the plain THERMAL_DT_CONT of
+    # 5 K there, and stood 5 K nearer the process than with no heat pump.
+    problem = PinchProblem("basic_pinch.json", project_name="Heat Pump Study")
+    problem.set_dt_cont_multiplier(2.0)
+    hp = problem.target.carnot_heat_pump(
+        load_fraction=0.25,
+        condensers=1,
+        evaporators=1,
+        maximum_restarts=0,
+        maximum_evaluations=1,
+    )
+
+    placed = problem.target.utility_placement(
+        base_target=hp,
+        isothermal=2,
+        options={"iteration_limit": 1, "evaluation_limit": 20, "run_count": 1},
+    )
+
+    root = placed.master_zone
+    assert {
+        float(utility.effective_delta_t_contribution.value)
+        for utility in (*root.hot_utilities, *root.cold_utilities)
+    } == {10.0}
+
+
 def test_residual_rejects_foreign_modified_and_unsupported_analyses(solved_hpr):
     problem, hp, _ = solved_hpr
     foreign = PinchProblem("basic_pinch.json")

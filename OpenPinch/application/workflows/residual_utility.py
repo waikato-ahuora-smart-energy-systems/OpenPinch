@@ -114,7 +114,11 @@ def create_hpr_residual_case(problem, *, base_target, project_name=None):
         for k, v in target.config._values.items()
         if k in USER_CONFIG_FIELD_SPECS and not k.startswith("HPR_")
     }
+    zone = problem.master_zone.get_subzone(target.scope)
     options.update(
+        # The case has a multiplier of 1, so what its default utilities and
+        # placed levels carry is multiplied here, as its utilities' own is.
+        THERMAL_DT_CONT=target.config.thermal.dt_cont * zone.dt_cont_multiplier,
         PROBLEM_PERIOD_IDS=[data.period_id],
         PROBLEM_PERIOD_WEIGHTS=[1.0],
         HPR_MULTIPERIOD_OPTIMIZATION_ENABLED=False,

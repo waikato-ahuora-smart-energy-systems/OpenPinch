@@ -271,6 +271,7 @@ def _price_rejection_at_ambient(
     periods = max(1, len(config.problem.period_ids))
     t_env = float(config.environment.temperature)
     electricity = float(config.costing.hpr_ele_price)
+    by_price = config.direct.utility_order == "price"
 
     at = _at
 
@@ -360,8 +361,9 @@ def _price_rejection_at_ambient(
                 factors[id(u)].append(factor)
             elif supply[id(u)] < max(t_env, chilled):
                 # Refrigeration: its work, then its heat and work rejected.
-                if not is_default_utility(u):
-                    # The default takes what no other cooler can.
+                if by_price and not is_default_utility(u):
+                    # The default takes what no other cooler can; by
+                    # temperature the next colder one does.
                     getattr(u, CHILLER).add(n)
                 work = own[id(u)] / electricity if electricity > 0.0 else 0.0
                 priced[id(u)].append(own[id(u)] + ambient * (1.0 + work))
@@ -748,7 +750,11 @@ def _is_chiller_beside_a_limited_cooler(
     """Whether the cold ``utility`` starts colder than cooling water does and
     than another cooler (no steam or hot water main) that has a limit. Heat
     beyond that limit goes to the default CU, not to a chiller (the user,
-    2026-12-27), so such a chiller does not replace the default."""
+    2026-12-27), so such a chiller does not replace the default. Where the
+    utilities serve by temperature alone, as in a placed case, the next colder
+    one takes that heat, whatever it is."""
+    if config.direct.utility_order == "temperature":
+        return False
 
     def start(cooler: UtilitySchema) -> float:
         supply, _target = _utility_temperature_arrays(

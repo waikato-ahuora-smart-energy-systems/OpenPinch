@@ -134,10 +134,10 @@ def placed_case(
     (``../analysis/heat_exchanger_networks/site/levels.py``). Placement runs
     over every period of the site.
 
-    Where placement fell back on its own ``HU`` or ``CU`` (beyond the site's
-    temperatures, priced as the case's utility nearest it), the case keeps
-    that utility of its own instead, at its own temperatures and price; a
-    side with none raises ``NoFeasiblePlacementError``. A placed level
+    Where placement fell back on its own ``HU`` or ``CU``, beyond the site's
+    temperatures, the case keeps its own utility nearest to it instead, at
+    its own temperatures and price; a side with none raises
+    ``NoFeasiblePlacementError``. A placed level
     whose supply and target both lie within ``MINIMUM_LEVEL_GAP`` of an
     earlier one's is dropped: the two are one main. The case always keeps
     its own utility that rejects heat to ambient (``_ambient_sink``), since

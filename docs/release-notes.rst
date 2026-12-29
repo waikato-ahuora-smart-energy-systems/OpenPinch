@@ -123,9 +123,27 @@ Utility placement
   for it. Where nothing given can serve a level it takes the price of the
   hottest (coldest), with a warning. A level that a site design moves is priced
   again where it goes. With ``POWER_TURBINE_WORK_ENABLED`` the hottest placed
-  steam costs what the turbine's inlet steam costs, so a placed case never
-  costs less than its duties from the given steam, and can cost more. The
-  packaged samples keep their costs.
+  steam costs what the turbine's inlet steam costs. A level carries
+  ``THERMAL_DT_CONT``, not the given steam's own contribution, so where these
+  differ a placed case can cost less or more than the given one. The packaged
+  samples keep their costs.
+- A placed level takes the price its utility is charged at. One heated by a
+  ``Both`` main with an export credit took the credit and was paid for the heat
+  it used (-16.17 $/h for 18.83), and one served by a utility priced on its
+  ``segments`` cost 100 $/MWh. A level placed for a ``Both`` utility takes that
+  utility's price and film coefficient; the level's name, "LP (hot)", hid it.
+- The default ``HU`` and ``CU`` of a placement stand at least 25 K beyond the
+  farthest place where a level is needed, and 50 K beyond the process as before.
+  With large contributions or ``dt_cont`` multipliers a default stood among the
+  levels and took their heat.
+- With a limit on a cold level, placement no longer adds a second default cooler,
+  ``CU_1``, beside ``CU``, which could end in "Final utility allocation differs
+  from the winning placement.". With ``DIRECT_UTILITY_ORDER`` "temperature", which
+  a placed case has, a chiller takes the heat beyond the limit of a warmer
+  cooler, as any colder utility does.
+- The residual case of a heat pump on a zone with a ``dt_cont`` multiplier gives
+  its default utilities, and the levels placed on it, ``THERMAL_DT_CONT`` times
+  that multiplier. They had the plain value and stood too near the process.
 - Placement works on a Region, a Community or a Site of sites with several
   processes each. It searched and then stopped with "Final utility allocation
   differs from the winning placement.", as it let the processes of a site swap
