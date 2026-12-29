@@ -69,6 +69,37 @@ def test_the_free_solve_offers_only_the_networks_heaters_and_coolers(monkeypatch
     assert offered == {"heaters": [[0], [1], [0]], "coolers": [[0], [0], [0], [1]]}
 
 
+def test_a_cooler_on_a_utility_that_the_moved_case_lacks_is_not_offered(monkeypatch):
+    # The network took a trace of cooling from a default utility. Where the machine
+    # moves to, the case needs none of it, and the lookup ended the whole design.
+    cooler = HeatExchangerKind.COLD_UTILITY
+    network = SimpleNamespace(
+        stage_count=2,
+        exchangers=[
+            _exchanger(HeatExchangerKind.RECOVERY, "Plant.F2", "Plant.F3", 1),
+            _exchanger(cooler, "Plant.F4", "Cold Utility.CU", None),
+            _exchanger(cooler, "Plant.F4_1", "Cold Utility.Chiller", None),
+        ],
+    )
+    offered = []
+
+    def optimise(self, print_output):
+        offered.extend(list(row) for row in self.z_cu_allowed)
+        self.mSuccess = 0
+
+    monkeypatch.setattr(StageWiseModel, "optimise", optimise)
+
+    free_stream_point(
+        PinchProblem(source=basic_source(), project_name="basic"),
+        network,
+        dt_cont_multiplier=1.0,
+        free_streams={},
+        heat_pumps=(),
+    )
+
+    assert offered == [[0], [1], [0], [0]]
+
+
 def _one_by_one_levels():
     """A 1x1 machine's levels model, by hand."""
     from OpenPinch.analysis.heat_pumps.local_model import LocalLevelsModel
