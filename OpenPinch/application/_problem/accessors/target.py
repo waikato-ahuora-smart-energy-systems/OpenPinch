@@ -7,6 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from contextvars import ContextVar, copy_context
 from copy import deepcopy
+from functools import wraps
 from itertools import count
 from typing import TYPE_CHECKING, Any, Iterator, Mapping, overload
 
@@ -413,6 +414,21 @@ def _hpr_models(
             evaluations=maximum_evaluations,
         )
     return load, levels, search
+
+
+def _refusing_unused(options_model):
+    """A target method that refuses the options its cycle never read, with
+    the message ``options_model`` gives for them in ``cycle_options``."""
+
+    def decorate(method):
+        @wraps(method)
+        def call(self, **arguments):
+            options_model.refuse_unused(arguments)
+            return method(self, **arguments)
+
+        return call
+
+    return decorate
 
 
 def _legacy_hpr_arguments(request, topology, cycle_options, zone) -> dict[str, Any]:
@@ -1376,6 +1392,7 @@ class TargetAccessor:
             )
         )
 
+    @_refusing_unused(CarnotCycleOptions)
     def carnot_heat_pump(
         self,
         *,
@@ -1390,8 +1407,7 @@ class TargetAccessor:
         period_loads=None,
         condensers=None,
         evaporators=None,
-        compressor_efficiency=None,
-        expander_efficiency=None,
+        second_law_efficiency=None,
         minimum_approach_temperature=None,
         maximum_restarts=None,
         maximum_iterations=None,
@@ -1438,8 +1454,7 @@ class TargetAccessor:
             load=load,
             levels=levels,
             cycle_options=CarnotCycleOptions(
-                compressor_efficiency=compressor_efficiency,
-                expander_efficiency=expander_efficiency,
+                second_law_efficiency=second_law_efficiency,
             ),
             search=search,
             zone=zone,
@@ -1448,6 +1463,7 @@ class TargetAccessor:
             options=options,
         )
 
+    @_refusing_unused(CarnotCycleOptions)
     def carnot_refrigeration(
         self,
         *,
@@ -1462,8 +1478,7 @@ class TargetAccessor:
         period_loads=None,
         condensers=None,
         evaporators=None,
-        compressor_efficiency=None,
-        expander_efficiency=None,
+        second_law_efficiency=None,
         minimum_approach_temperature=None,
         maximum_restarts=None,
         maximum_iterations=None,
@@ -1500,8 +1515,7 @@ class TargetAccessor:
             load=load,
             levels=levels,
             cycle_options=CarnotCycleOptions(
-                compressor_efficiency=compressor_efficiency,
-                expander_efficiency=expander_efficiency,
+                second_law_efficiency=second_law_efficiency,
             ),
             search=search,
             zone=zone,
@@ -1510,6 +1524,7 @@ class TargetAccessor:
             options=options,
         )
 
+    @_refusing_unused(VapourCompressionCycleOptions)
     def vapour_compression_heat_pump(
         self,
         *,
@@ -1518,7 +1533,6 @@ class TargetAccessor:
         refrigerants=None,
         initialize_from_carnot=None,
         sort_refrigerants=None,
-        allow_integrated_expander=None,
         simulation_backend="coolprop",
         zone=None,
         include_subzones=False,
@@ -1531,7 +1545,6 @@ class TargetAccessor:
         evaporators=None,
         compressor_efficiency=None,
         compressor_model=None,
-        expander_efficiency=None,
         minimum_approach_temperature=None,
         maximum_restarts=None,
         maximum_iterations=None,
@@ -1585,11 +1598,9 @@ class TargetAccessor:
             levels=levels,
             cycle_options=VapourCompressionCycleOptions(
                 compressor_efficiency=compressor_efficiency,
-                expander_efficiency=expander_efficiency,
                 refrigerants=refrigerants,
                 initialize_from_carnot=initialize_from_carnot,
                 sort_refrigerants=sort_refrigerants,
-                allow_integrated_expander=allow_integrated_expander,
                 compressor_model=compressor_model,
                 simulation_backend=simulation_backend,
             ),
@@ -1600,6 +1611,7 @@ class TargetAccessor:
             options=options,
         )
 
+    @_refusing_unused(VapourCompressionCycleOptions)
     def vapour_compression_refrigeration(
         self,
         *,
@@ -1608,7 +1620,6 @@ class TargetAccessor:
         refrigerants=None,
         initialize_from_carnot=None,
         sort_refrigerants=None,
-        allow_integrated_expander=None,
         simulation_backend="coolprop",
         zone=None,
         include_subzones=False,
@@ -1621,7 +1632,6 @@ class TargetAccessor:
         evaporators=None,
         compressor_efficiency=None,
         compressor_model=None,
-        expander_efficiency=None,
         minimum_approach_temperature=None,
         maximum_restarts=None,
         maximum_iterations=None,
@@ -1671,11 +1681,9 @@ class TargetAccessor:
             levels=levels,
             cycle_options=VapourCompressionCycleOptions(
                 compressor_efficiency=compressor_efficiency,
-                expander_efficiency=expander_efficiency,
                 refrigerants=refrigerants,
                 initialize_from_carnot=initialize_from_carnot,
                 sort_refrigerants=sort_refrigerants,
-                allow_integrated_expander=allow_integrated_expander,
                 compressor_model=compressor_model,
                 simulation_backend=simulation_backend,
             ),

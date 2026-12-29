@@ -8,6 +8,7 @@ on, and it must not change.
 
 from __future__ import annotations
 
+import inspect
 import warnings
 from types import SimpleNamespace
 
@@ -37,8 +38,7 @@ LEGACY_CALLS = {
         load_fraction=0.5,
         condensers=2,
         evaporators=1,
-        compressor_efficiency=0.7,
-        expander_efficiency=0.8,
+        second_law_efficiency=0.7,
         minimum_approach_temperature=3.0,
         maximum_restarts=4,
         maximum_iterations=50,
@@ -50,7 +50,6 @@ LEGACY_CALLS = {
         refrigerants=["Ammonia", "Water"],
         initialize_from_carnot=False,
         sort_refrigerants=True,
-        allow_integrated_expander=False,
         simulation_backend="coolprop",
         condensers=2,
         evaporators=1,
@@ -81,8 +80,7 @@ GOLDEN = {
         "target_id": "Indirect Heat Pump",
         "configuration": {
             "HPR_DT_CONT": 3.0,
-            "HPR_ETA_COMP": 0.7,
-            "HPR_ETA_EXP": 0.8,
+            "HPR_ETA_II_CARNOT": 0.7,
             "HPR_LOAD_FRACTION": 0.5,
             "HPR_LOAD_MODE": "fraction",
             "HPR_MAX_MULTISTART": 4,
@@ -115,7 +113,6 @@ GOLDEN = {
             "HPR_DT_CONT": 4.0,
             "HPR_ETA_COMP": 0.75,
             "HPR_INITIALISE_SIMULATED_CYCLE": False,
-            "HPR_INTEGRATED_EXPANDER_ENABLED": False,
             "HPR_N_COND": 2,
             "HPR_N_EVAP": 1,
             "HPR_REFRIGERANTS": ["Ammonia", "Water"],
@@ -210,9 +207,7 @@ GATEWAY_CALLS = {
         placement="utility",
         load=HprLoad(fraction=0.5),
         levels=HprLevels(condensers=2, evaporators=1, minimum_approach_temperature=3.0),
-        cycle_options=CarnotCycleOptions(
-            compressor_efficiency=0.7, expander_efficiency=0.8
-        ),
+        cycle_options=CarnotCycleOptions(second_law_efficiency=0.7),
         search=HprSearchLimits(restarts=4, iterations=50, evaluations=1000),
     ),
     "carnot_refrigeration": dict(
@@ -228,7 +223,6 @@ GATEWAY_CALLS = {
             "refrigerants": ["Ammonia", "Water"],
             "initialize_from_carnot": False,
             "sort_refrigerants": True,
-            "allow_integrated_expander": False,
             "compressor_efficiency": 0.75,
         },
     ),
@@ -293,9 +287,9 @@ def test_a_request_makes_the_same_call_as_its_arguments(monkeypatch, method):
         ({"cycle": "brayton"}, NotImplementedError, "not available"),
         ({"load": {"fraction": 0.5, "duty": 10.0}}, ValueError, "one of"),
         (
-            {"cycle_options": {"compressor_efficiency": 1.5}},
+            {"cycle_options": {"second_law_efficiency": 1.5}},
             ValueError,
-            "compressor_efficiency",
+            "second_law_efficiency",
         ),
         (
             {"cycle": "carnot", "cycle_options": {"refrigerants": ["Water"]}},
@@ -331,14 +325,14 @@ def test_a_carnot_target_is_the_same_through_the_gateway():
 @pytest.mark.parametrize(
     ("arguments", "key", "value"),
     [
-        ({"expander_efficiency": 0.0}, "HPR_ETA_EXP", 0.0),
         ({"maximum_restarts": 0}, "HPR_MAX_MULTISTART", 0),
+        ({"minimum_approach_temperature": 0.0}, "HPR_DT_CONT", 0.0),
     ],
 )
 def test_the_named_methods_still_accept_their_zero_values(
     monkeypatch, arguments, key, value
 ):
-    # No expander recovery, and no restarts beyond the first run, are valid.
+    # No restarts beyond the first run, and no approach, are valid.
     call = _captured(
         monkeypatch, lambda problem: problem.target.carnot_heat_pump(**arguments)
     )
@@ -477,3 +471,98 @@ def test_a_kink_searched_target_refuses_the_restart_searchs_settings(
             monkeypatch,
             lambda problem: getattr(problem.target, method)(**arguments),
         )
+
+
+def test_a_carnot_cycle_takes_the_second_law_efficiency(monkeypatch):
+    call = _captured(
+        monkeypatch,
+        lambda problem: problem.target.heat_pump_and_refrigeration(
+            "carnot", cycle_options={"second_law_efficiency": 0.7}
+        ),
+    )
+
+    assert call["configuration"]["HPR_ETA_II_CARNOT"] == 0.7
+
+
+def test_the_named_carnot_methods_take_the_second_law_efficiency(monkeypatch):
+    calls = [
+        _captured(
+            monkeypatch,
+            lambda problem, method=method: getattr(problem.target, method)(
+                second_law_efficiency=0.7
+            ),
+        )
+        for method in ("carnot_heat_pump", "carnot_refrigeration")
+    ]
+
+    assert [call["configuration"]["HPR_ETA_II_CARNOT"] for call in calls] == [0.7, 0.7]
+
+
+@pytest.mark.parametrize(
+    ("options_model", "name", "instead"),
+    [
+        (CarnotCycleOptions, "compressor_efficiency", "second_law_efficiency"),
+        (CarnotCycleOptions, "expander_efficiency", "second_law_efficiency"),
+        (VapourCompressionCycleOptions, "expander_efficiency", "compressor_efficiency"),
+    ],
+)
+def test_an_option_the_cycle_never_reads_is_refused(options_model, name, instead):
+    # Review V-53: a Carnot COP was 8.06 at a compressor efficiency of 0.2,
+    # 0.7 and 1.0, without a word.
+    with pytest.raises(ValueError, match=f"{name} has no effect.*{instead}"):
+        options_model(**{name: 0.5})
+
+
+def test_vapour_compression_takes_no_integrated_expander():
+    # Its cycles expand through a valve: the switch changed nothing.
+    with pytest.raises(ValueError, match="allow_integrated_expander has no effect"):
+        VapourCompressionCycleOptions(allow_integrated_expander=True)
+
+
+@pytest.mark.parametrize("name", ["compressor_efficiency", "expander_efficiency"])
+@pytest.mark.parametrize("method", ["carnot_heat_pump", "carnot_refrigeration"])
+def test_the_named_carnot_methods_name_the_option_to_give_instead(method, name):
+    target = PinchProblem("basic_pinch.json").target
+
+    with pytest.raises((TypeError, ValueError)) as refused:
+        getattr(target, method)(**{name: 0.7})
+
+    assert f"{name} has no effect on this cycle; give second_law_efficiency" in str(
+        refused.value
+    )
+
+
+@pytest.mark.parametrize(
+    "method", ["vapour_compression_heat_pump", "vapour_compression_refrigeration"]
+)
+def test_a_vapour_compression_method_offers_no_option_it_refuses(method):
+    offered = set(
+        inspect.signature(getattr(target_module.TargetAccessor, method)).parameters
+    )
+
+    assert offered & set(VapourCompressionCycleOptions.unused_options) == set()
+
+
+@pytest.mark.parametrize("name", ["expander_efficiency", "allow_integrated_expander"])
+@pytest.mark.parametrize(
+    "method", ["vapour_compression_heat_pump", "vapour_compression_refrigeration"]
+)
+def test_the_named_vapour_compression_methods_say_why_too(method, name):
+    target = PinchProblem("basic_pinch.json").target
+
+    with pytest.raises((TypeError, ValueError)) as refused:
+        getattr(target, method)(**{name: 1.0})
+
+    assert f"{name} has no effect on this cycle; it expands through a valve" in str(
+        refused.value
+    )
+
+
+@pytest.mark.parametrize(
+    "options_model", [CarnotCycleOptions, VapourCompressionCycleOptions]
+)
+def test_a_saved_request_that_left_a_refused_option_unset_still_loads(options_model):
+    # A request saved before they were refused holds each of them as null.
+    saved = {**options_model().model_dump(), "expander_efficiency": None}
+
+    assert options_model.model_validate(saved) == options_model()

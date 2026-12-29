@@ -720,6 +720,13 @@ Plots, reports and the summary
 Breaking changes and new refusals
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
+- A Carnot target takes ``second_law_efficiency`` (``HPR_ETA_II_CARNOT``), as
+  an argument, in ``cycle_options`` and in ``CarnotCycleOptions``. It took
+  ``compressor_efficiency`` and ``expander_efficiency`` instead and read
+  neither: 0.7 and 1.0 gave the same COP. Both are now refused, and so are
+  ``expander_efficiency`` and ``allow_integrated_expander`` for vapour
+  compression, whose cycles expand through a valve. The message says what to
+  give instead; a Brayton cycle keeps both efficiencies.
 - ``maximum_restarts``, ``HprSearchLimits(restarts=...)``,
   ``HPR_MAX_MULTISTART``, ``HPR_SEARCH_SEED`` and ``HPR_BB_MINIMISER`` given
   in a call to a cascade vapour compression, VC+MVR or refrigeration target

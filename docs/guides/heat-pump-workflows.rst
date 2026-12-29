@@ -25,17 +25,17 @@ One Gateway for Every Cycle
        placement="process",      # or "utility" (indirect placement)
        load=HprLoad(fraction=0.25),
        levels=HprLevels(condensers=1, evaporators=1),
-       cycle_options={"compressor_efficiency": 0.7},
+       cycle_options={"second_law_efficiency": 0.6},
        search=HprSearchLimits(restarts=1),  # evaluations=... for the others
    )
 
 - ``load`` takes exactly one of ``fraction``, ``duty`` or ``period_loads`` (by
   period). A bare duty is in the case's ``INPUT_UNIT_HEAT_FLOW`` (kW by
   default); ``{"value": 0.4, "unit": "MW"}`` carries its own unit.
-- ``cycle_options`` are the cycle's own: efficiencies for Carnot cycles;
-  refrigerants, compressor model and simulation backend for vapour
-  compression; MVR fluids, stages and motor efficiency for an MVR cascade.
-  Options another cycle owns are rejected.
+- ``cycle_options`` are the cycle's own: ``second_law_efficiency`` for Carnot
+  cycles; refrigerants, compressor efficiency or model and simulation backend
+  for vapour compression; MVR fluids, stages and motor efficiency for an MVR
+  cascade. An option the cycle does not read is rejected.
 - ``request=HprTargetRequest(...)`` passes the whole call as one model,
   which a client can validate as JSON before sending it.
 - ``target.all_periods.heat_pump_and_refrigeration(...)`` runs it per period.
@@ -93,10 +93,11 @@ higher than eta times the heating Carnot COP, eta * T_h / (T_h - T_l), by
 condenser and evaporator duties as T_h and T_l.
 
 A Carnot target is a model of a real machine at ``HPR_ETA_II_CARNOT`` (0.5
-by default), not a bound on one: a simulated vapour compression cycle can
-beat it, most often at small lifts, where real cycles reach a larger share
-of the Carnot COP. Screen with it, then size the machine on a vapour
-compression target; raise ``HPR_ETA_II_CARNOT`` for a more generous model.
+by default, or ``second_law_efficiency=`` in a call), not a bound on one: a
+simulated vapour compression cycle can beat it, most often at small lifts,
+where real cycles reach a larger share of the Carnot COP. Screen with it,
+then size the machine on a vapour compression target; raise
+``HPR_ETA_II_CARNOT`` for a more generous model.
 
 Load, economics and target-specific plots
 -----------------------------------------
