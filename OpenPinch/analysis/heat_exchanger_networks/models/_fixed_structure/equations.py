@@ -26,6 +26,7 @@ from .preprocessing import (
     _utility_htc,
     stream_off,
     stream_profile,
+    utility_off,
     utility_profile,
     utility_side_temperatures,
 )
@@ -119,7 +120,9 @@ def _utility_limits(owner) -> None:
         duties = [
             owner.q_u[n][e]
             for e, m in enumerate(owner.spec.utilities)
-            if m.side == side and m.utility in utilities and not stream_off(owner, n, m)
+            if m.side == side
+            and m.utility in utilities
+            and not utility_off(owner, n, e)
         ]
         most = max(most, sum(draws.get((side, u, n), 0.0) for u in utilities))
         if duties and math.isfinite(most):
@@ -152,7 +155,7 @@ def _default_utility_limits(owner) -> None:
                 for e, m in units
                 if m.stream in streams
                 and m.utility in defaults
-                and not stream_off(owner, n, m)
+                and not utility_off(owner, n, e)
             ]
             if duties:
                 owner._at_least(most + LEVEL_BAND * max(1.0, most), _sum(duties))
@@ -181,7 +184,7 @@ def _chiller_limits(owner) -> None:
             for e, m in units
             if m.stream in ways_out.intersection(streams)
             and m.utility in chillers
-            and not stream_off(owner, n, m)
+            and not utility_off(owner, n, e)
         ]
         if duties:
             owner._at_least(most + LEVEL_BAND * max(1.0, most), _sum(duties))
@@ -203,7 +206,7 @@ def _period_variables(owner, n: int, start: Mapping[str, Any]) -> None:
     owner.q_u.append(
         [
             owner._param(f"qu{e}p{n}", 0.0)
-            if stream_off(owner, n, m)
+            if utility_off(owner, n, e)
             else owner._var(
                 f"qu{e}p{n}",
                 start["q_u"][e],
@@ -327,7 +330,7 @@ def _stream_balances(owner, n: int) -> None:
                 owner.utility_chain.get((HEATER, j, k), []),
                 n,
                 owner.tc_in[n][j][k - 1] if k > 0 else profile.target,
-                implied=k == 0 and j in owner.implied_cold_ends,
+                implied=k == 0 and j in owner.implied_cold_ends[n],
             )
     del q_u
 
@@ -459,6 +462,13 @@ def _utility_equations(owner, n: int, start: Mapping[str, Any]) -> None:
         stream_out = owner.utility_out[n][e]
         q = owner.q_u[n][e]
         dt = owner.utility_dt[n][e]
+        if owner.utility_idle[n][e]:
+            # Its stream passes as it is, and the approaches are constants no
+            # equation holds, as an idle match's.
+            theta_row.append(
+                (owner._param(f"tu1{e}p{n}", dt), owner._param(f"tu2{e}p{n}", dt))
+            )
+            continue
         if own is None:
             util_in, util_out = utility_side_temperatures(owner, n, e)
             fraction = None

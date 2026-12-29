@@ -155,6 +155,13 @@ def post_process_fixed_structure(owner) -> None:
                 util_in, util_out = own.supply, own.target
                 # An idle unit has no profile: its segments carry nothing.
                 utility_curve = own.piecewise(fraction) if active else None
+            if owner.utility_idle[n][e]:
+                # An idle unit holds no approach: its stream passes at this.
+                theta_1, theta_2 = (
+                    (util_in - stream_out, util_out - stream_in)
+                    if match.side == HEATER
+                    else (stream_in - util_out, stream_out - util_in)
+                )
             slices = ()
             if active and (sliced or own is not None):
                 if utility_curve is None:

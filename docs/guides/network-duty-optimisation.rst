@@ -151,6 +151,10 @@ Exchangers that idle in a period
    period: no duty, no approach held, and each stream passes it unchanged.
    One that is too close in every period is an error.
 
+   A heater or cooler rests in the same way in a period in which its utility
+   is too close to its stream, as air is on a stream that comes in cooler
+   than usual. The stream's other exchangers must do without it there.
+
    A network can also idle a recovery exchanger in a period for where it
    sits: a design on ``design_basis="all"`` leaves a match idle in a period
    in which the cold stream reaches it hotter than the hot stream. With the
@@ -182,7 +186,7 @@ Segmented streams and utilities
    sets the limit. Segment kinks are rounded over 0.05 K in the solver.
 
 Every process stream needs at least one exchanger. A utility that cannot meet
-its approach against its stream at any duty is reported before solving. The
+its approach against its stream in any period is reported before solving. The
 solver is ``HENS_SOLVER_EVM`` unless ``solver`` is passed. The network grid
 draws each utility exchanger where it sits: at the stream end or on the
 stage boundary it follows, with exchangers in series side by side.

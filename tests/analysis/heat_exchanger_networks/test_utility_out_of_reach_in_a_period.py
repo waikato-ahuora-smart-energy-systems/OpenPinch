@@ -1,0 +1,178 @@
+"""A heater or cooler whose utility cannot reach its stream in some period.
+
+A design over all periods puts one where its utility serves some of them. The
+duty solves refused such a network: "cannot meet its 10 K minimum approach at
+any duty" (review finding partial-units-1).
+"""
+
+from __future__ import annotations
+
+from functools import cache
+
+import pytest
+
+from OpenPinch import PinchProblem
+from tests.application.test_default_utility_warning import _solvers_available
+
+pytestmark = [
+    pytest.mark.solver,
+    pytest.mark.synthesis,
+    pytest.mark.skipif(not _solvers_available(), reason="needs highspy and ipopt"),
+]
+
+# By case: the periods' supply temperatures and loads of the stream that is
+# heated or cooled, and its target.
+_CASES = {
+    "cooler, two periods": ("Cold", [60.0, 45.0], [400.0, 250.0], 20.0),
+    "cooler, three periods": ("Cold", [90.0, 75.0, 42.0], [900.0, 700.0, 300.0], 25.0),
+    "heater, two periods": ("Hot", [90.0, 140.0], [1000.0, 500.0], 190.0),
+}
+
+
+def _problem(case: str) -> PinchProblem:
+    """Air at 35 degC, or steam at 125, that is too near the stream's supply
+    in the last period, and a dearer level that reaches it in every one."""
+    side, supplies, loads, target = _CASES[case]
+
+    def utility(name, kind, supply, end, price):
+        ends = {"t_supply": supply, "t_target": end, "price": price}
+        return {"name": name, "type": kind, "dt_cont": 5.0, "htc": 1.0, **ends}
+
+    def stream(name, supply, end, duties):
+        ends = {"t_supply": supply, "t_target": end}
+        heat = {"values": duties, "unit": "kW"}
+        rest = {"dt_cont": 5.0, "htc": 1.0, "heat_flow": heat}
+        return {"zone": "P", "name": name, **ends, **rest}
+
+    supply = {"values": supplies, "unit": "degC"}
+    return PinchProblem(
+        {
+            "streams": [
+                stream("S1", supply, target, loads),
+                stream("S2", 200.0, 210.0, [100.0] * len(loads))
+                if side == "Cold"
+                else stream("S2", 80.0, 50.0, [300.0] * len(loads)),
+            ],
+            "utilities": [
+                utility("AIR", "Cold", 35.0, 40.0, 1.0),
+                utility("BRINE", "Cold", 5.0, 10.0, 10.0),
+                utility("LP", "Hot", 125.0, 124.9, 15.0),
+                utility("HP", "Hot", 230.0, 229.9, 60.0),
+            ],
+            "options": {
+                "PROBLEM_PERIOD_IDS": [str(n) for n in range(len(loads))],
+                "HENS_DESIGN_BASIS": "all",
+                "HENS_DT_CONT_MULTIPLIERS": [1.0],
+                "HENS_MAX_PARALLEL": 1,
+            },
+        }
+    )
+
+
+@cache
+def _designed(case: str):
+    design = _problem(case).design
+    return design.heat_exchanger_network(width=0, depth=0).selected_network
+
+
+def _near_level(network) -> list[float]:
+    """The heat (kW) that air or LP steam carries on S1 in each period."""
+    return [
+        sum(states)
+        for states in zip(
+            *(
+                [state.duty for state in unit.period_states]
+                for unit in network.exchangers
+                if unit.source_stream.endswith(".LP")
+                and unit.sink_stream == "P.S1"
+                or unit.sink_stream.endswith(".AIR")
+                and unit.source_stream == "P.S1"
+            )
+        )
+    ]
+
+
+@pytest.mark.parametrize("case", list(_CASES))
+def test_a_network_with_a_unit_at_rest_out_of_reach_is_rated(case) -> None:
+    designed = _designed(case)
+    assert _near_level(designed)[0] > 100.0
+    assert _near_level(designed)[-1] == pytest.approx(0.0, abs=1e-3)
+
+    rated = _problem(case).design.optimise_duties(designed, objective="rating")
+
+    assert rated.selected_network.utility_cost == pytest.approx(
+        designed.utility_cost, rel=1e-3
+    )
+    assert _near_level(rated.selected_network)[-1] == 0.0
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        lambda design, _given: (
+            design.heat_exchanger_network(
+                width=0, depth=0, overdesign_percentage=10
+            ).selected_network
+        ),
+        lambda design, _given: (
+            design.heat_exchanger_network(
+                width=0, depth=0, overdesign_percentage="optimise"
+            ).selected_network
+        ),
+        lambda design, given: (
+            design.optimise_duties(given, objective="utility").selected_network
+        ),
+        lambda design, given: (
+            design.optimise_duties(given, objective="cost").selected_network
+        ),
+        lambda design, given: (
+            design.retrofit(given, max_modifications=1).frontier[0].network
+        ),
+    ],
+    ids=["margin", "margin optimised", "utility", "cost", "retrofit"],
+)
+def test_every_duty_solve_takes_a_heater_at_rest_out_of_reach(call) -> None:
+    # Each raised, where the network costs 329,303 $/y in utilities.
+    case = "heater, two periods"
+    designed = _designed(case)
+
+    network = call(_problem(case).design, designed)
+
+    assert _near_level(network)[0] > 200.0
+    assert _near_level(network)[1] == pytest.approx(0.0, abs=1e-6)
+    assert network.utility_cost <= 1.01 * designed.utility_cost
+
+
+def test_a_unit_at_rest_reports_the_approaches_its_stream_passes_at() -> None:
+    # S1 passes the cooler at 45 degC, 5 K from the air's return at 40 and
+    # 10 K from its supply at 35. The 10 K it is held to stood for both.
+    case = "cooler, two periods"
+
+    rated = _problem(case).design.optimise_duties(_designed(case), objective="rating")
+
+    (cooler,) = (
+        unit
+        for unit in rated.selected_network.exchangers
+        if unit.sink_stream.endswith(".AIR")
+    )
+    assert cooler.period_states[1].approach_temperatures == pytest.approx([5.0, 10.0])
+
+
+def test_a_stream_with_no_unit_in_reach_in_a_period_names_the_unit() -> None:
+    # C1 cools S1 from 45 to 20 degC and air cools it to 45 before that. With
+    # 50 kW less to heat on C1 in the second period, only air is left for it,
+    # which cannot cool a stream of 45 degC: no allocation of duties can help.
+    def beside(cold_load: float) -> PinchProblem:
+        case = _problem("cooler, two periods").to_problem_json()
+        loads = {"values": [250.0, cold_load], "unit": "kW"}
+        case["streams"][1] |= {"name": "C1", "t_supply": 0.0, "t_target": 15.0}
+        case["streams"][1] |= {"heat_flow": loads, "heat_capacity_flowrate": None}
+        return PinchProblem(case)
+
+    designed = beside(250.0).design.heat_exchanger_network(width=0, depth=0)
+    network = designed.selected_network
+    assert _near_level(network) == pytest.approx([150.0, 0.0], abs=1e-3)
+    assert not any(".BRINE" in unit.sink_stream for unit in network.exchangers)
+
+    with pytest.raises(RuntimeError, match=r"cooler using .*AIR.* on hot stream"):
+        beside(200.0).design.optimise_duties(network, objective="utility")
