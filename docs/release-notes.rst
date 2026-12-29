@@ -87,6 +87,19 @@ Changed results
   case's own cold utilities is returned, as its load was asked for, with a
   warning that gives the bill with it and without it. Such a target is searched
   twice, so it takes longer.
+- A refrigerator rejects to the case's cooling water where that takes the heat,
+  and to air what is too cold for it. It rejected to air only, so with
+  ``HPR_AMBIENT_AIR_ENABLED`` off a cold load had no refrigerator, whatever water
+  stood beside it: 400 kW cooled to 0 C now costs 12.10 $/h with water at 25 to
+  30 C, where a glycol at 40 $/MWh takes 16.00. The water keeps its own
+  ``dt_cont`` and ``HPR_DT_CONT``, its part of the condenser is sized against it,
+  ``hpr_details.Q_water_condenser`` gives its heat and ``hpr_external_utility``
+  counts it. A design case holds no ``ambient_sink`` stream for that heat, which
+  its cold utilities take. A cold utility that starts below 0 C and below
+  ``ENV_TEMPERATURE`` is no cooling water.
+- The last step of a cascade Carnot refrigerator's search moves each level alone.
+  Moving one moved every colder one with it, so the search could stop short:
+  62.22 $/h where 60.29 is right on a process with loads at two levels.
 - A cascade Carnot target that tries several level counts starts each from the
   cheapest machine with fewer levels, so another level never makes it dearer: a
   refrigerator on ``pulp_mill`` costs 4,886 $/h where it cost 4,926.

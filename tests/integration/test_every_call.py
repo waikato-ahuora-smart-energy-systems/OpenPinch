@@ -157,7 +157,14 @@ TABLE: dict[str, dict[str, tuple[str, ...]]] = {
     "vapour_compression_refrigeration": {
         **_NOTHING_TO_COOL,
         _NO_MINIMUM: _ZONAL_SITES,
-        _NO_OPTIMUM: ("no heating", *_COLD_SURPLUS, *_SMALL_CASES),
+        # In basic_pinch and crude_preheat_train it rejects to cooling water.
+        _NO_OPTIMUM: (
+            "no heating",
+            *_COLD_SURPLUS,
+            "Five-stream-Ciric-and-Floudas-1989.json",
+            "Four-stream-Yee-and-Grossmann-1990-1.json",
+            "crude_preheat_train_multiperiod.json",
+        ),
     },
     "carnot_orc": {
         **_NOTHING_TO_COOL,

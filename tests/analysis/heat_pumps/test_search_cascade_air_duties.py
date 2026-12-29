@@ -76,6 +76,7 @@ def _recorded_cascades(monkeypatch, case, method, options) -> list:
                     T_air_source,
                     T_air_sink,
                     rest[0] if rest else kwargs.get("T_cooling_water"),
+                    kwargs.get("water_first", False),
                     result,
                 )
             )
@@ -99,7 +100,7 @@ def test_search_cascades_read_as_the_full_problem_table(
     calls = _recorded_cascades(monkeypatch, case, method, options)
     assert len(calls) > 10
 
-    for hot, cold, T_source, T_sink, T_water, result in calls:
+    for hot, cold, T_source, T_sink, T_water, water_first, result in calls:
         pt = _full_problem_table(hot, cold)
         expected = cascade_with_air(
             np.asarray(pt[ProblemTableLabel.T], float),
@@ -107,6 +108,7 @@ def test_search_cascades_read_as_the_full_problem_table(
             T_air_source=T_source,
             T_air_sink=T_sink,
             T_cooling_water=T_water,
+            water_first=water_first,
         )
         for duty in DUTIES:
             assert float(getattr(result, duty)) == pytest.approx(

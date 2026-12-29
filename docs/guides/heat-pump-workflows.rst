@@ -136,9 +136,14 @@ utility that serves each level. So:
   saves $20. A heat pump that cannot beat the utilities it saves is no target.
 - Cooling is the case's own too. A refrigerator must serve what is too cold for
   cooling water and air; warmer heat it takes only where that pays.
-- The heat condensers reject to air is billed by its duty on the case's cooling
-  water or air, whatever temperature that utility returns at. It is part of
-  ``cold_utility_target``.
+- A refrigerator's condensers reject to the case's cooling water what is hot
+  enough for it, and to air the rest. The water is the cheapest cooler near
+  ambient, and takes heat from its ``dt_cont`` and ``HPR_DT_CONT`` above the
+  temperature it returns at. A cold utility that starts below both 0 °C and
+  ``ENV_TEMPERATURE`` is a brine, not water.
+- The heat condensers reject to water or air is billed by its duty on the case's
+  cooling water or air, whatever temperature that utility returns at. It is part
+  of ``cold_utility_target``.
 - A cooler with a ``maximum_heat_flow`` sets the price of cooling while the case,
   with its machine, needs no more than that. Beyond it the next cooler does (see
   :doc:`input-formats-and-validation`).
@@ -163,7 +168,7 @@ machine stands off air by that and ``HPR_DT_CONT`` together (11 K by default). I
 serves the machine only; the process beside it keeps to the case's utilities. Set
 ``HPR_AMBIENT_AIR_ENABLED`` to ``False`` when air is not available as a heat
 source or sink. No air is then placed, results report zero ambient duty and add
-no ``AIR`` streams.
+no ``AIR`` streams; a refrigerator can still reject to the case's cooling water.
 
 A target of a bare heating and cooling profile has no utilities of its own. Its
 heat costs what electricity does, or the set ratio, and its cooling:
@@ -183,7 +188,8 @@ Four fields of a target say where this heat goes, in kW:
 - ``hpr_ambient_cold``: heat it rejects to ambient air, zero when
   ``HPR_AMBIENT_AIR_ENABLED`` is ``False``;
 - ``hpr_external_utility``: hot utility and refrigeration still bought, and
-  cooling water where the model uses it in place of air;
+  cooling water where the model uses it in place of air, a refrigerator's
+  condensers included (``hpr_details.Q_water_condenser``);
 - ``hpr_utility_total``: the machine's work, the external utility and the heat
   rejected to air. It is the same whether that heat leaves by air or by water.
 
@@ -229,7 +235,8 @@ the sink below them and the source above them, with ``HPR_DT_CONT`` and the
 process streams' ``THERMAL_DT_CONT`` added. Heat a machine rejects to, or
 draws from, ambient air goes through an air cooler or heater sized against
 ``ENV_TEMPERATURE`` itself, with ``HPR_U_AIR`` (default 50 W/m²K) in series
-with the heat pump side's ``U``. Wrong-side heat, which is
+with the heat pump side's ``U``. The part of a refrigerator's condenser that
+rejects to cooling water is sized against that water. Wrong-side heat, which is
 penalised, has no exchanger. Parallel cycles are costed as
 separate machines; cascades and VC+MVR systems as one. Capital is annualized
 with ``COSTING_DISCOUNT_RATE`` and ``COSTING_SERVICE_LIFE``; set

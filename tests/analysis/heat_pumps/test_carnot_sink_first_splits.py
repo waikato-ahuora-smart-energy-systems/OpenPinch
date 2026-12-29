@@ -74,13 +74,13 @@ def test_a_refrigerator_is_refined_from_its_point_and_from_all_sink_duty():
         point, objective(point), args, objective, descend
     )
 
-    y = sink_first_splits(point, args)
-    all_sink = layout.pack(
-        x_cond=layout.unpack(y)["x_cond"],
-        x_evap=layout.unpack(y)["x_evap"],
-        x_heat_split=[0.5, 0.5],
-    )
-    np.testing.assert_allclose(starts, [y, all_sink])
+    # Each level on its own scale: the second condenser is 0.4 of the way from
+    # the first, at 0.3, to the end.
+    levels = {"x_cond": [0.3, 0.58], "x_evap": [0.5]}
+    splits = layout.unpack(sink_first_splits(point, args))["x_heat_split"]
+    best = layout.pack(**levels, x_heat_split=splits)
+    all_sink = layout.pack(**levels, x_heat_split=[0.5, 0.5])
+    np.testing.assert_allclose(starts, [best, all_sink])
     assert value == pytest.approx(objective(refined))
 
 
@@ -145,3 +145,30 @@ def test_sink_first_splits_read_back_to_the_same_design(split):
         point,
         atol=1e-12,
     )
+
+
+def test_a_level_is_refined_on_its_own():
+    # A level is given as a share of what the level before it leaves, so a move
+    # of the cold evaporator took the warm one with it: a descent along one
+    # coordinate at a time then stopped short of designs that move one alone.
+    from OpenPinch.analysis.heat_pumps.targeting._carnot_common import (
+        refine_with_sink_first_splits,
+    )
+
+    args = _base_args(is_heat_pumping=False, n_cond=1, n_evap=2)
+    layout = _carnot_layout(args)
+    point = layout.pack(x_cond=[0.3], x_evap=[0.4, 0.5], x_heat_split=[0.5])
+
+    def move_the_cold_evaporator(objective, start):
+        parts = layout.unpack(np.asarray(start, dtype=float))
+        x_evap = parts["x_evap"] + np.array([0.1, 0.0])
+        moved = tuple(layout.pack(**(parts | {"x_evap": x_evap})))
+        return moved, objective(moved)
+
+    refined, _value = refine_with_sink_first_splits(
+        point, 1.0, args, lambda _x: 0.0, move_the_cold_evaporator
+    )
+
+    state = parse_carnot_state_variables(np.asarray(refined, dtype=float), args)
+    # From 110 and 80 C.
+    np.testing.assert_allclose(state.T_evap, [110.0, 90.0])

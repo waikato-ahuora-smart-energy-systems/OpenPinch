@@ -42,6 +42,7 @@ from ...optimisation.models import (
     OptimisationResult,
 )
 from ...optimisation.service import run_multistart_minimisation
+from .common.air import water_sink_temperature
 from .common.bill import UtilityCharge
 from .common.bundles import (
     AIR_ON_BOTH_SIDES_REASON,
@@ -746,15 +747,19 @@ def _kw(duty: float) -> str:
 def _no_air_hint(stage) -> str:
     """Why a refrigerator with ambient air off may find no design, or ``""``.
 
-    Its condenser can reject only to the process's heat sinks, which may
-    not take the heat its evaporators lift (review finding 75, E-HEN-14).
+    Without cooling water in the case either, its condenser can reject only
+    to the process's heat sinks, which may not take the heat its evaporators
+    lift (review finding 75, E-HEN-14).
     """
-    if getattr(stage, "is_heat_pumping", True) or getattr(
-        stage, "ambient_air_enabled", True
+    if (
+        getattr(stage, "is_heat_pumping", True)
+        or getattr(stage, "ambient_air_enabled", True)
+        or water_sink_temperature(stage) is not None
     ):
         return ""
     return (
-        " With ambient air off (HPR_AMBIENT_AIR_ENABLED False) the condenser"
+        " With ambient air off (HPR_AMBIENT_AIR_ENABLED False) and no cooling"
+        " water near ambient in the case the condenser"
         " can reject only to the process's heat sinks, which may not take the"
         " heat; turn air on or lower the load."
     )
@@ -1451,6 +1456,7 @@ def aggregate_hpr_period_results(
         "Q_amb_hot",
         "Q_amb_cold",
         "Q_amb_cold_condenser",
+        "Q_water_condenser",
         "w_hpr",
         "w_he",
         "heat_recovery",

@@ -22,6 +22,7 @@ import numpy as np
 
 from ....contracts.hpr import HPREvaluationMode
 from ....domain.configuration import tol
+from ..common.air import water_sink_temperature
 from ..common.bundles import HeatPumpTargetInputs, HPRBackendResult, HPRParsedState
 from ..common.encoding import (
     DutyAllocationRequest,
@@ -187,7 +188,10 @@ def _air_allowance(args: HeatPumpTargetInputs) -> float:
     never a heat pump's load or a refrigerator's duty. Where it is a partner
     it adds generous availability; the cascade decides how much air is used.
     """
-    if not getattr(args, "ambient_air_enabled", True):
+    if (
+        not getattr(args, "ambient_air_enabled", True)
+        and water_sink_temperature(args) is None
+    ):
         return 0.0
     return float(args.Q_heat_max + args.Q_cool_max)
 
@@ -389,16 +393,44 @@ def refine_with_sink_first_splits(
         if not any(np.array_equal(candidate, other) for other in starts[1:]):
             starts.append(candidate)
 
-    def sink_first_objective(sink_first_point) -> float:
-        return float(objective(splits_from_sink_first(sink_first_point, args)))
+    def plain(own) -> tuple[float, ...]:
+        return splits_from_sink_first(_levels_from_own_scale(own, args), args)
 
     best_point, best_value = tuple(point), float(value)
     for sink_first_start in starts:
-        reached, reached_value = descend(sink_first_objective, sink_first_start)
+        reached, reached_value = descend(
+            lambda own: float(objective(plain(own))),
+            _levels_on_own_scale(sink_first_start, args),
+        )
         if reached_value < best_value:
-            best_point = splits_from_sink_first(reached, args)
-            best_value = float(reached_value)
+            best_point, best_value = plain(reached), float(reached_value)
     return best_point, best_value
+
+
+def _levels_on_own_scale(point, args: HeatPumpTargetInputs) -> tuple[float, ...]:
+    """``point`` with each level's place on its whole profile, not between the
+    level before it and the end."""
+    layout = _carnot_layout(args)
+    parts = layout.unpack(np.asarray(point, dtype=float))
+    left = [1.0 - np.cumprod(1.0 - parts[side]) for side in ("x_cond", "x_evap")]
+    return tuple(
+        layout.pack(
+            x_cond=left[0], x_evap=left[1], x_heat_split=parts["x_heat_split"]
+        ).tolist()
+    )
+
+
+def _levels_from_own_scale(own, args: HeatPumpTargetInputs) -> tuple[float, ...]:
+    """The point whose levels, in order, ``_levels_on_own_scale`` gives."""
+    layout = _carnot_layout(args)
+    parts = layout.unpack(np.asarray(own, dtype=float))
+    return tuple(
+        layout.pack(
+            x_cond=map_T_arr_to_x_arr(np.sort(parts["x_cond"]), 0.0, 1.0),
+            x_evap=map_T_arr_to_x_arr(np.sort(parts["x_evap"]), 0.0, 1.0),
+            x_heat_split=parts["x_heat_split"],
+        ).tolist()
+    )
 
 
 def revive_idle_cascade_levels(

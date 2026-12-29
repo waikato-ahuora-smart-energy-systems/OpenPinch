@@ -48,7 +48,9 @@ plus:
   the case's cold utility takes that heat;
 - for a refrigeration target, the heat its condensers reject to air
   (``Q_amb_cold_condenser``) as a cold stream at ambient temperature, the
-  machine's ``ambient_sink``: it meets the machine's condensers only;
+  machine's ``ambient_sink``: it meets the machine's condensers only. The heat
+  they reject to cooling water needs no stream: the case's cold utilities take
+  it;
 - a mark on each added stream, ``heat_pump: {"machine": "HP", "role":
   "condenser"}`` (or ``"evaporator"``, ``"ambient_source"``,
   ``"ambient_sink"``), with the machine's ``duty`` (``"heat_pump"`` or

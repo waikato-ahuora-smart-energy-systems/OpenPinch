@@ -56,7 +56,7 @@ from ._multiperiod.preparation import (
     period_id_for_index,
 )
 from ._multiperiod.state import _PreparedHPRPeriodCase
-from .common.bill import CaseBill, case_bill
+from .common.bill import CaseBill, Water, case_bill
 from .common.bundles import HeatPumpTargetInputs, HeatPumpTargetOutputs, HPRPeriodCase
 from .common.load_selection import resolve_hpr_target_load
 from .common.postprocessing import _get_hpr_residual_utility_summary
@@ -313,6 +313,7 @@ def _compute_single_period_hpr_target(
     if target_load < tol:
         return None
 
+    bill = case_bill(base_target, zone.config, idx, is_direct=is_direct)
     res = _get_hpr_targets(
         Q_hpr_target=target_load,
         T_vals=pt_target[ProblemTableLabel.T],
@@ -324,7 +325,7 @@ def _compute_single_period_hpr_target(
         simulation_backend=(args or {}).get("simulation_backend", "coolprop"),
         search_budget=hpr_search_budget(args),
         background_is_utility=not is_direct,
-        bill=case_bill(base_target, zone.config, idx, is_direct=is_direct),
+        bill=bill,
         free_level_counts=(args or {}).get("_free_level_counts", ()),
     )
     rejected = _booked_reject(res, base_target, zone.config, idx)
@@ -364,6 +365,7 @@ def _compute_single_period_hpr_target(
         cooling_need=util_results.pop("cooling_need"),
         selected=target_load,
         rejected=rejected,
+        water=bill.water,
         period_id=period_id,
         period_idx=idx,
         is_direct=is_direct,
@@ -499,6 +501,7 @@ def _compute_multiperiod_heat_pump_or_refrigeration_target(
         cooling_need=util_results.pop("cooling_need"),
         selected=float(selected_case.solver_case.args.Q_hpr_target),
         rejected=rejected,
+        water=selected_case.solver_case.args.bill.water,
         period_id=selected_period_id,
         period_idx=idx,
         is_direct=is_direct,
@@ -765,34 +768,54 @@ def _booked_reject(
     config: Configuration,
     period_idx: int,
 ) -> float:
-    """The heat (kW) the condensers reject to air, which is booked by duty on
-    the utility that rejects heat to ambient (V-05); 0 where none does, and it
-    is then left to the cold utilities by temperature."""
-    rejected = float(getattr(res, "Q_amb_cold_condenser", 0.0))
+    """The heat (kW) the condensers reject to air and to the case's cooling
+    water, which is booked by duty on the utility that rejects heat to ambient
+    (V-05); 0 where none does, and it is then left to the cold utilities by
+    temperature."""
+    rejected = sum(
+        float(getattr(res, name, 0.0))
+        for name in ("Q_amb_cold_condenser", "Q_water_condenser")
+    )
     if rejected <= tol:
         return 0.0
     cold_utilities = with_ambient_sink(base_target.cold_utilities, config, period_idx)
     return 0.0 if ambient_sink(cold_utilities, period_idx) is None else rejected
 
 
-def _condensers_air(
-    res: HeatPumpTargetOutputs, rejected: float, period_idx: int | None
+def _condensers_ambient(
+    res: HeatPumpTargetOutputs,
+    rejected: float,
+    water: Water | None,
+    period_idx: int | None,
 ) -> StreamCollection:
-    """The air that takes the ``rejected`` heat (kW) of the condensers."""
-    air = StreamCollection()
-    if rejected > 0.0:
+    """The ``water`` and air that take the ``rejected`` heat (kW) of the
+    condensers."""
+    ambient = StreamCollection()
+    to_water = min(rejected, float(getattr(res, "Q_water_condenser", 0.0)))
+    if to_water > tol:
+        ambient.add(
+            Stream(
+                name="WATER",
+                supply_temperature=water.supply,
+                target_temperature=water.target,
+                heat_flow=to_water,
+                delta_t_contribution=water.approach,
+            )
+        )
+    to_air = rejected - to_water
+    if to_air > tol:
         (whole,) = res.amb_streams.get_cold_streams()
         idx = period_idx or 0
-        air.add(
+        ambient.add(
             Stream(
                 name=whole.name,
                 supply_temperature=float(whole.supply_temperature[idx]),
                 target_temperature=float(whole.target_temperature[idx]),
-                heat_flow=rejected,
+                heat_flow=to_air,
                 delta_t_contribution=float(whole.delta_t_contribution[idx]),
             )
         )
-    return air
+    return ambient
 
 
 _LATENT_BAND = 0.1  # K
@@ -992,6 +1015,7 @@ def _hpr_numerical_records(
     cooling_need,
     selected,
     rejected,
+    water,
     period_id,
     period_idx,
     is_direct,
@@ -1016,7 +1040,8 @@ def _hpr_numerical_records(
         )
     # Process heat rejected to air is the residual's to place, as cold utility.
     hot = hot + res.hpr_hot_streams + res.amb_streams.get_hot_streams()
-    cold = cold + res.hpr_cold_streams + _condensers_air(res, rejected, period_idx)
+    cold = cold + res.hpr_cold_streams
+    cold = cold + _condensers_ambient(res, rejected, water, period_idx)
     physical = get_process_heat_cascade(
         hot_streams=hot, cold_streams=cold, is_shifted=False, period_idx=period_idx
     )

@@ -56,8 +56,9 @@ def _chiller() -> PinchProblem:
 
 
 def _bought(target) -> float:
-    """Its work, heat to air and steam, in kW of electricity."""
-    rejected, steam = target.hpr_details.Q_amb_cold, target.hot_utility_target
+    """Its work, heat to air or water and steam, in kW of electricity."""
+    details, steam = target.hpr_details, target.hot_utility_target
+    rejected = details.Q_amb_cold + details.Q_water_condenser
     assert rejected > 1000.0
     return target.hpr_work + 0.025 * rejected + 0.4 * steam
 
@@ -73,10 +74,11 @@ def test_the_objective_charges_heat_rejected_to_air_as_cooling_water(monkeypatch
     assert target.hpr_details.obj == pytest.approx(_bought(target) / 1000.0, rel=1e-6)
 
 
-def test_a_vapour_compression_target_pays_to_reject_heat_to_air(monkeypatch):
+def test_a_vapour_compression_target_pays_to_reject_heat(monkeypatch):
     """A vapour compression target's operating cost was its electricity
-    alone with heat rejected to air; that heat is charged at the cooling
-    water's price, the electricity price times its ratio."""
+    alone with heat rejected to air; that heat, and what the cooling water
+    takes before air, is charged at the cooling water's price, the
+    electricity price times its ratio."""
     give_heat_pump_design(monkeypatch, (0.77, 0.4, 0.31, 1.0, 0.0))
 
     target = _chiller().target.vapour_compression_refrigeration(

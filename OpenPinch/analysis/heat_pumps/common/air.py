@@ -52,6 +52,16 @@ def ambient_sink_temperature(args) -> float:
     )
 
 
+def water_sink_temperature(args) -> float | None:
+    """Temperature at or above which the case's cooling water can take heat
+    from a refrigerator's condensers: where it returns, its own contribution
+    and ``HPR_DT_CONT`` above; ``None`` for a heat pump and without water."""
+    water = getattr(getattr(args, "bill", None), "water", None)
+    if water is None or getattr(args, "is_heat_pumping", True):
+        return None
+    return water.level + float(getattr(args, "dtcont_hp", 0.0))
+
+
 def process_air_source_temperature(args) -> float:
     """Temperature at or below which air can warm a cold process stream.
 
@@ -129,6 +139,7 @@ def cascade_with_air(
     T_cooling_water: float | None = None,
     utility_bands: Sequence[tuple[float, float]] = (),
     air: bool = True,
+    water_first: bool = False,
 ) -> CascadeWithAir:
     """Place ambient air in a feasible cascade and return external duties.
 
@@ -142,7 +153,8 @@ def cascade_with_air(
     the cascade is never swapped for air. Air first supplies heat, which
     saves the dearer hot utility, then takes heat from what flows on.
     Cooling water at ``T_cooling_water`` then takes heat the same way from
-    what is left. A level inside one of ``utility_bands``, each ``(upper, lower)``,
+    what is left, or ``water_first`` before air takes any. A level inside
+    one of ``utility_bands``, each ``(upper, lower)``,
     moves to the end of that band, so the band counts as at the level. With
     ``air`` false no air is placed and only cooling water acts; air without a
     ``T_air_source`` supplies nothing and without a ``T_air_sink`` takes none.
@@ -178,17 +190,15 @@ def cascade_with_air(
         given = np.where(_at_or_above(T_grid, T_air_source), Q_air_source, 0.0)
         remaining = H_grid - given
     flows = remaining
-    Q_air_sink = 0.0
-    if air and T_air_sink is not None:
-        Q_air_sink = _sink_duty(T_grid, remaining, T_air_sink)
-        remaining = remaining - np.where(
-            _at_or_below(T_grid, T_air_sink), Q_air_sink, 0.0
-        )
-    Q_cooling_water = (
-        0.0
-        if T_cooling_water is None
-        else _sink_duty(T_grid, remaining, T_cooling_water)
-    )
+    sinks = [T_air_sink if air else None, T_cooling_water]
+    taken = [0.0, 0.0]
+    for i in (1, 0) if water_first else (0, 1):
+        if sinks[i] is not None:
+            taken[i] = _sink_duty(T_grid, remaining, sinks[i])
+            remaining = remaining - np.where(
+                _at_or_below(T_grid, sinks[i]), taken[i], 0.0
+            )
+    Q_air_sink, Q_cooling_water = taken
 
     return CascadeWithAir(
         Q_ext_top=float(H_net[0]) - Q_air_source,

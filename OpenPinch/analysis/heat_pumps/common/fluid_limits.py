@@ -19,7 +19,7 @@ from ....domain.fluids import build_coolprop_abstract_state, critical_point, sam
 from .air import (
     ambient_sink_temperature,
     ambient_source_temperature,
-    cooling_water_sink_temperature,
+    water_sink_temperature,
 )
 
 __all__ = ["fluid_limit_breaches"]
@@ -81,7 +81,7 @@ def _coldest_sink(args: Any) -> float:
     levels = [process]
     if getattr(args, "ambient_air_enabled", True):
         levels.append(ambient_sink_temperature(args))
-    cooling_water = cooling_water_sink_temperature(args)
+    cooling_water = water_sink_temperature(args)
     if cooling_water is not None:
         levels.append(cooling_water)
     return min(levels)

@@ -22,6 +22,7 @@ from ...targeting.utilities import (
     ambient_sink,
     chillers_at_their_duty,
     cooling_margin,
+    is_default_utility,
     priced_at_need,
     utility_side,
     with_ambient_sink,
@@ -37,6 +38,21 @@ class UtilityCharge(NamedTuple):
 
     cost: float
     emissions: float
+
+
+class Water(NamedTuple):
+    """The case's cooler that a refrigerator's condensers may reject to: the
+    temperatures (degC) it runs between and its own approach (K)."""
+
+    supply: float
+    target: float
+    approach: float
+
+    @property
+    def level(self) -> float:
+        """The lowest temperature (degC), before the machine's own approach,
+        of heat it takes: it returns at its given temperature."""
+        return max(self.supply, self.target) + self.approach
 
 
 class Cooling(NamedTuple):
@@ -81,6 +97,7 @@ class CaseBill:
     tight: Cooling
     room: float
     ambient: Side
+    water: Water | None = None
     untargeted: tuple[np.ndarray, np.ndarray] | None = None
 
     @property
@@ -115,7 +132,7 @@ class CaseBill:
             unserved = max(float(wanted[0]) - float(bought.sum()), 0.0)
             cost += unserved * self.hot_rates[np.argmax(self.hot_rates[:, 0])]
         T, offered = _without_pockets(cooling, is_hot=False)
-        rejected = float(heating.Q_air_sink)
+        rejected = float(heating.Q_air_sink + heating.Q_cooling_water)
         over = float(offered[-1]) + rejected > self.room
         cost += (self.tight if over else self.cold).charge(T, offered, rejected)
         return UtilityCharge(float(cost[0]) / 1000.0, float(cost[1]))
@@ -223,6 +240,29 @@ def case_bill(
         if margin is None
         else margin.room + float(base_target.cold_utility_target),
         ambient=_ambient_side(levels),
+        water=_water(
+            base_target.cold_utilities,
+            cold.coolers,
+            period_idx,
+            coldest=min(float(config.environment.temperature), 0.0),
+        ),
+    )
+
+
+def _water(cold_utilities, coolers, period_idx: int, *, coldest: float) -> Water | None:
+    """The first of the ``coolers``, where the case itself gives one and it is
+    no brine, which starts below the ``coldest`` (degC) water or air."""
+    given = tuple(cold_utilities)
+    if not coolers or coolers[0] >= len(given) or is_default_utility(given[coolers[0]]):
+        return None
+    cooler = given[coolers[0]]
+    supply = float(cooler.supply_temperature[period_idx])
+    if supply < coldest:
+        return None
+    return Water(
+        supply,
+        float(cooler.target_temperature[period_idx]),
+        float(cooler.delta_t_contribution[period_idx]),
     )
 
 

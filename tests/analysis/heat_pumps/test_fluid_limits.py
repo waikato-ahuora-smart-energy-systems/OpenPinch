@@ -153,3 +153,22 @@ def test_a_lift_over_the_pressure_ratio_of_one_stage_is_named():
 def test_a_load_with_nowhere_to_give_or_take_heat_blames_no_fluid(load):
     # The profile's levels carry no duty, so none of them is the machine's.
     assert fluid_limit_breaches(load) == ""
+
+
+def test_a_refrigerator_that_condenses_to_water_is_not_held_to_the_process_sink():
+    # With air off the case's cooling water, back at 25 C, takes the heat.
+    from types import SimpleNamespace
+
+    from OpenPinch.analysis.heat_pumps.common.bill import Water
+
+    refrigerator = _load(
+        "AMMONIA",
+        is_heat_pumping=False,
+        T_hot=np.array([5.0, -5.0]),
+        H_hot=np.array([0.0, -500.0]),
+        ambient_air_enabled=False,
+        T_cooling_water=None,
+        bill=SimpleNamespace(water=Water(20.0, 25.0, 5.0)),
+    )
+
+    assert fluid_limit_breaches(refrigerator) == ""

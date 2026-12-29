@@ -12,6 +12,7 @@ from OpenPinch.analysis.heat_pumps.common.shared import _cascade_air_duties
 from OpenPinch.analysis.heat_pumps.targeting._carnot_common import (
     parse_carnot_state_variables,
 )
+from tests.support.sample_cases import without_cooling_water
 
 from .helpers import _sc, _stream
 
@@ -22,6 +23,23 @@ pytestmark = [
     # Carnot designs that lift further than HPR_MAX_CARNOT_LIFT (140 K).
     pytest.mark.carnot_lift_unlimited,
 ]
+
+
+def test_water_put_first_leaves_air_the_heat_below_its_level():
+    # 100 kW from 100 to 0 C, 1 kW/K. Water at 30 C takes the 70 kW crossing
+    # its level, air at 10 C the next 20 kW, and 10 kW stays external.
+    split = cascade_with_air(
+        np.array([100.0, 0.0]),
+        np.array([0.0, 100.0]),
+        T_air_source=None,
+        T_air_sink=10.0,
+        T_cooling_water=30.0,
+        water_first=True,
+    )
+
+    assert split.Q_cooling_water == pytest.approx(70.0)
+    assert split.Q_air_sink == pytest.approx(20.0)
+    assert split.Q_ext_bottom == pytest.approx(10.0)
 
 
 def test_air_takes_surplus_rejected_above_its_sink_temperature():
@@ -339,9 +357,7 @@ def test_carnot_search_offers_no_air_availability_when_air_is_off():
 @pytest.mark.parametrize("enabled", [True, False])
 def test_refrigeration_target_uses_air_only_when_the_option_allows(enabled):
     # With ambient at 60 C, air is a sink for heat the refrigerator rejects.
-    problem = PinchProblem(
-        "OpenPinch/tutorials/sample_cases/basic_pinch.json", project_name="Air"
-    )
+    problem = PinchProblem(without_cooling_water(), project_name="Air")
     problem.update_options(
         {"HPR_AMBIENT_AIR_ENABLED": enabled, "ENV_TEMPERATURE": 60.0}
     )

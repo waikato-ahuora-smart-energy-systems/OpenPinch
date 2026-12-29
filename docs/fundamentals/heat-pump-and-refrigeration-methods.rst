@@ -234,6 +234,10 @@ goes to the case's cooling water or air by duty. The search and the target share
 one fill, so a design is ranked on the bill it causes, and the bill of no machine
 is the plain target's.
 
+A refrigerator's condensers reject to the case's cooling water the heat that is
+hot enough for it, and to air the rest, so with both at hand it can condense
+against either.
+
 Ambient air supplies heat for free to a machine and takes its heat at the price
 of the case's cooling (heat rejected to air ends at ambient, so it is charged as
 cooling water is), unless

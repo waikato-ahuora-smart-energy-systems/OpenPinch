@@ -11,6 +11,7 @@ from __future__ import annotations
 import pytest
 
 from OpenPinch import PinchProblem
+from tests.support.sample_cases import without_cooling_water
 
 pytestmark = [
     pytest.mark.heat_at_electricity_price,
@@ -19,9 +20,7 @@ pytestmark = [
 
 
 def _problem() -> PinchProblem:
-    problem = PinchProblem(
-        "OpenPinch/tutorials/sample_cases/basic_pinch.json", project_name="Air"
-    )
+    problem = PinchProblem(without_cooling_water(), project_name="Air")
     problem.update_options({"HPR_AMBIENT_AIR_ENABLED": True, "ENV_TEMPERATURE": 60.0})
     return problem
 

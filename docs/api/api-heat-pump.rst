@@ -133,8 +133,9 @@ models receive only concrete model duties. Each backend then cascades the HPR
 streams against the background process: the condenser streams against the heat
 sinks and the evaporator streams against the heat sources. Ambient air is a
 free utility inside each cascade and takes or supplies heat only where its
-temperature allows. In the evaporator cascade, cooling water then takes what it
-can and the rest needs the default refrigeration utility. The cascade ends give
+temperature allows; in a refrigerator's condenser cascade the case's cooling
+water takes what it can before air. In the evaporator cascade, cooling water
+takes what air leaves and the rest needs the default refrigeration utility. The cascade ends give
 the external utilities priced in the objective. Heat on the wrong side of a
 cascade, and cooling a refrigerator leaves unserved, are squared feasibility
 penalties. A zero-duty design is valid during the search. For the simulated

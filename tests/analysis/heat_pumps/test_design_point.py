@@ -15,6 +15,7 @@ import numpy as np
 import pytest
 
 from OpenPinch import PinchProblem
+from tests.support.sample_cases import without_cooling_water
 
 pytestmark = [
     pytest.mark.heat_at_electricity_price,
@@ -386,9 +387,9 @@ def test_a_vapour_compression_refrigerators_air_is_a_heat_sink():
 
 
 def _refrigerator_rejecting_to_air():
-    # basic_pinch with ambient air at 60 C: the refrigerator's condenser
-    # rejects part of its heat to air.
-    problem = PinchProblem(BASIC_PINCH, project_name="Point")
+    # basic_pinch with ambient air at 60 C and no cooling water: the
+    # refrigerator's condenser rejects part of its heat to air.
+    problem = PinchProblem(without_cooling_water(), project_name="Point")
     problem.update_options({"HPR_AMBIENT_AIR_ENABLED": True, "ENV_TEMPERATURE": 60.0})
     return problem.target.carnot_refrigeration(
         condensers=1,

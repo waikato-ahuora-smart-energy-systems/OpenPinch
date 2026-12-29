@@ -17,7 +17,7 @@ from ....domain.problem_table import ProblemTable
 from ....domain.stream import Stream
 from ....domain.stream_collection import StreamCollection
 from ..performance_maps.targeting import normalize_hpr_simulation_backend
-from .bill import CaseBill
+from .bill import CaseBill, Water
 from .bundles import HeatPumpTargetInputs
 from .compressor_efficiency import compressor_efficiency_model
 
@@ -86,6 +86,7 @@ def construct_HPRTargetInputs(
         config=config,
         is_heat_pumping=is_heat_pumping,
         is_cold=True,
+        water=None if bill is None or is_heat_pumping else bill.water,
     )
 
     return HeatPumpTargetInputs(
@@ -378,6 +379,7 @@ def _prepare_hpr_background_profile(
     config: Configuration,
     is_heat_pumping: bool,
     is_cold: bool,
+    water: Water | None = None,
 ) -> Tuple[np.ndarray, np.ndarray, np.ndarray, StreamCollection]:
     is_refrigeration_source = (not is_cold) and (not is_heat_pumping)
     background_streams = None
@@ -400,6 +402,7 @@ def _prepare_hpr_background_profile(
         H_vals=H_vals,
         config=config,
         is_cold=is_cold,
+        water=water,
     )
     if background_streams is None:
         background_streams = _create_stream_collection_of_background_profile(
@@ -551,12 +554,16 @@ def _get_simplified_bckgrd_cascade_and_z_amb(
     config: Configuration,
     *,
     is_cold: bool,
+    water: Water | None = None,
 ) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
     sign = 1 if is_cold else -1
     T_amb_star = (
         config.environment.temperature
         + (config.hpr.dt_env_cont + config.hpr.dt_cont) * sign
     )
+    if water is not None:
+        T_air = T_amb_star if config.hpr.ambient_air_enabled else np.inf
+        T_amb_star = min(T_air, water.level + config.hpr.dt_cont)
     T_vals, H_vals = _add_T_amb_interval(
         T_vals, H_vals, T_amb_star, config.thermal.dt_phase_change, is_cold
     )
@@ -567,8 +574,7 @@ def _get_simplified_bckgrd_cascade_and_z_amb(
 
     z_amb = _get_z_ambient(
         T_vals=T_vals,
-        T_amb_star=config.environment.temperature
-        + (config.hpr.dt_env_cont + config.hpr.dt_cont) * sign,
+        T_amb_star=T_amb_star,
         is_cold=is_cold,
     )
     H_vals -= z_amb

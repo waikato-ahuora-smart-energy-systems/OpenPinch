@@ -88,6 +88,11 @@ CHANGED_BY = {
     other_ways.streams_cut_in_two: _EQUIPMENT,
     other_ways.utilities_cut_in_two: (*_EQUIPMENT, "Area", "ETE", "Exergy"),
 }
+# So may a refrigerator's condensers, sized against the half they reject to.
+_CONDENSER = ("HPR Capital", "HPR Annualized Capital", "HPR Total Annualized")
+MACHINE_CHANGED_BY = {
+    ("vapour_compression_refrigeration", other_ways.utilities_cut_in_two): _CONDENSER,
+}
 # By target method, the level of the case where it has something to say. Not
 # here: total_site_heat_integration and all_heat_integration, which repeat the
 # first two, the other turbine models of a cogeneration, and hpr_load_kinks,
@@ -118,7 +123,7 @@ def test_a_target_is_the_same_in_every_way(method, monkeypatch) -> None:
     changed = {}
     for way in WAYS:
         found = _target(way(case), method)
-        left_out = CHANGED_BY.get(way, ())
+        left_out = CHANGED_BY.get(way, ()) + MACHINE_CHANGED_BY.get((method, way), ())
         moved = {
             key: (given.get(key), found.get(key))
             for key in given.keys() | found.keys()

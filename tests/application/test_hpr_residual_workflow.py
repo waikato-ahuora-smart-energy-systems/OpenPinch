@@ -12,6 +12,7 @@ from OpenPinch import PinchProblem
 from OpenPinch.contracts.graphs import Graph
 from OpenPinch.contracts.input import TargetInput
 from OpenPinch.domain.hpr import HPRResidualProfile
+from tests.support.sample_cases import without_cooling_water
 
 # Heat pump mechanics with a small search: heat at the electricity price,
 # the default before it was drawn from the case (tests/conftest.py).
@@ -230,7 +231,7 @@ def test_segmented_utility_shape_survives_detachment():
 
 
 def test_indirect_refrigeration_ambient_balance_and_residual_placement():
-    problem = PinchProblem("basic_pinch.json")
+    problem = PinchProblem(without_cooling_water())
     # At half load the condenser rejects more heat than the process can use,
     # so ambient air takes the rest inside the cascade.
     target = problem.target.carnot_refrigeration(
