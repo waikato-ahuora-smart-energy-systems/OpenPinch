@@ -187,6 +187,54 @@ def test_the_oil_that_loses_its_coldest_user_is_warned_of(monkeypatch):
         )
 
 
+_LIMITED_MAINS = {
+    "streams": [
+        _stream("Waste heat", 95.0, 75.0, 2000.0, "P"),
+        _stream("Washer", 60.0, 80.0, 1000.0, "Q"),
+        _stream("Dryer", 120.0, 150.0, 1000.0, "R"),
+    ],
+    "mains": [
+        _STEAM,
+        _utility("Medium steam", "Hot", 165.0, 164.9, 45.0)
+        | {"maximum_heat_flow": 100.0},
+        _utility("Oil", "Hot", 180.0, 100.0, 40.0),
+        _utility("Low steam", "Hot", 120.0, 100.0, 20.0) | {"maximum_heat_flow": 300.0},
+        _COOLING_WATER,
+    ],
+    "HPR_DT_CONT": 2.0,
+    "HPR_AMBIENT_AIR_ENABLED": False,
+    "COSTING_HPR_ELE_PRICE": 30.0,
+    "HPR_OBJECTIVE": "operating_cost",
+}
+
+
+def test_low_steam_left_unused_while_a_dearer_main_stands_in_for_it_is_warned_of(
+    monkeypatch,
+):
+    # The limits have the site settled another way than by the heat it wants of each
+    # main, so the machine works against what is bought. It takes the place of all
+    # 300 kW of the low steam at 20 $/MWh and leaves oil at 40: 89.12 $/h, where the
+    # least is 85.77 with the low steam and less oil.
+    with pytest.warns(
+        UserWarning, match="relieves Low steam.*leaves Steam, Oil.*may cost more"
+    ):
+        _site_machine(monkeypatch, (0.1, 0.3, 1.0), load=0.3, **_LIMITED_MAINS)
+
+
+def test_a_shared_machine_that_leaves_low_steam_unused_is_warned_of(monkeypatch):
+    with pytest.warns(
+        UserWarning, match="relieves Low steam.*leaves Steam, Oil.*may cost more"
+    ):
+        _site_machine(
+            monkeypatch,
+            (0.1, 0.3, 1.0),
+            load=0.3,
+            **_LIMITED_MAINS,
+            PROBLEM_PERIOD_IDS=["day", "night"],
+            HPR_MULTIPERIOD_OPTIMIZATION_ENABLED=True,
+        )
+
+
 def test_the_default_utility_is_not_named_beside_a_chiller_without_a_limit(
     monkeypatch,
 ):

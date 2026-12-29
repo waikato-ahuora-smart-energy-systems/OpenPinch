@@ -126,6 +126,11 @@ Changed results
   over the range, and a process that runs close beside the utility may need
   another one for part of it. The warning names the utilities beyond, and the
   default utility where the case limits all of those or there is none.
+- A heat pump or refrigerator on a site's utilities also warns where it takes
+  over a limited utility while a dearer one, bought in its place, still serves.
+  That happens on some sites with several limits, where the machine works
+  against what the site buys, and the target may then cost more than the site
+  needs: 89.12 $/h on one site where 85.77 is the least.
 - A heat pump whose condensers reject a trace of heat to air (1e-6 kW) no longer
   fails with "zero-size array to reduction operation".
 - A refrigerator must serve only what is too cold for the case's cooling water

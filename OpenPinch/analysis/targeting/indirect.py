@@ -273,7 +273,7 @@ def compute_indirect_integration_targets(
         "period_idx": idx,
     }
     target = IndirectIntegrationTarget.model_validate(output)
-    target._wanted = _wanted_utilities(zone, idx, settlement)
+    target._wanted, target._unlimited = _wanted_utilities(zone, idx, settlement)
     target._processes = tuple(_processes_by_temperature(zone, idx))
     return target
 
@@ -364,16 +364,17 @@ def _cheapest_settlement(zone: Zone, idx: int | None) -> _Settlement:
 
 def _wanted_utilities(
     zone: Zone, idx: int | None, settlement: _Settlement
-) -> tuple[StreamCollection, StreamCollection]:
+) -> tuple[tuple, tuple]:
     """What the zone would take of each hot and cold utility if none had a
     limit: by temperature, or as the programme that settled it has it. A side
     that its limits would then settle otherwise (``_settles_as``) is as it was
-    settled: a machine of no size has to give the settled bill back."""
+    settled: a machine of no size has to give the settled bill back. The second
+    pair holds what such a side would take, and None for another."""
     children, settled, way, by_programme = settlement
     if by_programme and all(
         _cap(utility, idx) is None for side in settled for utility in side
     ):
-        return settled
+        return settled, (None, None)
     direct, carbon_price = zone.config.direct, zone.config.costing.carbon_price
     best = None
     if by_programme:
@@ -392,9 +393,18 @@ def _wanted_utilities(
         )
         for bought, is_hot in zip(settled, (True, False), strict=True)
     )
-    return tuple(
-        mains if _settles_as(bought, mains, side, idx) else bought
+    holds = [
+        _settles_as(bought, mains, side, idx)
         for bought, mains, side in zip(settled, wanted, sides, strict=True)
+    ]
+    return (
+        tuple(
+            mains if held else bought
+            for bought, mains, held in zip(settled, wanted, holds, strict=True)
+        ),
+        tuple(
+            None if held else mains for mains, held in zip(wanted, holds, strict=True)
+        ),
     )
 
 

@@ -122,6 +122,10 @@ beyond that level than the utilities it buys reach there. Where no other utility
 reaches beyond the oil, or those that do are limited, the rest can fall to the
 default utility.
 
+A target can also cost too much on a site where several utilities have a
+``maximum_heat_flow``. It warns where the machine takes over heat of a limited
+utility while a dearer one, bought in its place, still serves.
+
 The new case is checked before it is returned. It is refused when it would
 not target as the heat pump did: when a level the heat pump delivers into
 is a hot utility alone or one it draws on a cold utility alone (the level

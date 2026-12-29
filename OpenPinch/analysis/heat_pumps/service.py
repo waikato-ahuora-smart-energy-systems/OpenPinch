@@ -6,6 +6,7 @@ import warnings
 from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import replace
+from itertools import product
 
 import numpy as np
 
@@ -16,6 +17,7 @@ from ...analysis.targeting.cascade import create_problem_table_with_t_int
 from ...analysis.targeting.utilities import (
     ambient_sink,
     is_default_utility,
+    price_at,
     settled_uses,
     utility_side,
     with_ambient_sink,
@@ -412,6 +414,7 @@ def _compute_single_period_hpr_target(
         _warn_if_dearer(target, base_target)
     if not is_direct:
         _warn_of_a_sloping_main(target, base_target, res, zone, idx)
+        _warn_of_room_under_a_limit(target, base_target, idx)
     return target
 
 
@@ -489,6 +492,54 @@ def _warn_of_a_sloping_main(
                 UserWarning,
                 stacklevel=2,
             )
+
+
+def _warn_of_room_under_a_limit(target, base_target, period_idx: int) -> None:
+    """Warn where a site's machine leaves a main that stands in for a cheaper one
+    beyond its limit, and room under that limit. That is on a side where it works
+    against what the site buys (``_unlimited``): it relieves the main at its own
+    level, where relieving the dear one could cost less."""
+    side_wants = getattr(base_target, "_unlimited", (None, None))
+    if side_wants == (None, None):
+        return
+    carbon_price = float(target.config.costing.carbon_price)
+    sides = zip(
+        side_wants,
+        (base_target.hot_utilities, base_target.cold_utilities),
+        (target.hot_utilities, target.cold_utilities),
+        strict=True,
+    )
+
+    def duties(mains) -> dict[str, float]:
+        return {main.name: float(main.heat_flow[period_idx]) for main in mains}
+
+    for unlimited, before, bought in sides:
+        if unlimited is None:
+            continue
+        wanted, had, left = duties(unlimited), duties(before), duties(bought)
+        trace = max(1e-2, 1e-5 * sum(had.values()))
+        prices = {m.name: price_at(m, period_idx, carbon_price) for m in unlimited}
+        relieved = [
+            main.name
+            for main in unlimited
+            if main.maximum_heat_flow is not None
+            and left[main.name] < had[main.name] - trace
+        ]
+        pairs = [
+            (cheap, name)
+            for cheap, name in product(relieved, wanted)
+            if left[name] > wanted[name] + trace and prices[cheap] < prices[name]
+        ]
+        if not pairs:
+            continue
+        cheaper, dearer = (", ".join(dict.fromkeys(names)) for names in zip(*pairs))
+        warnings.warn(
+            f"{target.zone_name}: the machine relieves {cheaper}, limited by "
+            f"maximum_heat_flow, and leaves {dearer}, bought in its place at a "
+            "higher price. The target may cost more than the site needs.",
+            UserWarning,
+            stacklevel=2,
+        )
 
 
 def _range_of(utility, period_idx: int) -> tuple[float, float]:
@@ -666,6 +717,7 @@ def _compute_multiperiod_heat_pump_or_refrigeration_target(
         _warn_if_dearer(target, selected_case.base_target)
     if not is_direct:
         _warn_of_a_sloping_main(target, selected_case.base_target, res, zone, idx)
+        _warn_of_room_under_a_limit(target, selected_case.base_target, idx)
     return target
 
 
