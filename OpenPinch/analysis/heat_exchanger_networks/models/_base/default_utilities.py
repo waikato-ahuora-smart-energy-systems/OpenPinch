@@ -133,7 +133,7 @@ def served_by_defaults_alone(owner, side: str) -> list[bool]:
 
 def staged_unit_fits(owner, side: str, s: int, u: int) -> bool:
     """Whether utility ``u`` can serve stream ``s`` between the stages, with
-    ``staged_utilities`` on, in every period the stream runs.
+    ``staged_utilities`` on, in some period that the stream runs.
 
     On a pinch side only heaters above the pinch and coolers below it can. A
     stream that runs in no period (one absent from a pinch side) has no
@@ -159,25 +159,22 @@ def staged_unit_fits(owner, side: str, s: int, u: int) -> bool:
         owner, stream_side, s
     ) or _utility_axis._utility_is_segmented(owner, side, u):
         return False
-    periods = [
-        n
-        for n in range(owner.N_periods)
-        if _approach._stream_active(owner, stream_side, n, s)
-    ]
-    if not periods:
+    return any(staged_unit_runs(owner, side, s, u, n) for n in range(owner.N_periods))
+
+
+def staged_unit_runs(owner, side: str, s: int, u: int, n: int) -> bool:
+    """Whether stream ``s`` runs in period ``n`` and the inlet of utility
+    ``u`` clears its supply there by its approach, so that some duty is
+    possible. A staged unit carries nothing in the other periods."""
+    if not _approach._stream_active(owner, "cold" if side == "hot" else "hot", n, s):
         return False
     if side == "hot":
-        return all(
-            owner.T_hu_in_period[n][u] - owner.T_c_in_period[n][s]
-            > _approach._hot_utility_inlet_approach_temperature(owner, s, u, n)
-            + owner.tol
-            for n in periods
-        )
-    return all(
-        owner.T_h_in_period[n][s] - owner.T_cu_in_period[n][u]
-        > _approach._cold_utility_inlet_approach_temperature(owner, s, u, n) + owner.tol
-        for n in periods
-    )
+        clearance = owner.T_hu_in_period[n][u] - owner.T_c_in_period[n][s]
+        approach = _approach._hot_utility_inlet_approach_temperature(owner, s, u, n)
+    else:
+        clearance = owner.T_h_in_period[n][s] - owner.T_cu_in_period[n][u]
+        approach = _approach._cold_utility_inlet_approach_temperature(owner, s, u, n)
+    return bool(clearance > approach + owner.tol)
 
 
 __all__ = [
@@ -186,6 +183,7 @@ __all__ = [
     "match_feasibility",
     "served_by_defaults_alone",
     "staged_unit_fits",
+    "staged_unit_runs",
     "stream_limits",
     "streams_without_defaults",
 ]

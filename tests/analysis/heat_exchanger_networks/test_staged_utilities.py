@@ -248,6 +248,57 @@ def test_a_staged_cooler_serves_the_span_between_two_recovery_stages():
     )
 
 
+def _level_out_of_reach_in_the_second_period(side: str) -> PinchProblem:
+    """H1 leaves at 20 C, for water. Air at 35 C can take it from 60 to 45 C
+    before that, 150 of its 400 kW, in the first period; in the second it
+    enters at 45 C, 10 K from the air's supply, and gives its 250 kW to water.
+    The heating case is its mirror image at 40 C, with C1 and a warm loop.
+    """
+
+    def at(value):
+        return value if side == "cold" else 80.0 - value
+
+    kind, other = ("Cold", "Hot") if side == "cold" else ("Hot", "Cold")
+    bent = _stream("S1", at(60.0), at(20.0), [400.0, 250.0])
+    bent["t_supply"] = {"values": [at(60.0), at(45.0)], "unit": "degC"}
+    level = _utility("LEVEL", kind, at(35.0), at(40.0), 1.0)
+    level["dt_cont"] = _quantity(5.0, "delta_degC")
+    return PinchProblem(
+        source={
+            "options": {"PROBLEM_PERIOD_IDS": ["reached", "missed"]},
+            "streams": [bent, _stream("S2", at(100.0), at(120.0), [100.0, 100.0])],
+            "utilities": [
+                level,
+                _utility("FAR", kind, at(5.0), at(10.0), 10.0),
+                _utility("OTHER", other, at(170.0), at(169.9), 40.0),
+            ],
+            "zone_tree": {
+                "name": "Site",
+                "type": "Site",
+                "children": [{"name": "Plant", "type": "Process Zone"}],
+            },
+        }
+    )
+
+
+@pytest.mark.parametrize("side", ["cold", "hot"])
+def test_a_staged_unit_rests_in_a_period_that_it_cannot_serve(side):
+    # It was offered only where it fits in every period (review finding
+    # limits-2), so the other level took all 400 kW of the first.
+    model = _solved(
+        _level_out_of_reach_in_the_second_period(side), staged_utilities=True
+    )
+    cold = side == "cold"
+    duties = model.Q_cs_by_period if cold else model.Q_hs_by_period
+    mids = model.T_h_mid_by_period if cold else model.T_c_mid_by_period
+    ends = model.T_h_by_period if cold else model.T_c_by_period
+
+    level = [sum(_value(row[1]) for row in duties[n][0]) for n in range(2)]
+    assert level == pytest.approx([150.0, 0.0], abs=1e-6)
+    drop = [abs(_value(mids[n][0][1]) - _value(ends[n][0][1])) for n in range(2)]
+    assert drop == pytest.approx([15.0, 0.0], abs=1e-6)
+
+
 def _couenne_available() -> bool:
     try:
         require_solver_binary("couenne", purpose="staged utility regression")
