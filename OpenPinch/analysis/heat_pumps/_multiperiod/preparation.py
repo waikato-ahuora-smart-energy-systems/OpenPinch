@@ -107,7 +107,11 @@ def build_multiperiod_hpr_cases(
                 search_budget=hpr_search_budget(args),
                 background_is_utility=not is_direct,
                 bill=case_bill(
-                    case["base_target"], config, period_idx, is_direct=is_direct
+                    case["base_target"],
+                    config,
+                    period_idx,
+                    is_direct=is_direct,
+                    to_water=not (args or {}).get("_without_cooling_water"),
                 ),
             ),
         )

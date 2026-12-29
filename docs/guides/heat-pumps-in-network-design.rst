@@ -350,6 +350,12 @@ low cap a size can lose every network; on the basic pinch sample the
 heuristic's networks put one or two exchangers on each heat pump stream,
 and a cap of 1 keeps those with one.
 
+Coolers one after another on one utility on a refrigerator's condenser are one
+exchanger, in the network and for the cap. A refrigerator that loses every
+network, to the cap or because none could be designed, is targeted once more
+with no heat to cooling water. That machine is smaller, a warning gives both
+sizes, and it is ranked if its networks are within the cap.
+
 Freeing the heat pump in network evolution
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 

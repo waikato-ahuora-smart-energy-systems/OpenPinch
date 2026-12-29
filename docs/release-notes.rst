@@ -144,6 +144,15 @@ Changed results
   ``ambient_sink`` stream for that heat, which its cold utilities take. A cold
   utility that starts below 0 C and below ``ENV_TEMPERATURE`` is no cooling
   water.
+- A design with a refrigerator keeps its machine where only its network stood in
+  the way. The larger machine that rejects to cooling water can need one more
+  exchanger than ``HENS_HEAT_PUMP_STREAM_EXCHANGERS`` allows, or leave a few
+  watts of cooling that no cooler can take. Coolers in a row on one utility on a
+  condenser are now one exchanger, a trace of cooling left is served by the
+  machine, and where still no network is kept the design takes a machine that
+  gives no heat to cooling water and warns. On a dairy with 900 kW of milk to
+  chill the design costs 167,313 $/y, where it cost 179,521 with the earlier
+  machine and 646,024 with none.
 - The last step of a cascade Carnot refrigerator's search moves each level alone.
   Moving one moved every colder one with it, so the search could stop short:
   62.22 $/h where 60.29 is right on a process with loads at two levels.

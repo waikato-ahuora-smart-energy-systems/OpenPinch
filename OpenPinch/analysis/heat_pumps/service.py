@@ -326,7 +326,13 @@ def _compute_single_period_hpr_target(
         return None
 
     config = machine_configuration(zone, on_process=is_direct)
-    bill = case_bill(base_target, config, idx, is_direct=is_direct)
+    bill = case_bill(
+        base_target,
+        config,
+        idx,
+        is_direct=is_direct,
+        to_water=not (args or {}).get("_without_cooling_water"),
+    )
     res = _get_hpr_targets(
         Q_hpr_target=target_load,
         T_vals=pt_target[ProblemTableLabel.T],

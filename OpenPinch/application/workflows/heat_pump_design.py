@@ -7,6 +7,7 @@ import warnings
 from collections.abc import Mapping
 from copy import copy
 from dataclasses import dataclass, replace
+from functools import partial
 from types import SimpleNamespace
 from typing import Any
 
@@ -643,19 +644,27 @@ def design_with_heat_pump(
                     # its variants too: none starts past it.
                     skipped += 1
                     continue
+                targeted = partial(
+                    heat_pump_design_case,
+                    problem,
+                    multiplier,
+                    load=load,
+                    levels=levels.model_copy(
+                        update={"minimum_approach_temperature": approach}
+                    ),
+                    cost_per_kw=cost_per_kw,
+                    costing=costing,
+                    placement=placement,
+                )
+                designed_as = partial(
+                    _designed,
+                    design,
+                    multiplier=multiplier,
+                    arguments=arguments,
+                    capital_budget=capital_budget,
+                )
                 try:
-                    run = heat_pump_design_case(
-                        problem,
-                        multiplier,
-                        load=load,
-                        levels=levels.model_copy(
-                            update={"minimum_approach_temperature": approach}
-                        ),
-                        cost_per_kw=cost_per_kw,
-                        costing=costing,
-                        placement=placement,
-                        **request,
-                    )
+                    run = targeted(**request)
                     if site:
                         # The utility machine freed in site evolution (W12
                         # row 12.12).
@@ -668,14 +677,18 @@ def design_with_heat_pump(
                                 site=True,
                             )
                         ]
-                    else:
-                        designed = _designed(
-                            design,
+                    elif request.get("duty") == "refrigeration":
+                        from .refrigerator_design import designed_off_the_water
+
+                        off_the_water = asked_options | {"_without_cooling_water": True}
+                        designed = designed_off_the_water(
+                            designed_as,
                             run,
-                            multiplier,
-                            arguments=arguments,
-                            capital_budget=capital_budget,
+                            partial(targeted, **request | {"options": off_the_water}),
+                            arguments,
                         )
+                    else:
+                        designed = designed_as(run)
                 except (HPRTargetingError, WorkflowContractError, *refused) as error:
                     # No target at this multiplier and size, no network
                     # around its streams, or (on a site) a case that would
@@ -716,11 +729,22 @@ streams and its record's duties, work and costs."""
 
 def _design_or_trimmed(design, run, multiplier):
     """``(run, view)``: the design of ``run``'s case at ``multiplier``, or
-    of the case with the machine trimmed by ``HEAT_PUMP_TRIM`` when that
-    has no network."""
+    when that has no network, of the case with a refrigerator larger by the
+    trace of the cooling it left (``with_the_rest``) or with the machine
+    trimmed by ``HEAT_PUMP_TRIM``."""
     try:
         return run, design(run.case, multiplier)
     except WorkflowContractError:
+        if design_point(run.target).duty == "refrigeration":
+            from .refrigerator_design import with_the_rest
+
+            whole = with_the_rest(run, multiplier)
+            if whole is not None:
+                try:
+                    return whole, design(whole.case, multiplier)
+                except WorkflowContractError:
+                    # Not for want of that trace: trimmed, as any machine.
+                    pass
         trimmed = _trimmed(run, 1.0 - HEAT_PUMP_TRIM)
         return trimmed, design(trimmed.case, multiplier)
 
@@ -743,6 +767,10 @@ def _designed(design, run, multiplier, *, arguments, capital_budget=None):
     first = run
     try:
         run, view = _design_or_trimmed(collecting, run, multiplier)
+        if design_point(run.target).duty == "refrigeration":
+            from .refrigerator_design import join_coolers
+
+            join_coolers(run, view, arguments)
         designed = [
             _freed(run, view, arguments=arguments, capital_budget=capital_budget)
         ]
@@ -835,10 +863,11 @@ def _freed(run, view, *, arguments, capital_budget=None, site=False):
     return freed_run, freed_view
 
 
-def _trimmed(run, scale: float):
+def _trimmed(run, scale):
     """``run`` with its machine's condenser, evaporator, ambient source and
-    ambient sink streams at ``scale`` of their duty, each period and segment alike;
-    another machine's streams are left as they are."""
+    ambient sink streams at ``scale`` of their duty, a number or one for each
+    period, each segment alike; another machine's streams are left as they are.
+    The machine is recorded and priced at the largest."""
     source = run.case.to_problem_json()
     for record in source["streams"]:
         marked = record.get("heat_pump") or {}
@@ -857,15 +886,17 @@ def _trimmed(run, scale: float):
             if flow is None:
                 continue
             part["heat_flow"] = (
-                {**flow, "values": [value * scale for value in flow["values"]]}
+                {**flow, "values": (np.asarray(flow["values"]) * scale).tolist()}
                 if "values" in flow
-                else {**flow, "value": flow["value"] * scale}
+                else {**flow, "value": flow["value"] * float(np.max(scale))}
             )
     case = type(run.case)(source, project_name=run.case.project_name)
     # The machine at its levels, smaller: its duties, work and costs scale
     # alike and its COP is unchanged.
     record = run.record.model_copy(
-        update={field: getattr(run.record, field) * scale for field in _SIZED}
+        update={
+            field: getattr(run.record, field) * float(np.max(scale)) for field in _SIZED
+        }
         | {"streams": heat_pump_stream_records(case, run.record.machine)}
     )
     return replace(run, case=case, record=record)

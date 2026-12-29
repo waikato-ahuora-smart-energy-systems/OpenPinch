@@ -186,6 +186,7 @@ APPLICATION_WORKFLOWS = (
     "hpr_refrigerant_screen",
     "hpr_selection",
     "level_prices",
+    "refrigerator_design",
     "residual_utility",
     "site_level_moves",
     "site_levels",

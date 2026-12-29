@@ -67,6 +67,7 @@ RUNTIME_OPTION_KEYS = frozenset(
         "base_target_type",
         "_calculate_area_cost",
         "_free_level_counts",
+        "_without_cooling_water",
         "_prepared_direct_profiles",
         "maximum_iterations",
         "maximum_evaluations",

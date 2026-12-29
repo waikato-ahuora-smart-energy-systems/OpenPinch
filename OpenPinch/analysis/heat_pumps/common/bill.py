@@ -152,7 +152,12 @@ class CaseBill:
 
 
 def case_bill(
-    base_target, config: Configuration, period_idx: int, *, is_direct: bool
+    base_target,
+    config: Configuration,
+    period_idx: int,
+    *,
+    is_direct: bool,
+    to_water: bool = True,
 ) -> CaseBill:
     """The bill of ``base_target``'s utilities in a period. A search keeps
     ``HPR_DT_CONT`` between the machine and the process, or between it and the
@@ -269,7 +274,9 @@ def case_bill(
             cold.coolers,
             period_idx,
             coldest=min(float(config.environment.temperature), 0.0),
-        ),
+        )
+        if to_water
+        else None,
     )
 
 
