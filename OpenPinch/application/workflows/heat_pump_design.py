@@ -662,6 +662,7 @@ def design_with_heat_pump(
                     multiplier=multiplier,
                     arguments=arguments,
                     capital_budget=capital_budget,
+                    refrigeration=request.get("duty") == "refrigeration",
                 )
                 try:
                     run = targeted(**request)
@@ -749,7 +750,15 @@ def _design_or_trimmed(design, run, multiplier):
         return trimmed, design(trimmed.case, multiplier)
 
 
-def _designed(design, run, multiplier, *, arguments, capital_budget=None):
+def _designed(
+    design,
+    run,
+    multiplier,
+    *,
+    arguments,
+    capital_budget=None,
+    refrigeration=False,
+):
     """The ``(run, view)`` pairs of ``run``'s design at ``multiplier``: its
     own, freed (``_freed``), then each network whose fit to every period
     could not keep its design approach and that the free heat pump fits by
@@ -767,7 +776,7 @@ def _designed(design, run, multiplier, *, arguments, capital_budget=None):
     first = run
     try:
         run, view = _design_or_trimmed(collecting, run, multiplier)
-        if design_point(run.target).duty == "refrigeration":
+        if refrigeration:
             from .refrigerator_design import join_coolers
 
             join_coolers(run, view, arguments)

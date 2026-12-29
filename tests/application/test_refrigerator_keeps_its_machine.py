@@ -178,6 +178,7 @@ def test_a_condensers_coolers_in_a_row_are_one_exchanger_at_one_units_cost(
                 "COSTING_SERVICE_LIFE": 1.0,
             }
         },
+        refrigeration=True,
     )
 
     assert [
