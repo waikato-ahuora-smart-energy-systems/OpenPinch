@@ -429,11 +429,12 @@ def _warn_of_a_sloping_main(
     sides = zip(
         (res.hpr_hot_streams, res.hpr_cold_streams),
         wanted_of_the_mains(base_target),
+        (base_target.hot_utilities, base_target.cold_utilities),
         (target.hot_utilities, target.cold_utilities),
         (True, False),
         strict=True,
     )
-    for machine, mains, bought, is_hot in sides:
+    for machine, mains, before, bought, is_hot in sides:
         laid = _beside_mains(machine, mains, away, period_idx)
         levels = laid.numeric_view(period_idx)
         # A condenser leaves the hot end of the main, an evaporator the cold.
@@ -446,6 +447,12 @@ def _warn_of_a_sloping_main(
             for main in bought
             if not is_default_utility(main)
         ]
+        # A main that the machine leaves nothing of still spared the one beyond it.
+        used = {
+            main.name
+            for main in (*before, *bought)
+            if float(main.heat_flow[period_idx]) > tol
+        }
         for main, coldest, hottest in given:
             slopes = [
                 (low, high)
@@ -453,7 +460,7 @@ def _warn_of_a_sloping_main(
                 for low, high in [_range_of(part, period_idx)]
                 if high - low > _LEVEL_SPAN
             ]
-            if float(main.heat_flow[period_idx]) <= tol or not slopes:
+            if main.name not in used or not slopes:
                 continue
             # Some of the slope has to lie beyond the level: steam that condenses
             # there is one level, whatever its condensate runs over.

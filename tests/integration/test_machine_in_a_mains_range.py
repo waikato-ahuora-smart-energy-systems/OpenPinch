@@ -187,6 +187,38 @@ def test_the_oil_that_loses_its_coldest_user_is_warned_of(monkeypatch):
         )
 
 
+def test_the_oil_that_loses_every_user_is_warned_of(monkeypatch):
+    # The condenser at 121.5 degC takes the washer's 600 kW off the oil, and with
+    # it the last of the oil. The dryer wants 300 kW from 120 degC, which only the
+    # dear steam can give: the target has 171 of it, as beside the oil.
+    low_steam = _utility("Low steam", "Hot", 110.0, 109.9, 20.0)
+    medium_steam = _utility("Medium steam", "Hot", 130.0, 129.9, 30.0)
+    with pytest.warns(UserWarning, match="part way along Oil.*may need Steam"):
+        _, target = _site_machine(
+            monkeypatch,
+            (0.05, 0.2, 1.0),
+            load=0.5,
+            streams=[
+                _stream("Waste heat", 95.0, 80.0, 1500.0, "P"),
+                _stream("Washer", 60.0, 80.0, 900.0, "Q"),
+                _stream("Dryer", 120.0, 150.0, 300.0, "Q"),
+            ],
+            mains=(
+                _STEAM,
+                medium_steam | {"maximum_heat_flow": 300.0},
+                _utility("Oil", "Hot", 160.0, 90.0, 40.0),
+                low_steam | {"maximum_heat_flow": 600.0},
+                _COOLING_WATER,
+            ),
+            COSTING_HPR_ELE_PRICE=30.0,
+            HPR_AMBIENT_AIR_ENABLED=False,
+            HPR_DT_CONT=2.0,
+            HPR_OBJECTIVE="operating_cost",
+        )
+    bought = {u.name: float(u.heat_flow) for u in target.hot_utilities}
+    assert bought["Oil"] == pytest.approx(0.0, abs=1e-6)
+
+
 _LIMITED_MAINS = {
     "streams": [
         _stream("Waste heat", 95.0, 75.0, 2000.0, "P"),

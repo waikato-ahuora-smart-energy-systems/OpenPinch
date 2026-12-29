@@ -124,7 +124,8 @@ Changed results
   hot oil, and the processes want more heat beyond the level than the utilities
   bought reach there. The target takes what the machine leaves as spread evenly
   over the range, and a process that runs close beside the utility may need
-  another one for part of it. The warning names the utilities beyond, and the
+  another one for part of it. It also warns where the machine takes over all of
+  that utility. The warning names the utilities beyond, and the
   default utility where the case limits all of those or there is none.
 - A heat pump or refrigerator on a site's utilities also warns where it takes
   over a limited utility while a dearer one, bought in its place, still serves.
