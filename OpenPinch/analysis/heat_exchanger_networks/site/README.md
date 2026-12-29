@@ -26,7 +26,7 @@ accounting problem: the stage-wise model of a site task carries the block
 - `operating_cost` is `sum(w_n * cost_n) / sum(w_n)` over the period weights, as the stage-wise models weight periods [utility_system.py:solved_balance].
 
 ## Errors
-- A balance the levels cannot close (an import or dump capacity too small) makes the model that carries it infeasible; the solver reports the failure.
+- A balance the levels cannot close (an import or dump capacity too small) makes the model that carries it infeasible; the solver reports the failure. `priced_by_site_balance` widens each capacity by the tolerance the networks' models hold it to (`_stagewise/site_utilities.py:BALANCE_TOLERANCE`), as `priced_site_balance` does, so a network exactly at a limit is priced, and raises `ValueError` beyond that; a site design leaves such a joined network out and raises only when none closes [levels.py:priced_by_site_balance].
 - The contracts reject a level whose kind and prices disagree (a hot level needs `import_price` and takes no `dump_price`, a cold level the reverse, a both level both), non-finite prices or temperatures, `t_high < t_low`, duplicate level names, and values not one per period [`OpenPinch/contracts/synthesis/site.py`].
 
 ## Side Effects

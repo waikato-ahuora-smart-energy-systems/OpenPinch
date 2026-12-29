@@ -9,6 +9,10 @@ from __future__ import annotations
 
 import pytest
 
+from OpenPinch.analysis.heat_exchanger_networks.site.levels import (
+    SiteUtilitySystem,
+    priced_by_site_balance,
+)
 from OpenPinch.analysis.heat_exchanger_networks.site.utility_system import (
     balance_of_loads,
 )
@@ -17,6 +21,10 @@ from OpenPinch.analysis.heat_exchanger_networks.solver.dependencies import (
     MissingSynthesisSolverError,
 )
 from OpenPinch.contracts.synthesis.site import SiteUtilityLevel, SiteUtilityLevels
+from OpenPinch.domain.enums import HeatExchangerKind, StreamID
+from OpenPinch.domain.heat_exchanger import HeatExchanger
+from OpenPinch.domain.heat_exchanger_network import HeatExchangerNetwork
+from OpenPinch.domain.heat_exchanger_period_state import HeatExchangerPeriodState
 
 
 def _levels() -> SiteUtilityLevels:
@@ -149,6 +157,50 @@ def test_a_dump_a_solver_tolerance_over_its_limit_is_priced():
     balance = priced_site_balance(solved)
 
     assert balance.level("River").dump == pytest.approx(10.0, rel=1e-5)
+
+
+def test_a_joined_network_a_solver_tolerance_over_a_limit_is_priced():
+    """The coolers put 100.00001 kW on a river that takes 100, and no level is
+    colder. A design model allows that much (review finding limits-1)."""
+    river = SiteUtilityLevel(
+        name="River",
+        kind="cold",
+        t_high=(20.0,),
+        t_low=(15.0,),
+        dump_price=(1.0,),
+        dump_capacity=(100.0,),
+    )
+    network = HeatExchangerNetwork(
+        exchangers=(
+            HeatExchanger(
+                exchanger_id="cooler",
+                kind=HeatExchangerKind.COLD_UTILITY,
+                source_stream="A.H1",
+                sink_stream="Cold Utility.River",
+                source_stream_role=StreamID.Process,
+                sink_stream_role=StreamID.Utility,
+                period_states=(
+                    HeatExchangerPeriodState(
+                        period_id="0", period_idx=0, duty=100.00001
+                    ),
+                ),
+            ),
+        ),
+        run_id="site-seed",
+        method="site_pinch_design",
+        capital_cost=1000.0,
+    )
+
+    priced = priced_by_site_balance(
+        network,
+        SiteUtilitySystem(
+            levels=SiteUtilityLevels(levels=(river,)),
+            hot_utilities=(),
+            cold_utilities=(("Cold Utility.River", "River"),),
+        ),
+    )
+
+    assert priced.utility_cost == pytest.approx(100.0, rel=1e-5)
 
 
 def test_oil_that_ends_colder_than_the_steam_is_not_let_down_to_it():

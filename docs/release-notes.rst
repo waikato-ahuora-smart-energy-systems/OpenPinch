@@ -223,9 +223,9 @@ Heat exchanger networks
   utilities, as by hand (64,325 before, on up to 800 kW of that steam); a
   rating of a plant with both steams 174,300 $/y (138,755 before, on 442.75 kW
   of it); and a site of two processes on a river limited to 100 kW 13,280 $/y
-  (3,320 before, on 400 kW of the river). A site whose process networks reject
-  more to a limited level than it takes, and that no evolution can cure, now
-  raises and names the levels' limits.
+  (3,320 before, on 400 kW of the river). A site none of whose joined process
+  networks can keep to the limits, and that no evolution can cure, now raises
+  and names the levels' limits.
 
 - **Changed results: heaters and coolers on one stream stand in a row.** Two
   or more heaters at the end of a stream, or two or more coolers, were sized

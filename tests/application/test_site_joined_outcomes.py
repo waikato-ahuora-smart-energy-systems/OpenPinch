@@ -51,3 +51,16 @@ def test_each_joined_network_has_its_own_task(monkeypatch):
     # On the enclosing run, as its network is (raised by the review of #596).
     assert {outcome.task.run_id for outcome in outcomes} == {"site-run"}
     assert all(outcome.network.task_id == outcome.task.task_id for outcome in outcomes)
+
+    # One that draws more than a level gives does not stop the others, which
+    # hold every limit (review finding limits-1).
+    def one_overdraws(network, system):
+        if network.summary_metrics["site_seed"] == "level_held":
+            raise ValueError("River gives out at most 100.00 kW")
+        return network
+
+    monkeypatch.setattr(levels, "priced_by_site_balance", one_overdraws)
+
+    (outcome,) = site._site().design._joined_outcomes({}, {}, [template], {})
+
+    assert outcome.network.summary_metrics["site_seed"] == "lowest_cost"

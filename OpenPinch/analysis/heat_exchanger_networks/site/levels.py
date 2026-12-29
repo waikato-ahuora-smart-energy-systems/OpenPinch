@@ -197,7 +197,7 @@ def priced_by_site_balance(network, system: SiteUtilitySystem):
     """
 
     from ....domain.enums import HeatExchangerKind
-    from ..models._stagewise.site_utilities import with_site_cost
+    from ..models._stagewise.site_utilities import _within_tolerance, with_site_cost
     from .utility_system import balance_of_loads
 
     periods = len(system.levels.period_weights)
@@ -218,10 +218,11 @@ def priced_by_site_balance(network, system: SiteUtilitySystem):
         for state in exchanger.period_states:
             if state.active:
                 by_period[state.period_idx] += float(state.duty)
+    use = sides[HeatExchangerKind.HOT_UTILITY][1]
+    generation = sides[HeatExchangerKind.COLD_UTILITY][1]
+    # The networks' models hold a limit to a solver tolerance, not exactly.
     balance = balance_of_loads(
-        system.levels,
-        sides[HeatExchangerKind.HOT_UTILITY][1],
-        sides[HeatExchangerKind.COLD_UTILITY][1],
+        _within_tolerance(system.levels, use, generation), use, generation
     )
     operating = float(balance.operating_cost)
     return with_site_cost(
