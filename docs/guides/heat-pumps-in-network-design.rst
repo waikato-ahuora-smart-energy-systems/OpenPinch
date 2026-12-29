@@ -254,7 +254,10 @@ network again::
 
 The machine keeps its work and its installed capital, and both are priced at
 the settings of the call (electricity and carbon price, operating hours,
-interest and service life), as the exchangers and the utilities are.
+interest and service life), as the exchangers and the utilities are. Over
+several periods it keeps its work in each (``work_by_period``), so a problem
+with other period weights, or the same periods in another order, pays for the
+electricity of its own year.
 
 Both build the case again from the problem and the streams the network
 carries, on a problem loaded under another project name too, and every

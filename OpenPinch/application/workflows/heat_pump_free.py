@@ -1386,6 +1386,14 @@ def _record_at(record, performances, streams, shares):
             ),
             "streams": streams,
         }
+        | (
+            {
+                "work_by_period": tuple(float(one.work) for one in performances),
+                "duty_by_period": tuple(_duty(one.condensers) for one in performances),
+            }
+            if record.period_ids
+            else {}
+        )
     )
 
 

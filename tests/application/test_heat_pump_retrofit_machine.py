@@ -163,6 +163,10 @@ def test_a_machine_of_several_periods_is_sized_on_its_largest_and_run_on_each():
     assert machine.work == pytest.approx(0.25 * 20.0 + 0.75 * 40.0)
     assert machine.cop == pytest.approx((0.25 * 60.0 + 0.75 * 100.0) / 35.0)
     assert machine.capital_cost == pytest.approx(300.0 * 100.0)
+    # What it does in each period, which a call at other weights prices.
+    assert machine.period_ids == ("base", "peak")
+    assert machine.work_by_period == pytest.approx((20.0, 40.0))
+    assert machine.duty_by_period == pytest.approx((60.0, 100.0))
 
 
 def test_a_vapour_compression_machine_of_several_periods_is_installed_for_each():

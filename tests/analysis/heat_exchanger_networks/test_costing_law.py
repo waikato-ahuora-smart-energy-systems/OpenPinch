@@ -481,6 +481,39 @@ def test_a_multiperiod_networks_utility_cost_is_weighted_by_period():
     assert varying.utility_cost == pytest.approx(steady.utility_cost, rel=1e-12)
 
 
+def test_a_networks_machine_is_priced_at_the_weights_of_the_case():
+    """A machine that draws 100, 200 and 600 kW costs what a steady 260 kW
+    does at the crude case's weights of 0.2, 0.6 and 0.2, whatever mean its
+    record holds (review 2026-12-25, D-02)."""
+    problem = PinchProblem(
+        source="OpenPinch/tutorials/sample_cases/crude_preheat_train_multiperiod.json"
+    )
+    arrays = problem_to_solver_arrays(problem, 1.0)
+    machine = NetworkHeatPump(
+        machine="HP1",
+        cycle="carnot",
+        condenser_duty=2_400.0,
+        evaporator_duty=1_800.0,
+        work=300.0,
+        cop=4.0,
+        electricity_cost=1.0,
+        capital_cost=0.0,
+        annual_capital_cost=0.0,
+        period_ids=("turndown", "base", "peak"),
+        work_by_period=(100.0, 200.0, 600.0),
+        duty_by_period=(400.0, 800.0, 2_400.0),
+    )
+    network = _steam_heater((0.0, 0.0, 0.0)).model_copy(
+        update={"heat_pumps": (machine,)}
+    )
+
+    priced = priced_network(network, arrays, problem.master_zone.config.costing)
+
+    (repriced,) = priced.heat_pumps
+    assert repriced.work == pytest.approx(260.0, rel=1e-12)
+    assert priced.utility_cost == pytest.approx(repriced.electricity_cost, rel=1e-12)
+
+
 def _heated_in_two_periods(weights: list[float]) -> PinchProblem:
     """One stream that takes 1,000 kW and then 3,000 kW of 40 $/MWh heat."""
     return PinchProblem(

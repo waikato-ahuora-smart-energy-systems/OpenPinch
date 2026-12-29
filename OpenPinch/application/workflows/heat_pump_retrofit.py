@@ -68,6 +68,7 @@ def heat_pump_machine(
     cop = float(solved.cop_h)
     internal = tuple(getattr(solved, "hpr_machine_internal_capital_costs", None) or ())
     outputs = getattr(solved, "period_outputs", None)
+    periods: dict[str, tuple] = {}
     if period_weights and outputs:
         # A shared design: sized for the period it delivers most in, each
         # period's work drawn for its share of the year. A period the
@@ -79,6 +80,14 @@ def heat_pump_machine(
             float(period_weights[p]) / total * float(o["w_net"])
             for p, o in running.items()
         )
+        periods = {
+            "period_ids": tuple(period_weights),
+            "work_by_period": tuple(
+                float(running[p]["w_net"]) if p in running else 0.0
+                for p in period_weights
+            ),
+            "duty_by_period": tuple(delivered.get(p, 0.0) for p in period_weights),
+        }
         heat = sum(float(period_weights[p]) / total * q for p, q in delivered.items())
         cop = heat / work if work else cop
         capacity = max(delivered.values(), default=0.0)
@@ -120,6 +129,7 @@ def heat_pump_machine(
         ),
         capital_cost=capital,
         annual_capital_cost=capital * capital_scale,
+        **periods,
     )
 
 

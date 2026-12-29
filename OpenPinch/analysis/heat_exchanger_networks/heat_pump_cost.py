@@ -107,6 +107,7 @@ def heat_pump_record(
     details = getattr(target, "hpr_details", None)
     internal = tuple(getattr(details, "hpr_machine_internal_capital_costs", None) or ())
     outputs = getattr(details, "period_outputs", None)
+    periods: dict[str, tuple] = {}
     if period_weights and outputs:
         # A shared design over several periods: the target's own fields
         # hold one period, its period outputs every one.
@@ -122,6 +123,13 @@ def heat_pump_record(
         }
         delivered = {
             p: _duty(output["hpr_hot_streams"]) for p, output in running.items()
+        }
+        periods = {
+            "period_ids": tuple(share),
+            "work_by_period": tuple(
+                float(running[p]["w_net"]) if p in running else 0.0 for p in share
+            ),
+            "duty_by_period": tuple(delivered.get(p, 0.0) for p in share),
         }
         work = sum(share[p] * float(output["w_net"]) for p, output in running.items())
         cop = sum(share[p] * delivered[p] for p in running) / work if work else cop
@@ -166,6 +174,7 @@ def heat_pump_record(
         annual_capital_cost=capital
         * compute_capital_recovery_factor(costing.discount_rate, costing.service_life),
         load_fraction=_load_fraction(getattr(target, "hpr_load", None)),
+        **periods,
     )
 
 

@@ -150,6 +150,14 @@ class NetworkHeatPump(BaseModel):
     # The share of the heating the process could give a heat pump that this
     # one achieved (1.0: the full load); None when its target did not say.
     load_fraction: float | None = None
+    # The periods of a machine over several and its work (kW) in each, 0
+    # where it is off; empty for a network stored without them, which keeps
+    # its one mean at any weights.
+    period_ids: tuple[str, ...] = ()
+    work_by_period: tuple[float, ...] = ()
+    # The duty its COP counts in each (kW): the heat of its condensers, or
+    # the cooling of a refrigerator's evaporators.
+    duty_by_period: tuple[float, ...] = ()
     # The share its design asked for, which a search can fall short of;
     # None when no share was asked (the configuration's load).
     asked_load_fraction: float | None = None

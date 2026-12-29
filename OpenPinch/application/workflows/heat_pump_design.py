@@ -943,6 +943,14 @@ def _trimmed(run, scale):
         update={
             field: getattr(run.record, field) * float(np.max(scale)) for field in _SIZED
         }
+        | {
+            field: tuple(
+                (np.asarray(getattr(run.record, field)) * scale).tolist()
+                if run.record.period_ids
+                else ()
+            )
+            for field in ("work_by_period", "duty_by_period")
+        }
         | {"streams": heat_pump_stream_records(case, run.record.machine)}
     )
     return replace(run, case=case, record=record)
@@ -1189,14 +1197,40 @@ def heat_pump_design_view(
     return plain
 
 
+def _in_order_of(periods, value, given):
+    """``value``, a stream record whose period values stand in the order of
+    ``given``, with them in the order of ``periods``, the same ids listed
+    another way. One of other ids is as it is: its periods meet the case's
+    by their place."""
+    given, periods = list(given), list(periods)
+    if given == periods or sorted(given) != sorted(periods):
+        return value
+    if isinstance(value, dict):
+        return {
+            key: [each[given.index(period)] for period in periods]
+            if key == "values"
+            else _in_order_of(periods, each, given)
+            for key, each in value.items()
+        }
+    if isinstance(value, list | tuple):
+        return [_in_order_of(periods, each, given) for each in value]
+    return value
+
+
 def heat_pump_network_case(problem, network):
     """The case ``network`` was designed on: ``problem`` with the streams
-    its heat pumps carry (``NetworkHeatPump.streams``).
+    its heat pumps carry (``NetworkHeatPump.streams``), each period's values
+    at the period of its id where ``problem`` lists its periods in another
+    order.
 
     ``None`` for a network whose machines carry none, and for one whose
     streams ``problem`` already holds (the case itself).
     """
-    carried = [stream for machine in network.heat_pumps for stream in machine.streams]
+    carried = [
+        _in_order_of(problem.period_ids, stream, machine.period_ids)
+        for machine in network.heat_pumps
+        for stream in machine.streams
+    ]
     if not carried:
         return None
     # A zone's address starts at the root zone, named for the project: the

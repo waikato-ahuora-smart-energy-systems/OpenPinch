@@ -148,3 +148,46 @@ def test_a_priced_machine_over_several_periods_is_bought_at_its_largest_capital(
     )
 
     assert record.capital_cost == pytest.approx(50_000.0 + 9_000.0)
+
+
+def test_a_machine_costed_at_other_weights_draws_its_work_at_those():
+    # 100 kW in one period and 200 in the other, recorded at half a year
+    # each. A year of 0.9 and 0.1 draws 0.9 x 100 + 0.1 x 200 = 110 kW: one
+    # recorded mean kept 150 at any weights (review 2026-12-25, D-02).
+    from OpenPinch.analysis.heat_exchanger_networks.costing import priced_heat_pumps
+
+    low, high = _period(300.0, 200.0, 100.0), _period(600.0, 400.0, 200.0)
+    target = SimpleNamespace(
+        hpr_cycle="Cascade Carnot cycles",
+        hpr_work=100.0,
+        hpr_cop=3.0,
+        hpr_hot_streams=low["hpr_hot_streams"],
+        hpr_cold_streams=low["hpr_cold_streams"],
+        hpr_details=SimpleNamespace(period_outputs={"low": low, "high": high}),
+    )
+    record = heat_pump_record(
+        target,
+        machine="HP",
+        costing=COSTING,
+        cost_per_kw=200.0,
+        period_weights={"low": 0.5, "high": 0.5},
+    )
+
+    (machine,) = priced_heat_pumps([record], COSTING, {"low": 0.9, "high": 0.1})
+
+    assert machine.work == pytest.approx(110.0)
+    assert machine.electricity_cost == pytest.approx(110.0 * 100.0 * 8.3)
+
+
+def test_a_machine_costed_at_other_weights_has_the_cop_of_that_year():
+    # Half a year at 300 kW for 100 and half at 600 kW for 150: 450 kW of
+    # heat for 125 kW of work, a COP of 3.6, where its own year has 3.538.
+    from OpenPinch.analysis.heat_exchanger_networks.costing import priced_heat_pumps
+
+    record = _three_period_record((0.2, 0.6, 0.2))
+
+    (machine,) = priced_heat_pumps(
+        [record], COSTING, {"turndown": 0.5, "base": 0.5, "peak": 0.0}
+    )
+
+    assert machine.cop == pytest.approx(450.0 / 125.0, rel=1e-12)

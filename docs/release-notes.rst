@@ -265,6 +265,15 @@ Utility placement
 Heat exchanger networks
 ~~~~~~~~~~~~~~~~~~~~~~~
 
+- A heat pump network over several periods that is rated, optimised or
+  retrofitted at other period weights buys its machine's electricity at those:
+  the machine's record keeps its work in each period (``period_ids``,
+  ``work_by_period``, ``duty_by_period``) where it kept one mean. A machine of
+  132 and 79 kW costs 101,432 $/y at weights of 0.9 and 0.1 and 67,622 at 0.1
+  and 0.9, for 84,527 at both. On a case that lists the same periods in another
+  order its streams take that order: a network of 268,189 $/y came out at
+  358,864, and its rating was refused. A network stored before this keeps the
+  mean it records.
 - A site design with ``levels="placed"`` reports the CO2 of every network it
   ranks at the factors of the levels that network was designed on. All took
   the selected count's: a network on the case's given levels came to 0 t/y, and

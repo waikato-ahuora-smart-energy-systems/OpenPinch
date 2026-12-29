@@ -243,7 +243,11 @@ class _DutyDesign:
         _runtime, configuration = split_runtime_and_configuration_options(options)
         root = self._problem._require_prepared_root_zone()
         with temporary_zone_configuration(root, configuration):
-            machines = priced_heat_pumps(network.heat_pumps, root.config.costing)
+            machines = priced_heat_pumps(
+                network.heat_pumps,
+                root.config.costing,
+                dict(zip(self._problem.period_ids, root.weights, strict=True)),
+            )
         return with_heat_pumps(view, machines)
 
     def _optimise_duties(

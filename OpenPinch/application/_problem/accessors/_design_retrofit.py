@@ -580,7 +580,11 @@ class _RetrofitDesign:
             # Its machines at the annual cost they have at the call's
             # settings, as its exchangers and utilities are rated.
             machines = priced_heat_pumps(
-                existing.heat_pumps, isolated.master_zone.config.costing
+                existing.heat_pumps,
+                isolated.master_zone.config.costing,
+                dict(
+                    zip(isolated.period_ids, isolated.master_zone.weights, strict=True)
+                ),
             )
             existing = existing.model_copy(update={"heat_pumps": machines})
             _warn_of_forbidden_units(

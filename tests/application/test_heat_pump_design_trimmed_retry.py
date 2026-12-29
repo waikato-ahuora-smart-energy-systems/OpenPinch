@@ -127,6 +127,34 @@ def test_the_air_an_evaporator_draws_on_is_trimmed_with_it():
     assert air(trimmed.case) == pytest.approx(air(run.case) * scale, rel=1e-12)
 
 
+def test_a_machine_trimmed_by_the_period_does_its_part_in_each():
+    # A refrigerator grows only in the periods it left cooling in: here by a
+    # tenth in the second, so 110 kW of work there and 100 in the first.
+    from OpenPinch.domain.heat_exchanger_network import NetworkHeatPump
+
+    problem = PinchProblem(source=basic_source(), project_name="basic")
+    record = NetworkHeatPump(
+        machine="HP",
+        cycle="carnot",
+        condenser_duty=400.0,
+        evaporator_duty=300.0,
+        work=100.0,
+        cop=4.0,
+        electricity_cost=0.0,
+        capital_cost=0.0,
+        annual_capital_cost=0.0,
+        period_ids=("a", "b"),
+        work_by_period=(100.0, 100.0),
+        duty_by_period=(400.0, 400.0),
+    )
+    run = heat_pump_design.HeatPumpDesignCase(1.0, None, problem, record)
+
+    grown = heat_pump_design._trimmed(run, (1.0, 1.1))
+
+    assert grown.record.work_by_period == pytest.approx((100.0, 110.0))
+    assert grown.record.duty_by_period == pytest.approx((400.0, 440.0))
+
+
 def test_the_trimmed_machine_is_recorded_and_priced_at_its_trimmed_size():
     run = _run()
 

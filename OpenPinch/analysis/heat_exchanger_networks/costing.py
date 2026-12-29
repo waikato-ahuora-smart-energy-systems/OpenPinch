@@ -12,7 +12,7 @@ a 1,000 h/y seed winning a 4,000 h/y call (review finding 41).
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -147,7 +147,10 @@ def network_costs(
             for u in range(len(utilities)):
                 per_period[n] += utility_cost(duties[n, u], price=float(prices[n][u]))
     utility = weighted_mean(values["period_weights"], per_period)
-    machines = [_machine_costs(machine, costing) for machine in network.heat_pumps]
+    machines = [
+        _machine_costs(_at_weights(machine, _weights(arrays)), costing)
+        for machine in network.heat_pumps
+    ]
     electricity = sum(cost for cost, _ in machines)
     electricity += _electricity_cost(network.process_component_work, costing)
     return NetworkCosts(
@@ -181,14 +184,50 @@ def _machine_costs(machine: NetworkHeatPump, costing: Any) -> tuple[float, float
     )
 
 
+def _weights(arrays: PreparedSolverArrays) -> dict[str, float]:
+    """The weight of each period of the arrays' case by its id, in order."""
+    return {
+        str(period): float(arrays.arrays["period_weights"][n])
+        for period, n in arrays.axis_maps["periods"].items()
+    }
+
+
+def _at_weights(
+    machine: NetworkHeatPump, weights: Mapping[str, float] | None
+) -> NetworkHeatPump:
+    """``machine`` with the mean work and the COP of a year of ``weights``,
+    the case's by period id in its order: each period at the weight of its
+    id, or of its place where the case names its periods otherwise. One
+    without its periods' work keeps the mean it records."""
+    if weights is None or not machine.work_by_period:
+        return machine
+    ids = machine.period_ids
+    if set(ids) == set(weights):
+        given = [float(weights[period]) for period in ids]
+    else:
+        given = [float(weight) for weight in weights.values()]
+    total = sum(given)
+    work, duty = (
+        sum(weight / total * each for weight, each in zip(given, values, strict=True))
+        for values in (machine.work_by_period, machine.duty_by_period)
+    )
+    return machine.model_copy(
+        update={"work": work, "cop": duty / work if work else machine.cop}
+    )
+
+
 def priced_heat_pumps(
-    heat_pumps: Iterable[NetworkHeatPump], costing: Any
+    heat_pumps: Iterable[NetworkHeatPump],
+    costing: Any,
+    weights: Mapping[str, float] | None = None,
 ) -> tuple[NetworkHeatPump, ...]:
     """``heat_pumps`` with their electricity and annual capital restated at
-    ``costing``: a stored machine keeps its work and its installed capital,
-    and costs what they cost at the settings of the call that reads it."""
+    ``costing``: a stored machine keeps its work in each period and its
+    installed capital, and costs what they cost at the settings of the call
+    that reads it, over a year of its case's ``weights`` (``_at_weights``)."""
     machines = []
-    for machine in heat_pumps:
+    for given in heat_pumps:
+        machine = _at_weights(given, weights)
         electricity, annual_capital = _machine_costs(machine, costing)
         machines.append(
             machine.model_copy(
@@ -234,7 +273,9 @@ def priced_network(
     return network.model_copy(
         update={
             "exchangers": tuple(exchangers),
-            "heat_pumps": priced_heat_pumps(network.heat_pumps, costing),
+            "heat_pumps": priced_heat_pumps(
+                network.heat_pumps, costing, _weights(arrays)
+            ),
             "process_component_electricity_cost": _electricity_cost(
                 network.process_component_work, costing
             ),
