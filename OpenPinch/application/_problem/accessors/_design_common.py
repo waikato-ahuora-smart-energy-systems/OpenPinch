@@ -126,16 +126,16 @@ def warn_of_a_utility_in_segments(problem, view, forbidden) -> None:
     if _INNER_RUN.get():
         return
     from ....analysis.heat_exchanger_networks.forbidden_units import forbidden_units
-    from ....analysis.targeting.utilities import _price_at
+    from ....analysis.targeting.utilities import price_at
 
-    zone, network = problem.master_zone, view.selected_network
+    zone = problem.master_zone
     carbon = zone.config.costing.carbon_price
     with_carbon = ", each with its carbon," if carbon else ""
 
     def barred(unit, end: str, key: str) -> bool:
         """Whether utility ``key`` may not stand in the place of ``unit``."""
         moved = [unit.model_copy(update={end: key})]
-        there = network.model_copy(update={"exchangers": moved})
+        there = view.selected_network.model_copy(update={"exchangers": moved})
         return bool(forbidden_units(problem, there, forbidden))
 
     for side, utility_end, stream_end, sign in (
@@ -146,7 +146,11 @@ def warn_of_a_utility_in_segments(problem, view, forbidden) -> None:
         if not any(utility.has_segments for utility in utilities.values()):
             continue
         units = {
-            key: [u for u in network.exchangers if getattr(u, utility_end) == key]
+            key: [
+                unit
+                for unit in view.selected_network.exchangers
+                if getattr(unit, utility_end) == key
+            ]
             for key in utilities
         }
         for key, cheap in utilities.items():
@@ -158,7 +162,7 @@ def warn_of_a_utility_in_segments(problem, view, forbidden) -> None:
                     if barred(unit, utility_end, key):
                         continue
                     for n, state in enumerate(unit.period_states):
-                        own, price = (_price_at(u, n, carbon) for u in (cheap, dear))
+                        own, price = (price_at(u, n, carbon) for u in (cheap, dear))
                         most = _in_period(cheap.maximum_heat_flow, n)
                         carried = sum(u.period_states[n].duty for u in units[key])
                         start = _in_period(cheap.supply_temperature.to("K"), n)

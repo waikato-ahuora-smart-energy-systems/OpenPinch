@@ -34,10 +34,10 @@ from .utilities import (
     _apply_utility_duties,
     _calculate_utility_duties_for_load_profiles,
     _net_assisted_utilities,
-    _price_at,
     compute_utility_cost,
     compute_utility_emissions,
     is_default_utility,
+    price_at,
     process_demand,
     site_mains,
     target_utilities_for_load_profiles,
@@ -446,7 +446,7 @@ def _warn_of_a_paying_outlet(
     user, 2026-12-27); ``cost`` ($/h) is its bill and ``sent_out`` are its cold
     utilities."""
     carbon_price = zone.config.costing.carbon_price
-    outlets = [u for u in sent_out if _price_at(u, idx, carbon_price) < 0.0]
+    outlets = [u for u in sent_out if price_at(u, idx, carbon_price) < 0.0]
     if not outlets:
         return
     selling = _settled(
@@ -462,7 +462,7 @@ def _warn_of_a_paying_outlet(
     if not outlets or other >= cost - 1e-6 * max(abs(cost), 1.0):
         return
     pays = " and ".join(
-        f"{u.name} pays {-_price_at(u, idx, carbon_price):g} $/MWh" for u in outlets
+        f"{u.name} pays {-price_at(u, idx, carbon_price):g} $/MWh" for u in outlets
     )
     warnings.warn(
         f"{zone.address}, Total Site: {pays}, more than steam costs the site. "
