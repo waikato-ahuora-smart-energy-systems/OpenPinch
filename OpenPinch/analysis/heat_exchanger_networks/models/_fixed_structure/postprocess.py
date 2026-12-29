@@ -62,6 +62,12 @@ def post_process_fixed_structure(owner) -> None:
     owner.recovery_results = []
     for r, match in enumerate(spec.recovery):
         periods = []
+        # Every period has slices where one has: the unit's area is read off
+        # them, and a stream may have one segment left in a period.
+        sliced = any(
+            hot[match.hot].segmented or cold[match.cold].segmented
+            for hot, cold in zip(owner.hot_profiles, owner.cold_profiles)
+        )
         for n in range(owner.N_periods):
             hot = owner.hot_profiles[n][match.hot]
             cold = owner.cold_profiles[n][match.cold]
@@ -78,7 +84,7 @@ def post_process_fixed_structure(owner) -> None:
                 # An idle match holds no approach: its streams pass at this.
                 theta_1 = theta_2 = th_in - tc_in
             slices: tuple = ()
-            if active and (hot.segmented or cold.segmented):
+            if active and sliced:
                 slices = _enhanced(
                     _slices(
                         hot.piecewise(max(x, 1e-9)),
@@ -129,6 +135,9 @@ def post_process_fixed_structure(owner) -> None:
     owner.utility_results = []
     for e, match in enumerate(spec.utilities):
         periods = []
+        sliced = any(
+            stream_profile(owner, n, match).segmented for n in range(owner.N_periods)
+        )
         for n in range(owner.N_periods):
             profile = stream_profile(owner, n, match)
             own = utility_profile(owner, n, match)
@@ -147,7 +156,7 @@ def post_process_fixed_structure(owner) -> None:
                 # An idle unit has no profile: its segments carry nothing.
                 utility_curve = own.piecewise(fraction) if active else None
             slices = ()
-            if active and (profile.segmented or own is not None):
+            if active and (sliced or own is not None):
                 if utility_curve is None:
                     utility_curve = utility_thermal_profile(
                         identity=_utility_name(owner, match.side, match.utility),

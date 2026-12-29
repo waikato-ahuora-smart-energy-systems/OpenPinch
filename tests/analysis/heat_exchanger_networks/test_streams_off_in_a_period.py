@@ -207,6 +207,42 @@ def test_a_stream_enters_at_its_first_segment_with_heat() -> None:
     assert areas[0] == pytest.approx(areas[1])
 
 
+@pytest.mark.solver
+@pytest.mark.synthesis
+@pytest.mark.skipif(
+    "not (_available('highs') and _available('ipopt-pyomo'))",
+    reason="needs highspy and ipopt",
+)
+def test_a_period_with_a_segment_at_rest_counts_in_an_exchangers_area() -> None:
+    # Without its superheat the vapour enters at 120 degC in one period. The
+    # 600 kW between 120 to 60 and 40 to 80 degC need 41.59 m2 at 0.5 kW/m2/K,
+    # by hand. The area was the largest of the other two periods, 21.40 m2,
+    # so no margin could be put on the design (review finding rating-1).
+    def segment(supply, target, duties):
+        ends = {"t_supply": supply, "t_target": target}
+        return {**ends, "heat_flow": {"values": duties, "unit": "kW"}}
+
+    hot = {
+        **{"zone": "P", "name": "Hot", "dt_cont": 5.0, "htc": 1.0},
+        "segments": [
+            segment(200.0, 120.0, [800.0, 0.0, 800.0]),
+            segment(120.0, 60.0, [600.0, 600.0, 600.0]),
+        ],
+    }
+    cold = _stream("Cold", 40.0, 70.0, 100.0, duties=[900.0, 900.0, 900.0])
+
+    for margin in ({}, {"overdesign_percentage": 0}):
+        network = (
+            _problem(hot, cold).design.heat_exchanger_network(**margin).selected_network
+        )
+
+        (recovery,) = (
+            unit for unit in network.exchangers if unit.exchanger_id.startswith("reco")
+        )
+        assert recovery.area == pytest.approx(41.59, abs=0.05)
+        assert network.total_annual_cost == pytest.approx(62_850.6, rel=1e-3)
+
+
 @pytest.mark.parametrize(
     ("resting", "line"),
     [
