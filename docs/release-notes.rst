@@ -171,18 +171,19 @@ Heat exchanger networks
   and 10 $/MWh on the segments costs 40,000 $/y under every goal; two heaters
   of a new design go from 1.56 to 2.02 and 2.07 m2. A few hand-written plants
   are now refused as too small, as they are with the utility in one line.
-  Couenne closes such a model of one period: it is given the same cost in a
-  form that it can prove, where it could run on without end or call the
-  problem infeasible. Such a utility still stands only at the end of a stream,
-  where one in one line may run in slices between the stages too, so a design
-  can miss a cheaper network with it: of 45 random cases with hot oil given
-  both ways, four cost more with the oil in segments, by 12 to 107 %. A design
-  now warns when it takes heat from a dearer utility while one in segments has
-  more to give.
+  Couenne closes the total cost model of one period and one stage with such a
+  utility: it is given the same cost in a form that it can prove, where it
+  could run on without end or call the problem infeasible. Such a utility
+  still stands only at the end of a stream, where one in one line may run in
+  slices between the stages too, so a design can miss a cheaper network with
+  it: of 45 random cases with hot oil given both ways, four cost more with the
+  oil in segments, by 12 to 107 %. A design now warns when it takes heat from
+  a dearer utility, the carbon in both prices, while one in segments that may
+  serve the stream has more to give.
 - A rating, or a retrofit of a network, that cannot run at its installed areas
   names each exchanger that lacks more than 1 % of its area, and what it lacks.
   Where none does the solver may have missed a network that just runs, and the
-  error suggests a small ``area_tolerance``.
+  error suggests an ``area_tolerance`` a little above the one given.
 - One process is placed by price however its zone is written. A process one
   zone deeper (``Site > Works > Plant``) was placed by temperature, and two
   unit operations directly under a site, which are two processes, by price.
@@ -282,11 +283,10 @@ Heat exchanger networks
   default ``CU`` took its heat. Such a unit now rests in the periods it cannot
   serve. That case takes 376,774 $/y of utilities, as its target, for 478,739.
   Of 80 random cases of two periods 12 are cheaper, by up to 71 %, and one is
-  dearer, by 0.4 %; other cases ended up to 1.6 % dearer, where the search
-  started from other networks. Ratings, duty optimisation, overdesign margins,
-  retrofits and the fit of a design to every period let such a unit rest too.
-  They refused it as "on the wrong side of the stream's temperature range",
-  and designs on the default basis with it.
+  dearer, by 0.4 %; in other sets a few were, by up to 1.6 %. Ratings, duty
+  optimisation, overdesign margins, retrofits and the fit of a design to every
+  period let such a unit rest too. They refused it as "on the wrong side of
+  the stream's temperature range", and designs on the default basis with it.
 - A stream in ``segments``, or given as a ``profile``, may be off in a period
   of several: give every segment no heat there. Such input was refused, and a
   stream in one line that was off in a period stopped every design over all

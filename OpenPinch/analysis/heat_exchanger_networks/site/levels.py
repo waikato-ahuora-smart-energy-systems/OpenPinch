@@ -222,7 +222,10 @@ def priced_by_site_balance(network, system: SiteUtilitySystem):
     generation = sides[HeatExchangerKind.COLD_UTILITY][1]
     # The networks' models hold a limit to a solver tolerance, not exactly.
     balance = balance_of_loads(
-        _within_tolerance(system.levels, use, generation), use, generation
+        _within_tolerance(system.levels, use, generation),
+        use,
+        generation,
+        given=system.levels,
     )
     operating = float(balance.operating_cost)
     return with_site_cost(

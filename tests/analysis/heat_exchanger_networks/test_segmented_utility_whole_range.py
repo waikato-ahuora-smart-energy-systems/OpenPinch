@@ -123,17 +123,39 @@ def test_a_rating_names_the_heater_that_is_too_small(oil) -> None:
         _problem(oil).design.optimise_duties(_plant(5.5), objective="rating")
 
 
-def test_a_rating_does_not_name_a_heater_half_a_percent_short() -> None:
-    # The heater needs 7.858 m2 and has 7.82. The error read "would run with
-    # 0.04 m2 more on E2", and "0.00 m2 more" on small units whose network a
-    # solve just missed (review finding synthesis-3).
+@pytest.mark.parametrize(
+    ("area", "given", "advised"), [(7.82, 0.0, 0.01), (7.4476, 0.05, 0.06)]
+)
+def test_a_rating_does_not_name_a_heater_half_a_percent_short(
+    area, given, advised
+) -> None:
+    # The heater needs 7.858 m2 and has 7.82, or that with 5 % on it. The error
+    # read "would run with 0.04 m2 more on E2", and "0.00 m2 more" on small
+    # units whose network a solve just missed (review finding synthesis-3). The
+    # tolerance advised is above the one given (limits-rating-warn-2).
     with pytest.raises(RuntimeError, match="found no solution") as raised:
         _problem(OIL_IN_A_LINE).design.optimise_duties(
-            _plant(7.82), objective="rating", area_tolerance=0.0
+            _plant(area), objective="rating", area_tolerance=given
         )
 
     assert "more on E2" not in str(raised.value)
-    assert "area_tolerance" in str(raised.value)
+    assert f"area_tolerance, such as {advised:g}," in str(raised.value)
+
+
+@pytest.mark.parametrize("tolerance", [0.0, 0.05])
+def test_a_rating_that_no_area_cures_advises_no_tolerance(tolerance) -> None:
+    # H1 leaves 10 K above the inlet of C1, where 15 K are asked for. The error
+    # advised "a small area_tolerance, such as 0.01" (review finding
+    # limits-rating-warn-2).
+    with pytest.raises(RuntimeError, match="found no solution") as raised:
+        _problem(OIL_IN_A_LINE).design.optimise_duties(
+            _plant(7.9),
+            objective="rating",
+            min_approach_temperature=15.0,
+            area_tolerance=tolerance,
+        )
+
+    assert "area_tolerance" not in str(raised.value)
 
 
 @pytest.mark.parametrize("oil", [OIL_IN_A_LINE, _in_segments(20.0, 20.0)])

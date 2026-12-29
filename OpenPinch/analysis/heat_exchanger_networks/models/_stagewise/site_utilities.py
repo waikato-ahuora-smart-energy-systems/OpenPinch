@@ -109,6 +109,7 @@ def priced_site_balance(model) -> UtilitySystemBalance | None:
         _within_tolerance(model.site_utilities.levels, use, generation),
         use,
         generation,
+        given=model.site_utilities.levels,
     )
 
 

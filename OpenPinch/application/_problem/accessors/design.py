@@ -429,6 +429,7 @@ class DesignAccessor(
                     multipliers=search.dt_cont_multipliers,
                     arguments=arguments,
                 )
+            warn_of_a_utility_in_segments(problem, view, hens.forbidden_matches)
             return warned_of_default_utilities(view)
         if zone is not None:
             target = self._problem._resolve_target_zone(zone)
@@ -485,7 +486,7 @@ class DesignAccessor(
             view = self._synthesise(
                 basis=basis, period_id=period_id, record=record, **arguments
             )
-            warn_of_a_utility_in_segments(self._problem.master_zone, view)
+            warn_of_a_utility_in_segments(self._problem, view, hens.forbidden_matches)
             return warned_of_default_utilities(view)
         with inner_design_runs():
             view = self._design_finalised(
@@ -497,7 +498,7 @@ class DesignAccessor(
                 basis_clusters=basis_clusters,
                 arguments=arguments,
             )
-        warn_of_a_utility_in_segments(self._problem.master_zone, view)
+        warn_of_a_utility_in_segments(self._problem, view, hens.forbidden_matches)
         return warned_of_default_utilities(view)
 
     def _synthesise(

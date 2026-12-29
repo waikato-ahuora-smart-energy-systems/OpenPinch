@@ -184,6 +184,8 @@ def balance_of_loads(
     levels: SiteUtilityLevels,
     use: Mapping[str, Sequence[float]],
     generation: Mapping[str, Sequence[float]],
+    *,
+    given: SiteUtilityLevels | None = None,
 ) -> UtilitySystemBalance:
     """The cheapest site balance of fixed loads.
 
@@ -192,7 +194,9 @@ def balance_of_loads(
     the linear programme ``add_site_balance`` writes into a site network's
     model, with every duty fixed, solved with SciPy: it needs no synthesis
     solver. Raises ``ValueError`` when a period's loads cannot be balanced
-    (an import capacity too small for them).
+    (an import capacity too small for them), and names the limits of the
+    levels: those of ``given`` where the limits of ``levels`` are wider than
+    the case gives them.
     """
 
     from scipy.optimize import linprog
@@ -252,7 +256,7 @@ def balance_of_loads(
         if not solved.success:
             limits = [
                 f"{level.name} {verb} at most {capacity[n]:.2f} kW"
-                for level in items
+                for level in (given or levels).levels
                 for verb, capacity in (
                     ("takes in", level.import_capacity),
                     ("gives out", level.dump_capacity),

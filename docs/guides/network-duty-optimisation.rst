@@ -128,7 +128,8 @@ Tube inserts
    run with 2.36 m2 more on E2 (5.50 m2 installed)". An error without such a
    list does not by itself show that an exchanger is too small, since the
    solver can miss a network that just runs at its own areas: give a small
-   ``area_tolerance`` (0.01 is enough for most), or compare the installed areas
+   ``area_tolerance`` (0.01 is enough for most, and the error names one when
+   it finds no exchanger short of more), or compare the installed areas
    with those ``objective="area"`` gives at the network's own hot or cold
    utility (``max_hot_utility`` or ``max_cold_utility``).
    The film coefficients are the case's own, so a stream that has fouled

@@ -117,7 +117,20 @@ def test_loads_no_level_can_take_name_the_limits_in_their_way():
         balance_of_loads(levels, {}, {"River": (400.0,)})
 
 
-def test_a_dump_a_solver_tolerance_over_its_limit_is_priced():
+def _river(limit: float) -> SiteUtilityLevels:
+    river = SiteUtilityLevel(
+        name="River",
+        kind="cold",
+        t_high=(20.0,),
+        t_low=(15.0,),
+        dump_price=(1.0,),
+        dump_capacity=(limit,),
+    )
+    return SiteUtilityLevels(levels=(river,))
+
+
+def _solved_model_priced(duty: float, limit: float):
+    """The balance of a site model solved with ``duty`` kW on the river."""
     from types import SimpleNamespace
 
     from OpenPinch.analysis.heat_exchanger_networks.models._stagewise.site_utilities import (
@@ -128,48 +141,28 @@ def test_a_dump_a_solver_tolerance_over_its_limit_is_priced():
         SiteBalancePeriod,
     )
 
-    river = SiteUtilityLevel(
-        name="River",
-        kind="cold",
-        t_high=(20.0,),
-        t_low=(15.0,),
-        dump_price=(1.0,),
-        dump_capacity=(10.0,),
-    )
     solved = SimpleNamespace(
         site_utilities=SiteUtilities(
-            levels=SiteUtilityLevels(levels=(river,)), hot_levels=(), cold_levels=(0,)
+            levels=_river(limit), hot_levels=(), cold_levels=(0,)
         ),
         _site_balance_blocks={
             0: SiteBalancePeriod(
                 period_idx=0,
                 use=(0.0,),
-                generation=(10.000001,),
+                generation=(duty,),
                 imports={},
-                dumps={0: 10.0},
+                dumps={0: min(duty, limit)},
                 flows={},
                 hot_cost=0.0,
-                cold_cost=10.0,
+                cold_cost=min(duty, limit),
             )
         },
     )
-
-    balance = priced_site_balance(solved)
-
-    assert balance.level("River").dump == pytest.approx(10.0, rel=1e-5)
+    return priced_site_balance(solved)
 
 
-def test_a_joined_network_a_solver_tolerance_over_a_limit_is_priced():
-    """The coolers put 100.00001 kW on a river that takes 100, and no level is
-    colder. A design model allows that much (review finding limits-1)."""
-    river = SiteUtilityLevel(
-        name="River",
-        kind="cold",
-        t_high=(20.0,),
-        t_low=(15.0,),
-        dump_price=(1.0,),
-        dump_capacity=(100.0,),
-    )
+def _joined_network_priced(duty: float, limit: float) -> HeatExchangerNetwork:
+    """A joined network whose cooler puts ``duty`` kW on the river, priced."""
     network = HeatExchangerNetwork(
         exchangers=(
             HeatExchanger(
@@ -180,9 +173,7 @@ def test_a_joined_network_a_solver_tolerance_over_a_limit_is_priced():
                 source_stream_role=StreamID.Process,
                 sink_stream_role=StreamID.Utility,
                 period_states=(
-                    HeatExchangerPeriodState(
-                        period_id="0", period_idx=0, duty=100.00001
-                    ),
+                    HeatExchangerPeriodState(period_id="0", period_idx=0, duty=duty),
                 ),
             ),
         ),
@@ -190,17 +181,36 @@ def test_a_joined_network_a_solver_tolerance_over_a_limit_is_priced():
         method="site_pinch_design",
         capital_cost=1000.0,
     )
-
-    priced = priced_by_site_balance(
+    return priced_by_site_balance(
         network,
         SiteUtilitySystem(
-            levels=SiteUtilityLevels(levels=(river,)),
+            levels=_river(limit),
             hot_utilities=(),
             cold_utilities=(("Cold Utility.River", "River"),),
         ),
     )
 
+
+def test_a_dump_a_solver_tolerance_over_its_limit_is_priced():
+    balance = _solved_model_priced(10.000001, 10.0)
+
+    assert balance.level("River").dump == pytest.approx(10.0, rel=1e-5)
+
+
+def test_a_joined_network_a_solver_tolerance_over_a_limit_is_priced():
+    """The coolers put 100.00001 kW on a river that takes 100, and no level is
+    colder. A design model allows that much (review finding limits-1)."""
+    priced = _joined_network_priced(100.00001, 100.0)
+
     assert priced.utility_cost == pytest.approx(100.0, rel=1e-5)
+
+
+@pytest.mark.parametrize("priced", [_solved_model_priced, _joined_network_priced])
+def test_the_error_of_a_load_over_a_limit_quotes_the_limit_as_given(priced):
+    """It read 600.01 kW, the limit with the solver tolerance on it (review
+    finding limits-rating-warn-5)."""
+    with pytest.raises(ValueError, match=r"River gives out at most 600\.00 kW"):
+        priced(850.0, 600.0)
 
 
 def test_oil_that_ends_colder_than_the_steam_is_not_let_down_to_it():

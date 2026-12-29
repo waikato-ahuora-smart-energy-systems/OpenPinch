@@ -295,7 +295,8 @@ finished by the cheapest utility that reaches its target. In
   between the stages, as it does a sloping utility given in one line. The
   network with it can then cost up to twice as much, and the oil or water can
   be left unused beside a dearer steam. ``heat_exchanger_network`` warns when it
-  takes duty from a dearer utility while one in segments has more to give;
+  takes duty from a dearer utility, the carbon in both prices, while one in
+  segments that may serve the stream has more to give;
   compare such a design with the utility given in one line from its supply to
   its return.
 - A stream that its only utility cannot finish, steam at 205 degC and a target
