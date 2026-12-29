@@ -276,17 +276,14 @@ Heat exchanger networks
   designs, evolution, the fit to every period, duty optimisation and sites keep
   to it; a plant at hand may go on with the chiller duty it has, and a rating
   or a retrofit leaves it as it is.
-- **Changed results: a heater or cooler between two matches may serve some of
-  the periods.** A design over all periods (``HENS_DESIGN_BASIS: "all"``) had
-  one only for a utility that reaches the stream in every period. Air that can
-  take 60 degC but not the 45 of another period stood idle in both, and the
-  default ``CU`` took its heat. Such a unit now rests in the periods it cannot
-  serve. That case takes 376,774 $/y of utilities, as its target, for 478,739.
-  Of 80 random cases of two periods 12 are cheaper, by up to 71 %, and one is
-  dearer, by 0.4 %; in other sets a few were, by up to 1.6 %. Ratings, duty
-  optimisation, overdesign margins, retrofits and the fit of a design to every
-  period let such a unit rest too. They refused it as "on the wrong side of
-  the stream's temperature range", and designs on the default basis with it.
+- A heater or cooler whose utility is too close to its stream in some of the
+  periods, as air at 35 degC is to a stream that comes in at 45, rests in
+  those. Ratings, duty optimisation, overdesign margins, retrofits and the fit
+  of a design to every period refused it as "on the wrong side of the stream's
+  temperature range", so a design on the default basis with such a unit was
+  lost. A design over all periods (``HENS_DESIGN_BASIS: "all"``) still puts a
+  heater or cooler between two matches only where its utility reaches the
+  stream in every period.
 - A stream in ``segments``, or given as a ``profile``, may be off in a period
   of several: give every segment no heat there. Such input was refused, and a
   stream in one line that was off in a period stopped every design over all

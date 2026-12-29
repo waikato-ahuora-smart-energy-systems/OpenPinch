@@ -41,6 +41,8 @@ designs one network that serves every period. ``design_basis`` (stored as
   ``"period"``.
 - ``"all"``: every period at once, with no fit. Synthesis targets every
   period first when the problem has no period results.
+  A heater or cooler between two matches needs a utility that reaches its
+  stream in every period; one that serves some of them is not considered.
 
 A median or period design is then fitted to every period: each exchanger
 gets one area, the largest any period needs, and a period needing less runs

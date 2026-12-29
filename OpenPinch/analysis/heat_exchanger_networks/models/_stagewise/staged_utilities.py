@@ -38,7 +38,7 @@ def create_staged_utility_grids(owner) -> None:
                     # A stream that scales carries up to its largest duty
                     # (W12 row 12.11); a fixed one its given duty.
                     _duty_variable(owner, _free.largest_duty(owner, "cold", n, j))
-                    if owner.z_hs_allowed[j][u][k] and not _rests(owner, "hot", j, u, n)
+                    if owner.z_hs_allowed[j][u][k]
                     else 0.0
                     for k in range(owner.K)
                 ]
@@ -54,7 +54,6 @@ def create_staged_utility_grids(owner) -> None:
                 [
                     _duty_variable(owner, _free.largest_duty(owner, "hot", n, i))
                     if owner.z_cs_allowed[i][u][k]
-                    and not _rests(owner, "cold", i, u, n)
                     else 0.0
                     for k in range(owner.K)
                 ]
@@ -143,9 +142,7 @@ def set_staged_utility_equations(owner) -> None:
                 if not _approach._stream_active(owner, "cold", n, j):
                     continue
                 for u in range(owner.NHU):
-                    if owner.z_hs_allowed[j][u][k] and not _rests(
-                        owner, "hot", j, u, n
-                    ):
+                    if owner.z_hs_allowed[j][u][k]:
                         _set_staged_heater_approach(owner, n, j, u, k)
         for i in range(owner.I):
             for k in interior_boundaries(owner):
@@ -159,9 +156,7 @@ def set_staged_utility_equations(owner) -> None:
                 if not _approach._stream_active(owner, "hot", n, i):
                     continue
                 for u in range(owner.NCU):
-                    if owner.z_cs_allowed[i][u][k] and not _rests(
-                        owner, "cold", i, u, n
-                    ):
+                    if owner.z_cs_allowed[i][u][k]:
                         _set_staged_cooler_approach(owner, n, i, u, k)
     if owner.integers:
         _set_one_unit_per_boundary(owner, owner.z_hs, owner.z_hs_allowed)
@@ -174,8 +169,8 @@ def _allowed(owner, side: str) -> list:
     A staged unit is offered when ``staged_utilities`` is on (on a pinch
     side, for heaters above the pinch and coolers below it), the stream and
     utility are not segmented, and the utility's inlet clears the stream's
-    supply by its approach in some period the stream runs, so some duty is
-    possible. In the stream's other periods the unit rests (``_rests``).
+    supply by its approach in every period the stream runs, so some duty is
+    possible.
     """
     streams, utilities = (owner.J, owner.NHU) if side == "hot" else (owner.I, owner.NCU)
     # A pinch side has heaters only above the pinch and coolers only below.
@@ -210,15 +205,6 @@ def _allowed(owner, side: str) -> list:
         ]
         for s in range(streams)
     ]
-
-
-def _rests(owner, side: str, s: int, u: int, n: int) -> bool:
-    """Whether a staged unit offered for another period carries nothing in
-    ``n``, where the stream runs out of the utility's reach."""
-    stream_side = "cold" if side == "hot" else "hot"
-    return _approach._stream_active(
-        owner, stream_side, n, s
-    ) and not _defaults.staged_unit_runs(owner, side, s, u, n)
 
 
 def _duty_variable(owner, upper: float):
