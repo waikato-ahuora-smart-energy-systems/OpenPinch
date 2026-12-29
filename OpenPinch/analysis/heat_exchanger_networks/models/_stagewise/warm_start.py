@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+from itertools import product
+
 from .._base import approach as _approach
+from .._base import piecewise as _piecewise
 from .._base import values as _values
 from .._base.values import _value
 from . import staged_utilities as _staged
@@ -20,6 +23,53 @@ def set_initial_values_for_variables(
         _set_single_period_initial_values(owner, init_solution)
     _staged.set_staged_initial_values(owner, init_solution)
     _approach.switch_on_idle_safe_utilities(owner)
+
+
+def start_heat_positions(owner) -> None:
+    """Put each segmented stream's heat positions where the model's starting
+    duties have them, and each mapping on the segment its heat lies in.
+
+    A new model spreads a stream's heat evenly over its stages, which can lie
+    past a kink from where its seed has it.
+    """
+
+    _place_heats(owner, "hot")
+    _place_heats(owner, "cold")
+    _piecewise.start_active_segments(owner)
+
+
+def _place_heats(owner, side: str) -> None:
+    hot = side == "hot"
+    if hot:
+        streams, partners = owner.I, owner.J
+        shares = getattr(owner, "X_by_period", None)
+        positions = owner.Q_coordinate_h_by_period
+        outlets = getattr(owner, "Q_coordinate_h_out_x_by_period", None)
+    else:
+        streams, partners = owner.J, owner.I
+        shares = getattr(owner, "Y_by_period", None)
+        positions = owner.Q_coordinate_c_by_period
+        outlets = getattr(owner, "Q_coordinate_c_out_y_by_period", None)
+    for n, s in product(range(owner.N_periods), range(streams)):
+        if positions[n][s][owner.S if hot else 0] is None:
+            continue  # a stream of one line, or off in this period
+        passed = 0.0
+        for k in range(owner.S) if hot else reversed(range(owner.S)):
+            duties = [
+                max(_value(owner.Q_r_by_period[n][i][j][k]), 0.0)
+                if owner.z_allowed[i][j][k] > 0
+                else 0.0
+                for i, j in ((s, p) if hot else (p, s) for p in range(partners))
+            ]
+            stage = sum(duties)
+            for p, duty in enumerate(duties):
+                if outlets is None or outlets[n][s][p][k] is None:
+                    continue
+                share = _value(shares[n][s][p][k])
+                own = duty / share if share > 0.0 and duty > 0.0 else stage
+                _values._set_value(owner, outlets[n][s][p][k], passed + own)
+            passed += stage
+            _values._set_value(owner, positions[n][s][k + 1 if hot else k], passed)
 
 
 def _set_single_period_initial_values(owner, init_solution) -> None:

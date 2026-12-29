@@ -19,10 +19,15 @@ from functools import partial
 
 import numpy as np
 
+from ...solver import piecewise as _curves
 from ...solver.arrays import pair_minimum_approach
 from .._stagewise import free_streams as _free
+from ..thermal_profiles import smooth_clip, smooth_max0
 from . import piecewise as _piecewise
-from .values import _solver_value
+from .values import _pyomo_value, _solver_value
+
+_HEAT_ROUNDING = 1e-5
+"""Share of a stream's heat over which a kink is rounded into its branch."""
 
 _CUT_TOLERANCE = 1e-6
 """Kelvin a solved match may fall short of its approach inside by rounding."""
@@ -65,20 +70,18 @@ def _solved_profile(owner, side: str, index: int, n: int):
     """A stream's profile in period ``n`` as the solution holds it: between
     its supply and target, a free stream's where the solution moved it, a
     free tail's down to its floor (a branch may end anywhere on it)."""
-    from ...solver.piecewise import moved_profile, profile_from_solver_arrays
-
     ends = (
         (owner.T_h_in_period[n][index], owner.T_h_out_period[n][index])
         if side == "hot"
         else (owner.T_c_in_period[n][index], owner.T_c_out_period[n][index])
     )
     if not _free.is_free(owner, side, index):
-        return profile_from_solver_arrays(
+        return _curves.profile_from_solver_arrays(
             owner.solver_arrays, side=side, parent_index=index, period_index=n
         ).clipped(*ends)
     shift = _free.solved_shift(owner, side, n, index)
     if _free.tail(owner, side, index) is not None:
-        return moved_profile(
+        return _curves.moved_profile(
             _free.stream_profile(owner, side, n, index),
             shift,
             _free.solved_scale(owner, side, n, index),
@@ -274,6 +277,92 @@ def replay_interior_cuts(target, source) -> None:
         _cut(target, target._interior_big_m, n, i, j, k, side, boundary, approach)
 
 
+def _partner_beside(owner, n: int, i: int, j: int, k: int, side: str, boundary: float):
+    """The other stream's temperature beside ``boundary``, a kink of the
+    match's ``side`` stream in its given frame, as a model expression.
+
+    The two run counter-current, so the partner has as much of its own heat
+    behind it, as a share, as the kinked branch has at the kink. A kink
+    outside the branch counts as the branch's nearer end.
+    """
+
+    other = "cold" if side == "hot" else "hot"
+    index, partner = (i, j) if side == "hot" else (j, i)
+    curve = _modelled_curve(owner, side, n, index)
+    rounding = _HEAT_ROUNDING * float(curve.total_duty)
+    enters, leaves = _branch_heats(owner, side, n, i, j, k)
+    kink = smooth_clip(curve.heat_at_temperature(boundary), enters, leaves, rounding)
+    # The clip ends a hair below ``enters`` for a kink before the branch. Taken
+    # as it is, that share is below 0, and the match could not go idle.
+    passed = smooth_max0(kink - enters, rounding)
+    whole = leaves - enters + rounding
+    share = owner.m.Var(
+        value=_pyomo_value(passed) / _pyomo_value(whole), lb=0.0, ub=1.0
+    )
+    owner.m.Equation(share * whole == passed)
+    h_in, h_out, c_in, c_out = _branch_ends(owner, n, i, j, k)
+    near, far = (c_out, c_in) if side == "hot" else (h_out, h_in)
+    beside = near + share * (far - near)
+    if not (
+        _piecewise._cold_parent_segmented(owner, partner)
+        if other == "cold"
+        else _piecewise._hot_parent_segmented(owner, partner)
+    ):
+        return beside
+
+    # Both streams bend: the partner's temperature is on its own curve.
+    curve = _modelled_curve(owner, other, n, partner)
+    total = float(curve.total_duty)
+    far, near = _branch_heats(owner, other, n, i, j, k)
+    heat = owner.m.Var(
+        value=min(max(_pyomo_value(near + share * (far - near)), 0.0), total),
+        lb=0.0,
+        ub=total,
+    )
+    owner.m.Equation(heat == near + share * (far - near))
+    temperature = owner.m.Var(value=_pyomo_value(beside))
+    _piecewise._register_piecewise_mapping(
+        owner,
+        _curves.add_piecewise_temperature_mapping(
+            owner.m,
+            heat,
+            _free.unshifted(owner, other, n, partner, temperature),
+            curve,
+            integer_capable=False,
+            initial_segment=curve.segment_index_at_heat(_pyomo_value(heat)),
+        ),
+    )
+    return temperature
+
+
+def _branch_heats(owner, side: str, n: int, i: int, j: int, k: int) -> tuple:
+    """Where on its curve a match's segmented ``side`` stream enters the
+    match and where its branch leaves it, in heat."""
+
+    if side == "hot":
+        stages = owner.Q_coordinate_h_by_period[n][i]
+        outlets = getattr(owner, "Q_coordinate_h_out_x_by_period", None)
+        return stages[k], stages[k + 1] if outlets is None else outlets[n][i][j][k]
+    stages = owner.Q_coordinate_c_by_period[n][j]
+    outlets = getattr(owner, "Q_coordinate_c_out_y_by_period", None)
+    return stages[k + 1], stages[k] if outlets is None else outlets[n][j][i][k]
+
+
+def _modelled_curve(owner, side: str, n: int, index: int):
+    """The curve that a segmented stream's heats are positions on."""
+
+    if _free.tail(owner, side, index) is not None:
+        return _free.stream_profile(owner, side, n, index)
+    ends = (
+        (owner.T_h_in_period[n][index], owner.T_h_out_period[n][index])
+        if side == "hot"
+        else (owner.T_c_in_period[n][index], owner.T_c_out_period[n][index])
+    )
+    return _curves.profile_from_solver_arrays(
+        owner.solver_arrays, side=side, parent_index=index, period_index=n
+    ).clipped(*ends)
+
+
 def _cut(
     owner, M_ij_period, n, i, j, k, side: str, boundary: float, approach: float
 ) -> bool:
@@ -297,10 +386,14 @@ def _cut(
     big = M_ij_period[n][i][j]
     h_in, h_out, c_in, c_out = _branch_ends(owner, n, i, j, k)
     index = i if side == "hot" else j
+    given = boundary
     if _free.shifts(owner, side, index):
         boundary = boundary + _free.shift(owner, side, n, index)
     gap = boundary - c_out if side == "hot" else h_out - boundary
     if not owner.integers:
+        if getattr(owner, "solver", None) == "ipopt-pyomo":
+            partner = _partner_beside(owner, n, i, j, k, side, given)
+            gap = boundary - partner if side == "hot" else partner - boundary
         # The stage crossed with the boundary inside the branch; the cut
         # holds there until the branch leaves the boundary, so it is kept
         # to be released (``_release_cuts_off_their_boundary``).

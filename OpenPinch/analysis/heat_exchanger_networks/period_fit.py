@@ -355,7 +355,9 @@ def with_stream_end_utilities(
     without one gets the cheapest that can: a hot utility for a cold stream,
     a cold utility for a hot stream, priced by the period-weighted utility
     price, and a default utility only where no given one can. A stream no
-    utility can serve that way gets none. Every utility named in ``levels``
+    utility can serve that way gets none. Where the ``maximum_heat_flow`` of
+    its utilities may hold them back it gets the next cheapest too, up to one
+    that no limit holds back. Every utility named in ``levels``
     (levels held at their targets) is also placed at each stream end it can
     serve, so a level has exchangers to carry its target; the fit removes
     those it leaves unused.
@@ -365,13 +367,13 @@ def with_stream_end_utilities(
     values, axes, weights = ends.values, ends.axes, ends.weights
     reaches = ends.reaches
 
-    def cheapest(stream_index: int, side: str):
+    def cheapest(stream_index: int, side: str, beside: list[str]):
         names = axes["hot_utilities" if side == "hot" else "cold_utilities"]
         prices = values["hu_cost_period" if side == "hot" else "cu_cost_period"]
         rests = values[f"Q_{'hu' if side == 'hot' else 'cu'}_backup_period"]
         best = None
         for name, u in names.items():
-            if not reaches(side, stream_index, u):
+            if name in beside or not reaches(side, stream_index, u):
                 continue
             # A default beside given utilities only where none of them does.
             default = bool(np.isfinite(rests[:, u]).any())
@@ -380,8 +382,17 @@ def with_stream_end_utilities(
                 best = (rank, name)
         return None if best is None else best[1]
 
+    def limited(side: str) -> np.ndarray:
+        """Whether each utility's limit is, in some period, below all the heat
+        of the streams it could serve, or a chiller is held beside such a one."""
+        streams = values[f"{'cold' if side == 'hot' else 'hot'}_segment_duty_period"]
+        limits = values["Q_hu_max_period" if side == "hot" else "Q_cu_max_period"]
+        held = (limits < streams.sum(axis=(1, 2))[:, None]).any(axis=0)
+        if side == "cold" and "cu_chiller_period" in values:
+            held |= values["cu_chiller_period"].any(axis=0)
+        return held
+
     recovery, heaters, coolers = [], [], []
-    served = set()
     for exchanger in network.exchangers:
         if exchanger.kind == HeatExchangerKind.RECOVERY:
             recovery.append(
@@ -406,18 +417,22 @@ def with_stream_end_utilities(
         if not reaches(side, streams[stream], utilities[utility]):
             continue
         (heaters if heater else coolers).append((stream, utility))
-        served.add(stream)
 
     for side, streams, placements in (
         ("hot", axes["cold_process_streams"], heaters),
         ("cold", axes["hot_process_streams"], coolers),
     ):
         names = axes["hot_utilities" if side == "hot" else "cold_utilities"]
+        held = limited(side)
         for stream, index in streams.items():
-            if stream not in served:
-                utility = cheapest(index, side)
-                if utility is not None:
-                    placements.append((stream, utility))
+            own = [p[1] for p in placements if p[0] == stream and len(p) == 2]
+            # Beside one that its limit may hold back, the next cheapest too.
+            while all(held[names[utility]] for utility in own):
+                utility = cheapest(index, side, own)
+                if utility is None:
+                    break
+                own.append(utility)
+                placements.append((stream, utility))
             for name, u in names.items():
                 if (
                     slice_parent(name, levels) in levels

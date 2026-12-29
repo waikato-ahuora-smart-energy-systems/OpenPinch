@@ -9,6 +9,10 @@ from __future__ import annotations
 
 import pytest
 
+from OpenPinch.analysis.heat_exchanger_networks.site.levels import (
+    SiteUtilitySystem,
+    priced_by_site_balance,
+)
 from OpenPinch.analysis.heat_exchanger_networks.site.utility_system import (
     balance_of_loads,
 )
@@ -17,6 +21,10 @@ from OpenPinch.analysis.heat_exchanger_networks.solver.dependencies import (
     MissingSynthesisSolverError,
 )
 from OpenPinch.contracts.synthesis.site import SiteUtilityLevel, SiteUtilityLevels
+from OpenPinch.domain.enums import HeatExchangerKind, StreamID
+from OpenPinch.domain.heat_exchanger import HeatExchanger
+from OpenPinch.domain.heat_exchanger_network import HeatExchangerNetwork
+from OpenPinch.domain.heat_exchanger_period_state import HeatExchangerPeriodState
 
 
 def _levels() -> SiteUtilityLevels:
@@ -61,6 +69,148 @@ def test_the_balance_of_fixed_loads_is_solved_without_a_synthesis_solver(monkeyp
     assert balance.level("LPS").letdown_out == pytest.approx(15.0, abs=1e-7)
     assert balance.level("CW").dump == pytest.approx(15.0, abs=1e-7)
     assert balance.operating_cost == pytest.approx(75.0, abs=1e-5)
+
+
+def test_a_level_gives_out_no_more_than_its_limit():
+    """River water at 1 $/MWh takes 100 kW, tower water at 5 the other 300:
+    0.1 + 1.5 $/h (finding V-71 of the 2026-12-25 review)."""
+
+    def water(name, high, low, price, limit=None):
+        return SiteUtilityLevel(
+            name=name,
+            kind="cold",
+            t_high=(high,),
+            t_low=(low,),
+            dump_price=(price,),
+            dump_capacity=limit,
+        )
+
+    levels = SiteUtilityLevels(
+        levels=(
+            water("Tower", 30.0, 25.0, 5.0),
+            water("River", 20.0, 15.0, 1.0, limit=(100.0,)),
+        )
+    )
+
+    balance = balance_of_loads(levels, {}, {"River": (100.0,), "Tower": (300.0,)})
+
+    assert balance.level("River").dump == pytest.approx(100.0, abs=1e-6)
+    assert balance.level("Tower").dump == pytest.approx(300.0, abs=1e-6)
+    assert balance.operating_cost == pytest.approx(1600.0, abs=1e-5)
+
+
+def test_loads_no_level_can_take_name_the_limits_in_their_way():
+    levels = SiteUtilityLevels(
+        levels=(
+            SiteUtilityLevel(
+                name="River",
+                kind="cold",
+                t_high=(20.0,),
+                t_low=(15.0,),
+                dump_price=(1.0,),
+                dump_capacity=(100.0,),
+            ),
+        )
+    )
+
+    with pytest.raises(ValueError, match=r"River gives out at most 100\.00 kW"):
+        balance_of_loads(levels, {}, {"River": (400.0,)})
+
+
+def _river(limit: float) -> SiteUtilityLevels:
+    river = SiteUtilityLevel(
+        name="River",
+        kind="cold",
+        t_high=(20.0,),
+        t_low=(15.0,),
+        dump_price=(1.0,),
+        dump_capacity=(limit,),
+    )
+    return SiteUtilityLevels(levels=(river,))
+
+
+def _solved_model_priced(duty: float, limit: float):
+    """The balance of a site model solved with ``duty`` kW on the river."""
+    from types import SimpleNamespace
+
+    from OpenPinch.analysis.heat_exchanger_networks.models._stagewise.site_utilities import (
+        SiteUtilities,
+        priced_site_balance,
+    )
+    from OpenPinch.analysis.heat_exchanger_networks.site.utility_system import (
+        SiteBalancePeriod,
+    )
+
+    solved = SimpleNamespace(
+        site_utilities=SiteUtilities(
+            levels=_river(limit), hot_levels=(), cold_levels=(0,)
+        ),
+        _site_balance_blocks={
+            0: SiteBalancePeriod(
+                period_idx=0,
+                use=(0.0,),
+                generation=(duty,),
+                imports={},
+                dumps={0: min(duty, limit)},
+                flows={},
+                hot_cost=0.0,
+                cold_cost=min(duty, limit),
+            )
+        },
+    )
+    return priced_site_balance(solved)
+
+
+def _joined_network_priced(duty: float, limit: float) -> HeatExchangerNetwork:
+    """A joined network whose cooler puts ``duty`` kW on the river, priced."""
+    network = HeatExchangerNetwork(
+        exchangers=(
+            HeatExchanger(
+                exchanger_id="cooler",
+                kind=HeatExchangerKind.COLD_UTILITY,
+                source_stream="A.H1",
+                sink_stream="Cold Utility.River",
+                source_stream_role=StreamID.Process,
+                sink_stream_role=StreamID.Utility,
+                period_states=(
+                    HeatExchangerPeriodState(period_id="0", period_idx=0, duty=duty),
+                ),
+            ),
+        ),
+        run_id="site-seed",
+        method="site_pinch_design",
+        capital_cost=1000.0,
+    )
+    return priced_by_site_balance(
+        network,
+        SiteUtilitySystem(
+            levels=_river(limit),
+            hot_utilities=(),
+            cold_utilities=(("Cold Utility.River", "River"),),
+        ),
+    )
+
+
+def test_a_dump_a_solver_tolerance_over_its_limit_is_priced():
+    balance = _solved_model_priced(10.000001, 10.0)
+
+    assert balance.level("River").dump == pytest.approx(10.0, rel=1e-5)
+
+
+def test_a_joined_network_a_solver_tolerance_over_a_limit_is_priced():
+    """The coolers put 100.00001 kW on a river that takes 100, and no level is
+    colder. A design model allows that much (review finding limits-1)."""
+    priced = _joined_network_priced(100.00001, 100.0)
+
+    assert priced.utility_cost == pytest.approx(100.0, rel=1e-5)
+
+
+@pytest.mark.parametrize("priced", [_solved_model_priced, _joined_network_priced])
+def test_the_error_of_a_load_over_a_limit_quotes_the_limit_as_given(priced):
+    """It read 600.01 kW, the limit with the solver tolerance on it (review
+    finding limits-rating-warn-5)."""
+    with pytest.raises(ValueError, match=r"River gives out at most 600\.00 kW"):
+        priced(850.0, 600.0)
 
 
 def test_oil_that_ends_colder_than_the_steam_is_not_let_down_to_it():

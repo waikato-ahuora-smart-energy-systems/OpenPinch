@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import math
+
 from ....heat_transfer import chen_lmtd
 from ...indexing import build_index_grid
 from .._base import approach as _approach
+from .._base import end_utilities as _ends
 from .._base import piecewise as _piecewise
+from .._base import utility_axis as _utility_axis
 from . import heat_pump_block as _heat_pumps
 from . import site_utilities as _site
 from . import staged_utilities as _staged
@@ -190,29 +194,21 @@ def _utilities_cost_expression(owner, side: str, n: int, totals):
     )
 
 
-def _heater_terminal_differences(owner, n: int, j: int, u: int, *, solved_outlet):
+def _heater_terminal_differences(owner, n: int, j: int, u: int):
     """Return a heater's (hot-end, cold-end) temperature differences."""
-    utility_outlet = (
-        owner._utility_solved_outlet_temperature("hot", n, j, u)
-        if solved_outlet
-        else owner.T_hu_out_period[n][u]
-    )
+    enters, leaves = _ends.modelled_ends(owner, "hot", n, j, u)
     return (
-        owner.T_hu_in_period[n][u] - owner.T_c_out_period[n][j],
-        utility_outlet - owner.T_c_by_period[n][j][0],
+        owner.T_hu_in_period[n][u] - leaves,
+        owner.T_hu_out_period[n][u] - enters,
     )
 
 
-def _cooler_terminal_differences(owner, n: int, i: int, u: int, *, solved_outlet):
+def _cooler_terminal_differences(owner, n: int, i: int, u: int):
     """Return a cooler's (hot-end, cold-end) temperature differences."""
-    utility_outlet = (
-        owner._utility_solved_outlet_temperature("cold", n, i, u)
-        if solved_outlet
-        else owner.T_cu_out_period[n][u]
-    )
+    enters, leaves = _ends.modelled_ends(owner, "cold", n, i, u)
     return (
-        owner.T_h_by_period[n][i][owner.S] - utility_outlet,
-        owner.T_h_out_period[n][i] - owner.T_cu_in_period[n][u],
+        enters - owner.T_cu_out_period[n][u],
+        leaves - owner.T_cu_in_period[n][u],
     )
 
 
@@ -230,6 +226,33 @@ def _chen_mean(delta_1, delta_2):
     1e12 K^6, beyond what Couenne's bound tightening resolves.
     """
     return chen_lmtd(_smooth_positive(delta_1), _smooth_positive(delta_2))
+
+
+def _written_to_close(owner) -> bool:
+    """Whether the model takes the form that Couenne closes: one with a
+    utility in segments. In the usual form of the same equations Couenne
+    branches without end, or calls the model infeasible, on more than a
+    quarter of the small cases tried. Other models keep the usual form, which
+    the Couenne tests cover."""
+    return getattr(owner, "solver", None) == "couenne" and any(
+        _utility_axis._any_utility_segmented(owner, side) for side in ("hot", "cold")
+    )
+
+
+def _unit_mean(owner, differences):
+    """``_chen_mean`` of a heater's or cooler's two ``differences``, without
+    the smooth max on an end whose bounds keep it above zero in a model
+    ``_written_to_close``."""
+    if not _written_to_close(owner):
+        return _chen_mean(*differences)
+    from pyomo.contrib.fbbt.fbbt import compute_bounds_on_expr
+
+    def smooth(delta):
+        lowest, _highest = compute_bounds_on_expr(delta)
+        above = lowest is not None and lowest > 0.0
+        return delta if above else _smooth_positive(delta)
+
+    return chen_lmtd(*map(smooth, differences))
 
 
 def _smooth_positive(delta):
@@ -313,10 +336,8 @@ def _set_source_total_cost_objective(owner) -> None:
                     owner.Q_h[j][u]
                     / (
                         owner.U_hu[j][u]
-                        * _chen_mean(
-                            *_heater_terminal_differences(
-                                owner, 0, j, u, solved_outlet=False
-                            )
+                        * _unit_mean(
+                            owner, _heater_terminal_differences(owner, 0, j, u)
                         )
                     )
                 )
@@ -337,10 +358,8 @@ def _set_source_total_cost_objective(owner) -> None:
                     owner.Q_c[i][u]
                     / (
                         owner.U_cu[i][u]
-                        * _chen_mean(
-                            *_cooler_terminal_differences(
-                                owner, 0, i, u, solved_outlet=False
-                            )
+                        * _unit_mean(
+                            owner, _cooler_terminal_differences(owner, 0, i, u)
                         )
                     )
                 )
@@ -368,7 +387,8 @@ def _set_source_total_cost_objective(owner) -> None:
                 owner.recovery_unit_cost[k][j] = owner.m.Intermediate(
                     owner.unit_cost[0] * sum(owner.z[i][j][k] for i in range(owner.I)),
                 )
-        owner.m.Minimize(
+        _minimise_cost(
+            owner,
             owner.hu_cost_total
             + owner.cu_cost_total
             + _heat_pumps.annual_cost(owner)
@@ -384,7 +404,7 @@ def _set_source_total_cost_objective(owner) -> None:
                 for j in range(owner.J)
             )
             + owner.hu_area_cost_total
-            + owner.cu_area_cost_total
+            + owner.cu_area_cost_total,
         )
     elif owner.minimisation_goal == "variable total cost":
         owner.m.Minimize(
@@ -399,6 +419,19 @@ def _set_source_total_cost_objective(owner) -> None:
             + owner.hu_area_cost_total
             + owner.cu_area_cost_total
         )
+
+
+def _minimise_cost(owner, cost) -> None:
+    """Minimise ``cost``; a model ``_written_to_close`` states it in the power
+    of ten of its starting value. Couenne holds it to absolute tolerances, and
+    calls models with costs of 1e4 $/y infeasible for them."""
+    from pyomo.environ import value
+
+    if _written_to_close(owner):
+        unit = 10.0 ** math.floor(math.log10(max(1.0, abs(value(cost)))))
+        owner.m.objective_unit = unit
+        cost = cost / unit
+    owner.m.Minimize(cost)
 
 
 def _set_multiperiod_total_cost_objective(owner) -> None:
@@ -513,11 +546,7 @@ def _set_multiperiod_total_cost_objective(owner) -> None:
                     >= owner.Q_h_by_period[n][j][u]
                     / (
                         owner.U_hu_period[n][j][u]
-                        * _chen_mean(
-                            *_heater_terminal_differences(
-                                owner, n, j, u, solved_outlet=True
-                            )
-                        )
+                        * _chen_mean(*_heater_terminal_differences(owner, n, j, u))
                     )
                 )
                 if owner.z_hu_allowed[j][u] > 0
@@ -533,11 +562,7 @@ def _set_multiperiod_total_cost_objective(owner) -> None:
                     >= owner.Q_c_by_period[n][i][u]
                     / (
                         owner.U_cu_period[n][i][u]
-                        * _chen_mean(
-                            *_cooler_terminal_differences(
-                                owner, n, i, u, solved_outlet=True
-                            )
-                        )
+                        * _chen_mean(*_cooler_terminal_differences(owner, n, i, u))
                     )
                 )
                 if owner.z_cu_allowed[i][u] > 0

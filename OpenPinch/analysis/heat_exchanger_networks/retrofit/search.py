@@ -18,6 +18,7 @@ from collections import Counter
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
+from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
@@ -39,11 +40,16 @@ from ..duty_optimisation import (
     build_duty_optimisation_request,
     build_solution_network,
     dearer_than_recorded,
+    describe_draws,
+    drawn_over_limits,
     fixed_network_structure,
+    missing_areas,
+    recorded_draws,
     verify_solution,
 )
 from ..execution.settings import configured_stage_solver, stage_solver_options
 from ..heat_pump_cost import network_with_heat_pumps
+from ..models.fixed_structure import utility_limits
 from ..utility_only import checked_given_network, is_one_sided
 from .frontier import mark_dominated
 from .heat_pump_streams import with_heat_pump_matches
@@ -404,6 +410,18 @@ def run_retrofit_search(
         if again is not None and again.design.utility_cost < base.design.utility_cost:
             base = again
         evaluator.base_utility_cost = base.design.utility_cost
+    if base is None:
+        # A plant that draws more of a utility than its limit is shown as it
+        # runs, and no step may draw more (user 2026-12-28).
+        base = evaluator.evaluate_over_limits(root)
+        if base is not None:
+            warnings.warn(
+                "the existing network cannot run within its utilities' limits: "
+                f"{describe_draws(evaluator.over_limits, evaluator.arrays)}. It is "
+                "shown as it runs, and no step offered draws more there.",
+                UserWarning,
+                stacklevel=3,
+            )
     if base is None and heat_pump is not None:
         raise ValueError(
             f"the existing network with the heat pump {heat_pump.record.machine!r} "
@@ -411,9 +429,19 @@ def run_retrofit_search(
             "serve the machine's duties at their approaches."
         )
     if base is None:
+        missing = None if heat_pump else evaluator.missing_areas(root)
+        if missing:
+            raise ValueError(
+                "the solver found no solution for the existing network at its "
+                f"installed areas: it would run with {missing}. Correct the "
+                "areas, or raise the area tolerance."
+            )
         raise ValueError(
-            "the existing network does not meet its targets at its installed "
-            "areas; check the areas or raise the area tolerance."
+            "the solver found no solution for the existing network at its "
+            "installed areas. That alone does not show that an exchanger is too "
+            "small: raise the area tolerance, or compare them with the areas "
+            "that optimise_duties(network, objective='area') gives with "
+            "max_hot_utility or max_cold_utility at the plant's own duty."
         )
     frontier = [base.design]
     beam = [base]
@@ -1113,6 +1141,10 @@ class _Evaluator:
         self.solver_options = stage_solver_options(hens, "evm", self.solver)
         self.tol = float(hens.solve_tolerance)
         self.max_parallel = supported_workers(max(1, int(hens.max_parallel)))
+        # What the existing network draws of its utilities over their limits
+        # (``evaluate_over_limits``), and the draws its own last solve found.
+        self.utility_draws: dict[tuple[str, int, int], float] = {}
+        self.over_limits: list[tuple] = []
         self.names = _existing_names(self.arrays.axis_maps, existing)
         # Each process stream's contribution, by its existing name, each
         # side apart: a zone may name a hot and a cold stream alike.
@@ -1281,6 +1313,86 @@ class _Evaluator:
             return {}
         return {} if bool(state.moves) != other else WARM_START_IPOPT_OPTIONS
 
+    def evaluate_over_limits(self, state: _State) -> _Evaluated | None:
+        """Solve ``state``'s network, a plant that cannot run within its
+        utilities' limits, at the duties it records of them or, failing that,
+        with no limit. What it then draws over a limit is that utility's limit
+        from here on. ``None`` when no limit is in its way."""
+
+        probe = SimpleNamespace(
+            solver_arrays=self.arrays,
+            N_periods=len(self.weights),
+            Q_hu_max_period=self.arrays.arrays["Q_hu_max_period"],
+            Q_cu_max_period=self.arrays.arrays["Q_cu_max_period"],
+        )
+        unlimited = {
+            (side, u, n): math.inf
+            for side, utilities, n, _most in utility_limits(probe)
+            for u in utilities
+        }
+        base = None
+        for draws in (recorded_draws(state.network, self.arrays), unlimited):
+            if base is None and unlimited and draws:
+                self.utility_draws = draws
+                base = self.evaluate(state)
+        self.utility_draws = {
+            (side, utilities[0], n): draw
+            for side, utilities, n, draw, _most in self.over_limits
+        }
+        return base if self.over_limits else None
+
+    def missing_areas(self, state: _State) -> str:
+        """The units of ``state``'s network that are too small for it to run,
+        with the m2 each lacks (``duty_optimisation.missing_areas``)."""
+
+        from ..models.fixed_structure import FixedStructureModel
+
+        settings = self.settings
+        request = build_duty_optimisation_request(
+            state.network,
+            objective="cost",
+            min_approach_temperature=settings.approach,
+            exchanger_approach_temperatures=self.machine_approaches(state.network),
+            problem_approach=settings.approach is None,
+        )
+        structure = fixed_network_structure(
+            request, self.arrays.axis_maps, hold_idle=self.hold_idle
+        )
+        spec = replace(
+            structure.spec,
+            area_tolerance=float(settings.area_tolerance),
+            utility_draws=self.utility_draws,
+        )
+        return missing_areas(
+            replace(structure, spec=spec),
+            _structural_exchangers(state.network),
+            lambda spec: FixedStructureModel(
+                name="missing-areas",
+                solver=self.solver,
+                solver_arrays=self.arrays,
+                spec=spec,
+                minimisation_goal="retrofit",
+                default_approach=settings.approach,
+                tol=self.tol,
+                solver_options=self.solver_options,
+            ),
+        )
+
+    def _utility_runs(self, structure, exchangers) -> dict[int, frozenset[int]]:
+        """The periods the existing network runs each heater and cooler in, by
+        its utility index: at rest there it would not be that network."""
+
+        periods = self.arrays.axis_maps["periods"]
+        return {
+            index: frozenset(
+                periods[str(state.period_id)]
+                for state in exchangers[position].period_states
+                if state.duty > self.tol and str(state.period_id) in periods
+            )
+            for position, (kind, index) in zip(structure.positions, structure.slots)
+            if kind == "utility"
+        }
+
     def evaluate(
         self, state: _State, *, solver_options: Mapping[str, Any] | None = None
     ) -> _Evaluated | None:
@@ -1336,6 +1448,10 @@ class _Evaluator:
                 enhanced_recovery=enhanced["recovery"],
                 enhanced_utilities=enhanced["utility"],
                 loops=_loop_links(state, structure, ids),
+                utility_draws=self.utility_draws,
+                utility_runs={}
+                if state.moves
+                else self._utility_runs(structure, exchangers),
             ),
         )
         # A move can leave a structure the model cannot build (streams
@@ -1380,6 +1496,8 @@ class _Evaluator:
             if getattr(model, "mSuccess", 0) != 1:
                 self._failed()
                 return None
+            if not state.moves:
+                self.over_limits = drawn_over_limits(structure, model)
             results = dict(zip(ids, structure.results(model), strict=True))
             solved = _with_owned_areas(
                 build_solution_network(request, structure, model, self.arrays),
@@ -1595,6 +1713,7 @@ class _Evaluator:
                     recovery_areas={},
                     utility_areas={},
                     loops=_loop_links(state, structure, ids),
+                    utility_draws=self.utility_draws,
                 ),
                 minimisation_goal="utility cost",
                 default_approach=self.settings.approach,

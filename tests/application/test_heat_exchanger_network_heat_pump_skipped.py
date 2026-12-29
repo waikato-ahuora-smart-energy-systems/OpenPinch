@@ -62,3 +62,26 @@ def test_a_multiplier_whose_target_fails_is_skipped_with_a_warning(monkeypatch):
 
     with_pump = [o.network for o in design.top(1000) if o.network.heat_pumps]
     assert {n.summary_metrics["dt_cont_multiplier"] for n in with_pump} == {1.0, 1.5}
+
+
+def test_a_case_refused_as_input_is_skipped_with_a_warning(monkeypatch):
+    # J6 lost the design without a machine too, when the machine's streams
+    # were refused as input.
+    def refused(problem, _multiplier, **_arguments):
+        source = basic_source()
+        source["streams"][0]["heat_flow"] = float("inf")
+        return PinchProblem(source=source, project_name="basic").target()
+
+    monkeypatch.setattr(heat_pump_design, "heat_pump_design_case", refused)
+    problem = PinchProblem(source=basic_source(), project_name="basic")
+
+    with pytest.warns(UserWarning, match="No heat pump network.*Input validation"):
+        design = problem.design.heat_exchanger_network(
+            heat_pump={"load": {"fraction": 1.0}},
+            dt_cont_multipliers=[1.0],
+            width=0,
+            depth=0,
+            max_parallel=1,
+        )
+
+    assert not design.selected_network.heat_pumps

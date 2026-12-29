@@ -10,9 +10,6 @@ from hypothesis import strategies as st
 from OpenPinch.analysis.heat_exchanger_networks.extraction.service import (
     extract_heat_exchanger_network,
 )
-from OpenPinch.analysis.heat_exchanger_networks.models._base.approach import (
-    _utility_outlet_temperature_contribution,
-)
 from OpenPinch.analysis.heat_exchanger_networks.models._base.piecewise import (
     _utility_cost_expression,
 )
@@ -234,11 +231,8 @@ def test_segmented_utility_arrays_and_cost_profile_use_local_prices_exactly():
 
     assert arrays.arrays["hot_utility_parent_segmented"].tolist() == [True]
     np.testing.assert_allclose(profile.prices, [20.0, 80.0])
-    np.testing.assert_allclose(profile.cumulative_costs, [0.0, 1000.0, 9000.0])
-    assert profile.cost_at_heat(25.0) == pytest.approx(500.0)
-    assert profile.cost_at_heat(50.0) == pytest.approx(1000.0)
-    assert profile.cost_at_heat(75.0) == pytest.approx(3000.0)
-    assert profile.cost_at_heat(150.0) == pytest.approx(9000.0)
+    # Its parent holds their mean: (50 x 20 + 100 x 80) / 150.
+    assert arrays.arrays["hu_cost_period"][0, 0] == pytest.approx(60.0)
 
 
 def test_segmented_utility_dt_cont_tensors_and_boundary_mapping_are_local():
@@ -279,17 +273,6 @@ def test_segmented_utility_dt_cont_tensors_and_boundary_mapping_are_local():
     assert cold_profile.temperature_contribution_at_heat(75.0) == pytest.approx(0.3)
 
 
-def test_flat_utility_dt_cont_keeps_scalar_contribution():
-    arrays = problem_to_solver_arrays(_segmented_problem(), 10.0)
-    model = StageWiseModel.__new__(StageWiseModel)
-    model.solver_arrays = arrays
-    model.T_hu_cont_period = arrays.arrays["T_hu_cont_period"]
-    model.T_cu_cont_period = arrays.arrays["T_cu_cont_period"]
-
-    assert _utility_outlet_temperature_contribution(model, "hot", 0, 0, 0, 25.0) == 5.0
-    assert _utility_outlet_temperature_contribution(model, "cold", 0, 0, 0, 25.0) == 5.0
-
-
 @pytest.mark.synthesis
 @pytest.mark.skipif("not _highs_available()", reason="needs highspy")
 def test_segmented_utility_dt_cont_mapping_is_built_into_stagewise_constraints():
@@ -318,9 +301,6 @@ def test_segmented_utility_dt_cont_mapping_is_built_into_stagewise_constraints()
         tol=1e-3,
     )
 
-    # Inlet contributions are [period][utility].
-    assert model.T_hu_in_cont_by_period == [[0.2]]
-    assert model.T_cu_in_cont_by_period == [[0.7]]
     # Verification bounds every terminal by the least segment contribution.
     assert model.dT_hu_min_period == [
         [[0.2 + value for value in model.T_c_cont_period[0]]]
@@ -328,66 +308,24 @@ def test_segmented_utility_dt_cont_mapping_is_built_into_stagewise_constraints()
     assert model.dT_cu_min_period == [
         [[value + 0.3] for value in model.T_h_cont_period[0]]
     ]
-    assert len(model.T_hu_out_cont_by_period) == 1
-    assert len(model.T_cu_out_cont_by_period) == 1
-    assert len(model.T_hu_solved_out_by_period) == 1
-    assert len(model.T_cu_solved_out_by_period) == 1
-    contribution_mappings = [
-        mapping
-        for mapping in model._piecewise_active_mappings
-        if "segment_index_at_heat" in mapping
-    ]
-    assert len(contribution_mappings) == 2
-    assert contribution_mappings[0]["segment_index_at_heat"](50.0) == 1
-    assert contribution_mappings[1]["segment_index_at_heat"](50.0) == 0
 
 
-@seed(20260715)
-@given(
-    st.floats(min_value=1.0, max_value=100.0, allow_nan=False),
-    st.floats(min_value=1.0, max_value=100.0, allow_nan=False),
-    # A negative price is a credit for exported steam.
-    st.floats(min_value=-500.0, max_value=500.0, allow_nan=False),
-    st.floats(min_value=-500.0, max_value=500.0, allow_nan=False),
-)
-@settings(max_examples=30)
-def test_piecewise_utility_cost_conserves_full_segment_cost(
-    first_duty,
-    second_duty,
-    first_price,
-    second_price,
-):
-    profile = PiecewiseThermalProfile(
-        identities=("HU.S1", "HU.S2"),
-        temperatures_in=np.array([500.0, 450.0]),
-        temperatures_out=np.array([450.0, 400.0]),
-        duties=np.array([first_duty, second_duty]),
-        heat_capacity_flowrates=np.array([first_duty / 50.0, second_duty / 50.0]),
-        heat_transfer_coefficients=np.array([1.0, 1.0]),
-        prices=np.array([first_price, second_price]),
+def test_a_segmented_utility_costs_a_design_its_mean_price():
+    # 50 kW at 30 and 100 kW at 90 $/kW/y mean 70: 75 kW cost 5,250 $/y.
+    arrays = problem_to_solver_arrays(
+        _segmented_problem(segmented_cold_utility=True), 10.0
     )
-
-    expected = first_price * first_duty + second_price * second_duty
-    assert profile.cost_at_heat(profile.total_duty) == pytest.approx(expected)
-
-
-def test_a_segmented_credit_bounds_the_cost_by_its_least_and_largest():
-    # Steam raised at a credit of 30 then 90 $/kW/y over 50 and 100 kW: its
-    # cost runs from 0 down to -(50 x 30 + 100 x 90) = -10,500 $/y.
-    pytest.importorskip("pyomo.environ")
-    problem = _segmented_problem(segmented_cold_utility=True)
-    arrays = problem_to_solver_arrays(problem, 10.0)
-    arrays.arrays["cold_utility_segment_price_period"][0, 0] = [-30.0, -90.0]
     model = SimpleNamespace(
         m=PyomoModel(),
         solver="ipopt",
         solver_arrays=arrays,
+        cu_cost_period=arrays.arrays["cu_cost_period"],
         _piecewise_active_mappings=[],
     )
 
-    cost = _utility_cost_expression(model, "cold", 0, 150.0, utility=0)
+    cost = _utility_cost_expression(model, "cold", 0, 75.0, utility=0)
 
-    assert cost.bounds == pytest.approx((-10_500.0, 0.0))
+    assert cost == pytest.approx(5_250.0)
 
 
 def test_multiperiod_segmented_utility_cost_profiles_keep_stable_identities():
@@ -462,8 +400,10 @@ def test_multiperiod_segmented_utility_cost_profiles_keep_stable_identities():
     assert profiles[0].identities == profiles[1].identities
     np.testing.assert_allclose(profiles[0].cumulative_duties, [0.0, 50.0, 150.0])
     np.testing.assert_allclose(profiles[1].cumulative_duties, [0.0, 100.0, 200.0])
-    assert profiles[0].cost_at_heat(75.0) == pytest.approx(3000.0)
-    assert profiles[1].cost_at_heat(150.0) == pytest.approx(5000.0)
+    # Each period's mean price follows its own segments' duties.
+    assert arrays.arrays["hu_cost_period"][:, 0] == pytest.approx(
+        [float(p.prices @ p.duties / p.total_duty) for p in profiles]
+    )
     np.testing.assert_allclose(profiles[0].temperature_contributions, [0.2, 0.8])
     np.testing.assert_allclose(profiles[1].temperature_contributions, [0.6, 0.3])
     assert profiles[0].temperature_contribution_at_heat(50.0) == pytest.approx(0.8)
@@ -1006,11 +946,13 @@ def test_couenne_utility_exchanger_uses_segment_area_contributions():
 @pytest.mark.parametrize(
     ("cold_second_duty", "expected_load", "expected_cost", "expected_segments"),
     [
-        (150.0, 50.0, 1000.0, 1),
-        (175.0, 75.0, 3000.0, 2),
+        (150.0, 50.0, 3000.0, 2),
+        (175.0, 75.0, 4500.0, 2),
+        # More than the 150 kW of its profile: only its flow grows.
+        (275.0, 175.0, 10500.0, 2),
     ],
 )
-def test_couenne_segmented_hot_utility_uses_exact_traversed_segment_cost(
+def test_couenne_segmented_hot_utility_runs_through_its_whole_range(
     cold_second_duty,
     expected_load,
     expected_cost,
@@ -1042,9 +984,6 @@ def test_couenne_segmented_hot_utility_uses_exact_traversed_segment_cost(
     assert model.mSuccess == 1
     assert model.Q_hu_total_by_period[0] == pytest.approx(expected_load)
     assert model.hu_cost_total == pytest.approx(expected_cost)
-    assert model.hu_cost_total != pytest.approx(
-        model.hu_cost_period[0][0] * model.Q_hu_total_by_period[0]
-    )
     contributions = model.segment_area_hu_contributions_by_period[0][0][0]
     assert contributions
     assert len({item.hot_segment_identity for item in contributions}) == (
@@ -1054,7 +993,7 @@ def test_couenne_segmented_hot_utility_uses_exact_traversed_segment_cost(
 
 @pytest.mark.solver
 @pytest.mark.skipif("not _binary_available('couenne')", reason="needs couenne")
-def test_couenne_segmented_cold_utility_uses_exact_traversed_segment_cost():
+def test_couenne_segmented_cold_utility_runs_through_its_whole_range():
     model = StageWiseModel(
         name="segmented-priced-cold-utility",
         framework="TDM",
@@ -1080,18 +1019,14 @@ def test_couenne_segmented_cold_utility_uses_exact_traversed_segment_cost():
 
     assert model.mSuccess == 1
     assert model.Q_cu_total_by_period[0] == pytest.approx(50.0)
-    assert model.cu_cost_total == pytest.approx(1500.0)
-    assert model.cu_cost_total != pytest.approx(
-        model.cu_cost_period[0][0] * model.Q_cu_total_by_period[0]
-    )
+    assert model.cu_cost_total == pytest.approx(3500.0)
     contributions = model.segment_area_cu_contributions_by_period[0][0][0]
-    assert contributions
-    # The 50 kW exactly fills the first segment, so the solve may end a
-    # feasibility sliver (about 4e-6 kW) into the second; that is not a
-    # traversed segment.
-    assert {
-        item.cold_segment_identity for item in contributions if item.duty > 1e-3
-    } == {model.solver_arrays.stream_identities["cold_utility_segments"][0]}
+    # Each kW is a third in its first segment and two thirds in its second.
+    duties = {}
+    for item in contributions:
+        key = item.cold_segment_identity
+        duties[key] = duties.get(key, 0.0) + item.duty
+    assert sorted(duties.values()) == pytest.approx([50.0 / 3, 100.0 / 3])
 
 
 @pytest.mark.solver
@@ -1126,7 +1061,7 @@ def test_ipopt_segmented_utility_cost_stabilises_or_reports_guidance():
         assert "use Couenne or HiGHS" in model.solver_run.failure_reason
     elif model.solver_run.converged:
         assert model.Q_hu_total_by_period[0] == pytest.approx(50.0)
-        assert model.hu_cost_total == pytest.approx(1000.0)
+        assert model.hu_cost_total == pytest.approx(3000.0)
 
 
 @pytest.mark.solver
@@ -1647,39 +1582,28 @@ def _problem_with_an_idle_segmented_oil() -> PinchProblem:
     )
 
 
-def test_a_segmented_utility_the_target_leaves_unused_is_left_out():
-    # A design could use a part of its range where the target, which returns
-    # it at its outlet, could not (answer S11.3 of 2026-12-27: whole range).
+def test_a_segmented_utility_the_target_leaves_unused_is_offered_to_a_design():
+    # As a one-line utility is: it runs through its whole range in a design
+    # too (answer S11.3 of 2026-12-27), so no part of it is cheaper than the
+    # target takes it for.
     problem = _problem_with_an_idle_segmented_oil()
     problem.target.direct_heat_integration()
 
     arrays = problem_to_solver_arrays(problem, 10.0)
 
-    assert list(arrays.axis_maps["hot_utilities"]) == ["Hot Utility.HPS"]
-
-
-def test_a_segmented_utility_no_period_uses_is_left_out_of_a_design_over_all():
-    # A target of one period leaves the other's duties as they were given, so
-    # the oil's own say nothing of the periods not targeted last.
-    source = _problem_with_an_idle_segmented_oil().to_problem_json()
-    source["options"] = {"PROBLEM_PERIOD_IDS": ["a", "b"]}
-    source["streams"][1]["heat_flow"] = {"values": [2280.0, 2300.0], "unit": "kW"}
-    problem = PinchProblem(source, project_name="P")
-    problem.target.direct_heat_integration(period_id="a")
-
-    arrays = problem_to_solver_arrays(problem, 10.0)
-
-    assert list(arrays.axis_maps["hot_utilities"]) == ["Hot Utility.HPS"]
+    assert list(arrays.axis_maps["hot_utilities"]) == [
+        "Hot Utility.HPS",
+        "Hot Utility.OIL",
+    ]
 
 
 def test_an_idle_segmented_utility_keeps_its_price_film_and_shape():
     # They are weighted by the segments' duties, which are all zero here: at
     # 0 $/kW it would have been free, and its area at a film of 0 unknown.
-    # A network at hand that runs on the oil keeps it (``keep``).
     problem = _problem_with_an_idle_segmented_oil()
     problem.target.direct_heat_integration()
 
-    arrays = problem_to_solver_arrays(problem, 10.0, keep={"OIL"})
+    arrays = problem_to_solver_arrays(problem, 10.0)
 
     oil = arrays.axis_maps["hot_utilities"]["Hot Utility.OIL"]
     steam = arrays.axis_maps["hot_utilities"]["Hot Utility.HPS"]

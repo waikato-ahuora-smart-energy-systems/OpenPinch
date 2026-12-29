@@ -226,7 +226,7 @@ def test_a_given_utility_taken_out_as_idle_still_holds_the_default(monkeypatch):
         q_u=[[0.0] * len(structure.spec.utilities)],
         _at_least=lambda most, _duties: held.append(most),
     )
-    monkeypatch.setattr(equations, "stream_off", lambda *_args: False)
+    monkeypatch.setattr(equations, "utility_off", lambda *_args: False)
 
     equations._default_utility_limits(owner)
 

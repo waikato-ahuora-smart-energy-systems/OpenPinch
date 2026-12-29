@@ -480,6 +480,7 @@ class LocalSynthesisExecutor:
             taken=None
             if parent_problem is not None or task.method in _PINCH_DESIGN_METHODS
             else task.settings.get("default_utilities", {}),
+            chilled=task.settings.get("chillers"),
             keep={
                 *task.settings.get("default_utilities", ()),
                 *(
@@ -1001,10 +1002,10 @@ def _unsolved_outcome(
     that as ``diagnostics["evolution_skipped"]`` so results assembly warns.
     """
 
-    reason = getattr(
-        internal_problem,
-        "solution_failure_reason",
-        "solver did not return a successful heat exchanger network model",
+    reason = (
+        getattr(internal_problem, "solution_failure_reason", None)
+        or getattr(getattr(solved, "solver_run", None), "failure_reason", None)
+        or "solver did not return a successful heat exchanger network model"
     )
     outcome = _failed_task_outcome(task, reason)
     if getattr(solved, "evolution_skipped", False):

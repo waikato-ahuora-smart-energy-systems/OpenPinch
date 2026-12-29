@@ -7,10 +7,6 @@ import numpy as np
 from ...solver import backend
 from . import approach as _approach
 from . import values as _values
-from .utility_axis import (
-    _utility_count,
-    _utility_is_segmented,
-)
 
 
 def _register_piecewise_mapping(model, mapping) -> None:
@@ -19,16 +15,8 @@ def _register_piecewise_mapping(model, mapping) -> None:
 
 
 def _a_utility_pays(model) -> bool:
-    """Whether a utility, or a segment of one, has a negative price, so a
-    cost can be negative."""
-    arrays = getattr(getattr(model, "solver_arrays", None), "arrays", {})
-    prices = [
-        *(getattr(model, name, ()) for name in ("hu_cost_period", "cu_cost_period")),
-        *(
-            arrays.get(f"{side}_utility_segment_price_period", ())
-            for side in ("hot", "cold")
-        ),
-    ]
+    """Whether a utility has a negative price, so a cost can be negative."""
+    prices = (getattr(model, name, ()) for name in ("hu_cost_period", "cu_cost_period"))
     return any(bool(np.any(np.asarray(values) < 0.0)) for values in prices)
 
 
@@ -40,49 +28,14 @@ def _utility_cost_expression(
     *,
     utility: int,
 ):
-    """Return the flat or exact piecewise cost expression of one utility."""
+    """One utility's duty at its price; a segmented one's is its mean price,
+    for it runs through its whole range."""
     price_attr = "hu_cost_period" if side == "hot" else "cu_cost_period"
-    if not _utility_is_segmented(model, side, utility):
-        if hasattr(model, price_attr):
-            price = getattr(model, price_attr)[period_index][utility]
-        else:
-            price = getattr(model, "hu_cost" if side == "hot" else "cu_cost")[utility]
-        return price * heat_duty
-
-    from ...solver.piecewise import (
-        add_piecewise_cost_mapping,
-        profile_from_solver_arrays,
-    )
-
-    profile = profile_from_solver_arrays(
-        model.solver_arrays,
-        side=f"{side}_utility",
-        parent_index=utility,
-        period_index=period_index,
-    )
-    coordinate = model.m.Var(
-        value=0.0,
-        lb=0.0,
-        ub=profile.total_duty,
-    )
-    # A credit's cumulative cost falls, so its least need not be the first.
-    cost = model.m.Var(
-        value=0.0,
-        lb=float(min(profile.cumulative_costs)),
-        ub=float(max(profile.cumulative_costs)),
-    )
-    model.m.Equation(coordinate == heat_duty)
-    _register_piecewise_mapping(
-        model,
-        add_piecewise_cost_mapping(
-            model.m,
-            coordinate,
-            cost,
-            profile,
-            integer_capable=model.solver in backend.INTEGER_SOLVERS,
-        ),
-    )
-    return cost
+    if hasattr(model, price_attr):
+        price = getattr(model, price_attr)[period_index][utility]
+    else:
+        price = getattr(model, "hu_cost" if side == "hot" else "cu_cost")[utility]
+    return price * heat_duty
 
 
 def _utility_cost_value(
@@ -99,25 +52,7 @@ def _utility_cost_value(
 
     price_attr = "hu_cost_period" if side == "hot" else "cu_cost_period"
     price = float(getattr(model, price_attr)[period_index][utility])
-    if not _utility_is_segmented(model, side, utility):
-        return utility_cost(heat_duty, price=price)
-
-    from ...solver.piecewise import profile_from_solver_arrays
-
-    profile = profile_from_solver_arrays(
-        model.solver_arrays,
-        side=f"{side}_utility",
-        parent_index=utility,
-        period_index=period_index,
-    )
-    try:
-        return utility_cost(
-            heat_duty, price=price, profile=profile, tolerance=model.tol
-        )
-    except ValueError as exc:
-        raise ValueError(
-            f"Solved {side} utility duty exceeds its segmented profile capacity."
-        ) from exc
+    return utility_cost(heat_duty, price=price)
 
 
 def _update_piecewise_active_segments(model) -> bool:
@@ -135,10 +70,7 @@ def _update_piecewise_active_segments(model) -> bool:
         if mapping.get("held"):
             continue
         coordinate = _values._solver_value(model, mapping["heat_coordinate"])
-        segment_index_at_heat = mapping.get(
-            "segment_index_at_heat",
-            mapping["profile"].segment_index_at_heat,
-        )
+        segment_index_at_heat = mapping["profile"].segment_index_at_heat
         next_segment = segment_index_at_heat(coordinate)
         active_segment = mapping["active_segment"]
         if next_segment == active_segment:
@@ -148,8 +80,8 @@ def _update_piecewise_active_segments(model) -> bool:
             heats = mapping["profile"].cumulative_duties
             held_segment = active_segment
             if abs(next_segment - active_segment) == 1:
-                # The mapping's own rule says which segment the kink
-                # between the two belongs to.
+                # The profile's rule says which segment the kink between the
+                # two belongs to.
                 held_segment = segment_index_at_heat(
                     float(heats[max(next_segment, active_segment)])
                 )
@@ -168,14 +100,18 @@ def _update_piecewise_active_segments(model) -> bool:
     return changed
 
 
-def _hold_within(coordinate, lower: float, upper: float) -> None:
-    """Bound ``coordinate`` to ``[lower, upper]`` within the bounds it has.
+def start_active_segments(model) -> None:
+    """Move each relaxed mapping to the segment its heat's value lies in."""
+    for mapping in model._piecewise_active_mappings:
+        heat = _values._solver_value(model, mapping["heat_coordinate"])
+        segment = mapping["profile"].segment_index_at_heat(heat)
+        for index, selector in enumerate(mapping["selectors"]):
+            _values._set_value(model, selector, 1.0 if index == segment else 0.0)
+        mapping["active_segment"] = segment
 
-    A segmented utility's temperature and contribution mappings share one
-    heat coordinate, and at a kink each rule may hold it on its own side:
-    the intersection, the kink, satisfies both, where the later hold alone
-    would undo the earlier (review finding 76, the P1 point on #512).
-    """
+
+def _hold_within(coordinate, lower: float, upper: float) -> None:
+    """Bound ``coordinate`` to ``[lower, upper]`` within the bounds it has."""
     if coordinate.lb is not None:
         lower = max(lower, float(coordinate.lb))
     if coordinate.ub is not None:
@@ -191,8 +127,6 @@ def _set_piecewise_stage_heat_coordinates(model) -> None:
         model._segmented_cold_parents = np.zeros(model.J, dtype=bool)
         return
     arrays = model.solver_arrays.arrays
-    _set_segmented_utility_capacity_constraints(model)
-    _set_piecewise_utility_outlet_states(model)
     # Imported here: free_streams reads this module's helpers.
     from .._stagewise import free_streams as _free
 
@@ -233,7 +167,7 @@ def _set_piecewise_stage_heat_coordinates(model) -> None:
     ]
     for n in range(model.N_periods):
         for i in range(model.I):
-            if not model._segmented_hot_parents[i]:
+            if not _hot_parent_segmented(model, i, n):
                 continue
             if (
                 hasattr(model, "z_i_active_period")
@@ -308,7 +242,7 @@ def _set_piecewise_stage_heat_coordinates(model) -> None:
             )
 
         for j in range(model.J):
-            if not model._segmented_cold_parents[j]:
+            if not _cold_parent_segmented(model, j, n):
                 continue
             if (
                 hasattr(model, "z_j_active_period")
@@ -379,156 +313,30 @@ def _set_piecewise_stage_heat_coordinates(model) -> None:
             )
 
 
-def _set_segmented_utility_capacity_constraints(model) -> None:
-    """Bound selected utility load by each explicit ordered profile."""
-    from ...solver.piecewise import profile_from_solver_arrays
-
-    for n in range(model.N_periods):
-        for side, loads in (
-            ("hot", model.Q_h_by_period[n]),
-            ("cold", model.Q_c_by_period[n]),
-        ):
-            for u in range(_utility_count(model, side)):
-                if not _utility_is_segmented(model, side, u):
-                    continue
-                profile = profile_from_solver_arrays(
-                    model.solver_arrays,
-                    side=f"{side}_utility",
-                    parent_index=u,
-                    period_index=n,
-                )
-                model.m.Equation(sum(load[u] for load in loads) <= profile.total_duty)
+def _hot_parent_segmented(model, index: int, period: int | None = None) -> bool:
+    """Whether hot stream ``index`` is modelled on its heat curve; in a
+    ``period`` it is off in, it has none, as a stream of one line."""
+    return bool(
+        getattr(model, "_segmented_hot_parents", [False] * model.I)[index]
+    ) and not (period is not None and _off(model, "hot", period, index))
 
 
-def _set_piecewise_utility_outlet_states(model) -> None:
-    """Map each utility's duty to its outlet temperature and local ``dt_cont``.
-
-    The outlet states are indexed ``[period][utility][match]``: a segmented
-    utility's outlet follows the duty of that one heater or cooler.
-    """
-    from ...solver.piecewise import (
-        add_piecewise_temperature_contribution_mapping,
-        add_piecewise_temperature_mapping,
-        profile_from_solver_arrays,
-    )
-
-    for side in ("hot", "cold"):
-        prefix = f"T_{side[0]}u"
-        setattr(model, f"{prefix}_solved_out_by_period", [])
-        setattr(model, f"{prefix}_out_cont_by_period", [])
-        setattr(model, f"{prefix}_in_cont_by_period", [])
-    for n in range(model.N_periods):
-        for side, loads in (
-            ("hot", model.Q_h_by_period[n]),
-            ("cold", model.Q_c_by_period[n]),
-        ):
-            prefix = f"T_{side[0]}u"
-            solved_by_utility = []
-            contributions_by_utility = []
-            inlet_by_utility = []
-            for u in range(_utility_count(model, side)):
-                scalar_contribution = float(
-                    model.T_hu_cont_period[n][u]
-                    if side == "hot"
-                    else model.T_cu_cont_period[n][u]
-                )
-                solved_outlets = []
-                outlet_contributions = []
-                solved_by_utility.append(solved_outlets)
-                contributions_by_utility.append(outlet_contributions)
-                if not _utility_is_segmented(model, side, u):
-                    inlet_by_utility.append(scalar_contribution)
-                    for _load in loads:
-                        solved_outlets.append(
-                            model.T_hu_out_period[n][u]
-                            if side == "hot"
-                            else model.T_cu_out_period[n][u]
-                        )
-                        outlet_contributions.append(scalar_contribution)
-                    continue
-
-                profile = profile_from_solver_arrays(
-                    model.solver_arrays,
-                    side=f"{side}_utility",
-                    parent_index=u,
-                    period_index=n,
-                )
-                inlet_by_utility.append(float(profile.temperature_contributions[0]))
-                for match_index, load in enumerate(loads):
-                    matched_duty = (
-                        model.Qtot_sc_period[n][match_index]
-                        if side == "hot"
-                        else model.Qtot_sh_period[n][match_index]
-                    )
-                    initial_duty = min(matched_duty / 2.0, profile.total_duty)
-                    coordinate = model.m.Var(
-                        value=initial_duty,
-                        lb=0.0,
-                        ub=profile.total_duty,
-                    )
-                    model.m.Equation(coordinate == load[u])
-                    solved_outlet = model.m.Var(
-                        value=profile.temperature_at_heat(initial_duty),
-                        lb=float(
-                            min(
-                                profile.temperatures_in.min(),
-                                profile.temperatures_out.min(),
-                            )
-                        ),
-                        ub=float(
-                            max(
-                                profile.temperatures_in.max(),
-                                profile.temperatures_out.max(),
-                            )
-                        ),
-                    )
-                    contribution_values = profile.temperature_contributions
-                    outlet_contribution = model.m.Var(
-                        value=profile.temperature_contribution_at_heat(initial_duty),
-                        lb=float(contribution_values.min()),
-                        ub=float(contribution_values.max()),
-                    )
-                    temperature_segment = profile.segment_index_at_heat(initial_duty)
-                    contribution_segment = profile.contribution_index_at_heat(
-                        initial_duty
-                    )
-                    _register_piecewise_mapping(
-                        model,
-                        add_piecewise_temperature_mapping(
-                            model.m,
-                            coordinate,
-                            solved_outlet,
-                            profile,
-                            integer_capable=model.solver in backend.INTEGER_SOLVERS,
-                            initial_segment=temperature_segment,
-                        ),
-                    )
-                    _register_piecewise_mapping(
-                        model,
-                        add_piecewise_temperature_contribution_mapping(
-                            model.m,
-                            coordinate,
-                            outlet_contribution,
-                            profile,
-                            integer_capable=model.solver in backend.INTEGER_SOLVERS,
-                            initial_segment=contribution_segment,
-                        ),
-                    )
-                    solved_outlets.append(solved_outlet)
-                    outlet_contributions.append(outlet_contribution)
-            getattr(model, f"{prefix}_solved_out_by_period").append(solved_by_utility)
-            getattr(model, f"{prefix}_out_cont_by_period").append(
-                contributions_by_utility
-            )
-            getattr(model, f"{prefix}_in_cont_by_period").append(inlet_by_utility)
+def _cold_parent_segmented(model, index: int, period: int | None = None) -> bool:
+    """``_hot_parent_segmented`` for a cold stream."""
+    return bool(
+        getattr(model, "_segmented_cold_parents", [False] * model.J)[index]
+    ) and not (period is not None and _off(model, "cold", period, index))
 
 
-def _hot_parent_segmented(model, index: int) -> bool:
-    return bool(getattr(model, "_segmented_hot_parents", [False] * model.I)[index])
+def _off(model, side: str, period: int, index: int) -> bool:
+    """Whether a stream carries no heat in ``period``."""
+    # Imported here: the solver's piecewise module reads this package.
+    from ...solver.piecewise import carries_heat
 
-
-def _cold_parent_segmented(model, index: int) -> bool:
-    return bool(getattr(model, "_segmented_cold_parents", [False] * model.J)[index])
+    arrays = getattr(model, "solver_arrays", None)
+    if arrays is None or f"{side}_segment_duty_period" not in arrays.arrays:
+        return False
+    return not carries_heat(arrays, side, index, period)
 
 
 def _solver_parent_is_segmented(model, side: str, index: int) -> bool:
@@ -549,6 +357,8 @@ def _parent_profile_duty(
 ) -> float:
     if not _solver_parent_is_segmented(model, side, parent_index):
         return abs(supply_temperature - target_temperature) * aggregate_cp
+    if _off(model, side, period_index, parent_index):
+        return 0.0
     from ...solver.piecewise import profile_from_solver_arrays
 
     return (
@@ -641,7 +451,7 @@ def _set_piecewise_match_outlet_equations(model) -> None:
             hot_profile = (
                 # A free tail's runs on past its target (R12).
                 _free.stream_profile(model, "hot", n, i)
-                if _hot_parent_segmented(model, i)
+                if _hot_parent_segmented(model, i, n)
                 and _free.tail(model, "hot", i) is not None
                 else profile_from_solver_arrays(
                     model.solver_arrays,
@@ -649,14 +459,14 @@ def _set_piecewise_match_outlet_equations(model) -> None:
                     parent_index=i,
                     period_index=n,
                 ).clipped(model.T_h_in_period[n][i], model.T_h_out_period[n][i])
-                if _hot_parent_segmented(model, i)
+                if _hot_parent_segmented(model, i, n)
                 else None
             )
             for j in range(model.J):
                 cold_profile = (
                     # A free tail's runs on past its target (R12 step 4).
                     _free.stream_profile(model, "cold", n, j)
-                    if _cold_parent_segmented(model, j)
+                    if _cold_parent_segmented(model, j, n)
                     and _free.tail(model, "cold", j) is not None
                     else profile_from_solver_arrays(
                         model.solver_arrays,
@@ -664,7 +474,7 @@ def _set_piecewise_match_outlet_equations(model) -> None:
                         parent_index=j,
                         period_index=n,
                     ).clipped(model.T_c_in_period[n][j], model.T_c_out_period[n][j])
-                    if _cold_parent_segmented(model, j)
+                    if _cold_parent_segmented(model, j, n)
                     else None
                 )
                 for k in range(model.S):

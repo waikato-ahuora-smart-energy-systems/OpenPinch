@@ -436,6 +436,8 @@ def solve_pyomo_model(
             objective_value = optional_float(
                 pyomo.value(model.objective, exception=False)
             )
+            if objective_value is not None:
+                objective_value *= getattr(model, "objective_unit", 1.0)
     except Exception as exc:  # Pyomo and solver exceptions become task metadata.
         failure_reason = str(exc) or exc.__class__.__name__
 

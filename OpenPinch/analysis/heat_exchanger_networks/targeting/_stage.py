@@ -25,7 +25,7 @@ from ..results.assembly import (
     demote_infeasible_outcomes,
 )
 from ..results.record import admit
-from ..solver.arrays import default_duties_of
+from ..solver.arrays import chiller_duties_of, default_duties_of
 from .topology import (
     canonical_stage_count,
     canonical_topology_restrictions,
@@ -109,11 +109,17 @@ def with_default_utilities(
 
     A task offers a default beside the given utilities where its own target
     puts duty on it. A seed may run on one its target does not need: a site
-    network on the default one of its processes takes. It may keep that duty.
+    network on the default one of its processes takes. It may keep that duty,
+    and its chillers' beside a cooler with a limit (the setting ``chillers``).
     """
 
     def told(task):
         network = seed_networks[task.seed_network_index]
+        chilled = chiller_duties_of(problem, network)
+        if chilled:
+            task = task.model_copy(
+                update={"settings": task.settings | {"chillers": chilled}}
+            )
         used = default_duties_of(problem, network)
         if not used:
             return task

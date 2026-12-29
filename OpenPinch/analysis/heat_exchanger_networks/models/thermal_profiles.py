@@ -182,12 +182,6 @@ class ThermalProfile:
 
         return self._weighted(self.cp, temperature, smooth=smooth)
 
-    def cost(self, temperature, *, smooth: bool = True):
-        """Utility cost from supply to ``temperature`` (price times heat)."""
-
-        rates = tuple(p * c for p, c in zip(self.price, self.cp))
-        return self._weighted(rates, temperature, smooth=smooth)
-
     def _weighted(self, rates: Sequence[float], temperature, *, smooth: bool):
         if isinstance(temperature, int | float | np.floating):
             return self._exact(rates, float(temperature))

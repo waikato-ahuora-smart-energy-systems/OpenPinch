@@ -50,11 +50,7 @@ from ...domain.enums import HeatExchangerKind, HeatPumpAndRefrigerationCycle
 from ...domain.heat_exchanger_network import FreeHeatPumpRecord
 from ...domain.value import Value
 from .._problem.arguments import temporary_zone_configuration
-from .case_derivation import (
-    _OFF_SEGMENTED_DUTY,
-    heat_pump_stream_records,
-    level_spanning,
-)
+from .case_derivation import heat_pump_stream_records, level_spanning
 from .heat_pump_design import (
     HeatPumpDesignCase,
     _most_exchangers,
@@ -1020,11 +1016,8 @@ def _spread(model: LocalLevelsModel, temperature_range: float) -> float:
 
 def _runs(heats) -> list[bool]:
     """Whether a machine's stream of ``heats`` (kW, one per period) runs in
-    each period. A segmented one holds ``_OFF_SEGMENTED_DUTY``, or less on a
-    trimmed machine, in a period it is off in, and more in the others."""
-    token = _OFF_SEGMENTED_DUTY * (1.0 + 1e-6)
-    floor = token if max(heats) > token else tol
-    return [heat > floor for heat in heats]
+    each period."""
+    return [heat > tol for heat in heats]
 
 
 def _side_levels(keys, spans, sides, marks):

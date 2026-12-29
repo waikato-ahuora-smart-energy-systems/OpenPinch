@@ -640,9 +640,9 @@ def test_a_seed_match_the_placement_leaves_idle_stays_in_use():
     assert _value(internal.case.z[h1][0][1]) == pytest.approx(1.0)
 
 
-def test_two_heaters_at_one_stream_end_split_the_stream():
-    """LPS and HPS share C1's end in parallel, each on its duty's share of
-    C1's flow over the whole end span, as the model sized them."""
+def test_two_heaters_at_one_stream_end_stand_one_after_the_other():
+    """C1 (1 kW/K) meets LPS first, 100 to 110 degC, then HPS, 110 to 130,
+    each with its whole flow, as the model sized them."""
     from OpenPinch.analysis.heat_exchanger_networks.extraction.service import (
         extract_heat_exchanger_network,
     )
@@ -682,10 +682,13 @@ def test_two_heaters_at_one_stream_end_split_the_stream():
         for exchanger in network.exchangers
         if exchanger.kind is HeatExchangerKind.HOT_UTILITY
     }
-    for name, share in (("Hot Utility.LPS", 1 / 3), ("Hot Utility.HPS", 2 / 3)):
-        assert heaters[name].sink_split_fraction == pytest.approx(share, rel=1e-6)
-        assert heaters[name].sink_inlet_temperature == pytest.approx(100.0 + 273.15)
-        assert heaters[name].sink_outlet_temperature == pytest.approx(130.0 + 273.15)
+    for name, enters, leaves in (
+        ("Hot Utility.LPS", 100.0, 110.0),
+        ("Hot Utility.HPS", 110.0, 130.0),
+    ):
+        assert heaters[name].sink_split_fraction is None
+        assert heaters[name].sink_inlet_temperature == pytest.approx(enters + 273.15)
+        assert heaters[name].sink_outlet_temperature == pytest.approx(leaves + 273.15)
     assert verify_network_feasibility(network) == ()
 
 

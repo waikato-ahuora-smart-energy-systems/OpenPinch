@@ -30,7 +30,7 @@ def initial_point(owner, n: int) -> dict[str, Any]:
         q_r.append(max(0.0, min(float(given), _q_max(owner, n, match))))
     q_u = []
     for e, match in enumerate(spec.utilities):
-        given = spec.initial_utility_duties.get(e)
+        given = 0.0 if owner.utility_idle[n][e] else spec.initial_utility_duties.get(e)
         if given is None:
             key = "cold" if match.side == HEATER else "hot"
             recovered = sum(

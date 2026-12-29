@@ -1233,8 +1233,8 @@ def test_executor_reports_solver_failure_after_removals() -> None:
 
     assert outcome.status == "failed"
     assert outcome.error == (
-        "infeasible (after removing zero-duty exchangers: "
-        "recovery:Raw Milk->Milk Concentrate:S1)"
+        "the solver found no solution: infeasible (after removing zero-duty "
+        "exchangers: recovery:Raw Milk->Milk Concentrate:S1)"
     )
 
 
@@ -2079,8 +2079,9 @@ def test_segmented_streams_without_a_binding_kink_recover_fully(scipy_backend) -
 
 
 def test_segmented_utility_draws_from_its_profile(scipy_backend) -> None:
-    # HU: 250 -> 225 C at 20 $/MWh, then 225 -> 200 C at 80; the larger cold
-    # load (50 -> 100 C CP 1, 100 -> 150 C CP 3) needs hot utility.
+    # HU: 250 -> 225 C at 20 $/kW/y for 50 kW, then 225 -> 200 C at 80 for
+    # 100 kW, so 60 over its whole range; CU costs 100. The larger cold load
+    # (50 -> 100 C CP 1, 100 -> 150 C CP 3) needs hot utility.
     view = _segmented(
         segmented_utility=True, cold_second_duty=150.0
     ).design.optimise_duties(
@@ -2094,11 +2095,11 @@ def test_segmented_utility_draws_from_its_profile(scipy_backend) -> None:
     state = heater.period_states[0]
     assert state.active
     assert state.source_inlet_temperature == pytest.approx(523.15)
-    assert 473.15 - 1e-6 <= state.source_outlet_temperature <= 523.15
+    assert state.source_outlet_temperature == pytest.approx(473.15)
     assert state.source_split_fraction is None
     assert view.total_heat_recovery == pytest.approx(140.0, abs=0.5)
     assert state.duty == pytest.approx(60.0, abs=0.5)
-    assert network.utility_cost > 0.0
+    assert network.utility_cost == pytest.approx(60 * 60 + 10 * 100, rel=5e-3)
     assert heater.segment_area_contributions
     assert min(_slice_approaches(heater)) >= 30.0 - 0.1
     assert network.total_annual_cost == pytest.approx(
@@ -2470,7 +2471,8 @@ def test_a_design_point_with_slices_carries_its_temperatures_and_splits():
     assert points[0][:8] == pytest.approx(
         (400.0, 40.0, 40.0, exact, 473.15, 373.15, 333.15, 433.15)
     )
-    assert points[0][8:] == (None, None, (False, False, False, False))
+    films = {"hot": {"H": 1.0}, "cold": {"C": 1.0}}
+    assert points[0][8:] == (None, None, (False, False, False, False), films)
 
 
 def test_a_design_point_takes_its_temperatures_from_its_slices():

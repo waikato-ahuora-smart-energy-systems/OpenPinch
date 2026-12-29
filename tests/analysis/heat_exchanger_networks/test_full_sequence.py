@@ -1451,6 +1451,28 @@ def test_an_unsolved_evolution_seed_is_kept_as_a_diagnostic() -> None:
     assert _unsolved_outcome(task, SimpleNamespace(), None).diagnostics == {}
 
 
+def test_a_failed_seed_model_says_why_its_solve_failed() -> None:
+    from types import SimpleNamespace
+
+    from OpenPinch.analysis.heat_exchanger_networks.execution.executor import (
+        _unsolved_outcome,
+    )
+
+    task = build_pinch_design_method_tasks(
+        workflow_settings_from_problem(_small_problem())
+    )[0]
+    solved = SimpleNamespace(
+        mSuccess=0,
+        evolution_skipped=True,
+        solver_run=SimpleNamespace(failure_reason="Ipopt found no feasible point"),
+    )
+
+    outcome = _unsolved_outcome(task, SimpleNamespace(), solved)
+
+    assert outcome.error == "Ipopt found no feasible point"
+    assert outcome.diagnostics == {"evolution_skipped": outcome.error}
+
+
 def test_evolution_of_an_unsolved_model_is_marked_skipped() -> None:
     from types import SimpleNamespace
 

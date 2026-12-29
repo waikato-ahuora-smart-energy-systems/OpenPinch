@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
@@ -85,18 +85,6 @@ class PiecewiseThermalProfile:
     @property
     def total_duty(self) -> float:
         return float(np.sum(self.duties))
-
-    @property
-    def cumulative_costs(self) -> np.ndarray:
-        """Cumulative utility cost using the HEN solver's price-duty convention."""
-        return np.concatenate(([0.0], np.cumsum(self.prices * self.duties)))
-
-    def cost_at_heat(self, heat_coordinate: float) -> float:
-        """Return exact cumulative cost through the traversed ordered segments."""
-        q = min(max(float(heat_coordinate), 0.0), self.total_duty)
-        index = self.segment_index_at_heat(q)
-        q_start = self.cumulative_duties[index]
-        return float(self.cumulative_costs[index] + self.prices[index] * (q - q_start))
 
     def segment_index_at_heat(self, heat_coordinate: float) -> int:
         q = min(max(float(heat_coordinate), 0.0), self.total_duty)
@@ -233,6 +221,24 @@ def branch_profile(
     )
 
 
+def profile_carrying(
+    profile: PiecewiseThermalProfile, duty: float
+) -> PiecewiseThermalProfile:
+    """``profile`` at the flow that carries ``duty`` over its whole range, a
+    segmented utility's at one exchanger. The flow keeps every segment's duty
+    and heat capacity flowrate above the profile's validity floor."""
+    smallest = float(
+        min(np.min(profile.duties), np.min(profile.heat_capacity_flowrates))
+    )
+    share = max(float(duty) / profile.total_duty, 2.0 * tol / smallest)
+    return replace(
+        profile,
+        duties=np.asarray(profile.duties, dtype=float) * share,
+        heat_capacity_flowrates=np.asarray(profile.heat_capacity_flowrates, dtype=float)
+        * share,
+    )
+
+
 def moved_profile(
     profile: PiecewiseThermalProfile, shift: float, scale: float
 ) -> PiecewiseThermalProfile:
@@ -274,6 +280,14 @@ def branch_fractions(
     )
 
 
+def carries_heat(
+    arrays: PreparedSolverArrays, side: str, parent_index: int, period_index: int
+) -> bool:
+    """Whether a parent's segments carry any heat in the period."""
+    duties = arrays.arrays[f"{side}_segment_duty_period"]
+    return float(np.sum(duties[period_index, parent_index])) > tol
+
+
 def profile_from_solver_arrays(
     arrays: PreparedSolverArrays,
     *,
@@ -281,35 +295,45 @@ def profile_from_solver_arrays(
     parent_index: int,
     period_index: int,
 ) -> PiecewiseThermalProfile:
-    """Read one unpadded parent profile from prepared solver tensors."""
+    """Read one unpadded parent profile from prepared solver tensors.
+
+    A stream off in the period keeps its temperatures and films on 1 kW, for
+    a profile needs a flow; that it carries no heat is for the models to
+    know (``carries_heat``).
+    """
     count = int(arrays.arrays[f"{side}_segment_count"][parent_index])
     prefix = f"{side}_segment"
     identities = arrays.arrays[f"{prefix}_identities"][parent_index, :count]
+    at = (period_index, parent_index, slice(count))
+    temperatures_in = arrays.arrays[f"{prefix}_t_in_period"][at].astype(float)
+    temperatures_out = arrays.arrays[f"{prefix}_t_out_period"][at].astype(float)
+    duties = arrays.arrays[f"{prefix}_duty_period"][at].astype(float)
+    flowrates = arrays.arrays[f"{prefix}_cp_period"][at].astype(float)
+    if not carries_heat(arrays, side, parent_index, period_index):
+        spans = np.maximum(np.abs(temperatures_out - temperatures_in), tol)
+        flowrates = np.full(count, 1.0 / np.sum(spans))
+        duties = flowrates * spans
+        runs = np.ones(count, dtype=bool)
+    else:
+        # A segment of several without heat here is not on the line.
+        runs = (duties > tol) | (count == 1)
     return PiecewiseThermalProfile(
-        identities=tuple(str(value) for value in identities),
-        temperatures_in=arrays.arrays[f"{prefix}_t_in_period"][
-            period_index, parent_index, :count
-        ].astype(float),
-        temperatures_out=arrays.arrays[f"{prefix}_t_out_period"][
-            period_index, parent_index, :count
-        ].astype(float),
-        duties=arrays.arrays[f"{prefix}_duty_period"][
-            period_index, parent_index, :count
-        ].astype(float),
-        heat_capacity_flowrates=arrays.arrays[f"{prefix}_cp_period"][
-            period_index, parent_index, :count
-        ].astype(float),
+        identities=tuple(str(value) for value in identities[runs]),
+        temperatures_in=temperatures_in[runs],
+        temperatures_out=temperatures_out[runs],
+        duties=duties[runs],
+        heat_capacity_flowrates=flowrates[runs],
         heat_transfer_coefficients=arrays.arrays[f"{prefix}_htc_period"][
             period_index, parent_index, :count
-        ].astype(float),
+        ][runs].astype(float),
         prices=arrays.arrays.get(
             f"{prefix}_price_period",
             np.zeros((period_index + 1, parent_index + 1, count), dtype=float),
-        )[period_index, parent_index, :count].astype(float),
+        )[period_index, parent_index, :count][runs].astype(float),
         temperature_contributions=arrays.arrays.get(
             f"{prefix}_dt_cont_period",
             np.zeros((period_index + 1, parent_index + 1, count), dtype=float),
-        )[period_index, parent_index, :count].astype(float),
+        )[period_index, parent_index, :count][runs].astype(float),
     )
 
 
@@ -546,136 +570,8 @@ def add_piecewise_temperature_mapping(
     }
 
 
-def add_piecewise_cost_mapping(
-    model,
-    heat_coordinate,
-    cost,
-    profile: PiecewiseThermalProfile,
-    *,
-    integer_capable: bool,
-    initial_segment: int = 0,
-):
-    """Constrain cumulative utility cost to exact ordered segment prices."""
-    q_points = profile.cumulative_duties
-    cost_points = profile.cumulative_costs
-    if len(profile.duties) == 1:
-        model.Equation(cost == profile.prices[0] * heat_coordinate)
-        return None
-
-    if integer_capable:
-        lambdas = [
-            model.Var(
-                value=1.0 if index == 0 else 0.0,
-                lb=0.0,
-                ub=1.0,
-            )
-            for index in range(len(q_points))
-        ]
-        intervals = [
-            model.Var(
-                value=1 if index == initial_segment else 0,
-                lb=0,
-                ub=1,
-                integer=True,
-            )
-            for index in range(len(profile.duties))
-        ]
-        model.Equation(sum(lambdas) == 1.0)
-        model.Equation(sum(intervals) == 1.0)
-        model.Equation(
-            heat_coordinate
-            == sum(lambdas[index] * q_points[index] for index in range(len(q_points)))
-        )
-        model.Equation(
-            cost
-            == sum(
-                lambdas[index] * cost_points[index] for index in range(len(cost_points))
-            )
-        )
-        model.Equation(lambdas[0] <= intervals[0])
-        model.Equation(lambdas[-1] <= intervals[-1])
-        for index in range(1, len(lambdas) - 1):
-            model.Equation(lambdas[index] <= intervals[index - 1] + intervals[index])
-        return None
-
-    active_segment = min(max(initial_segment, 0), len(profile.duties) - 1)
-    selectors = [
-        model.Param(
-            value=1.0 if index == active_segment else 0.0,
-        )
-        for index in range(len(profile.duties))
-    ]
-    _add_active_segment_equation(
-        model,
-        selectors,
-        [
-            cost
-            - cost_points[index]
-            - profile.prices[index] * (heat_coordinate - q_points[index])
-            for index in range(len(selectors))
-        ],
-    )
-    return {
-        "heat_coordinate": heat_coordinate,
-        "profile": profile,
-        "selectors": selectors,
-        "active_segment": active_segment,
-    }
-
-
-def add_piecewise_temperature_contribution_mapping(
-    model,
-    heat_coordinate,
-    contribution,
-    profile: PiecewiseThermalProfile,
-    *,
-    integer_capable: bool,
-    initial_segment: int = 0,
-):
-    """Map duty to the traversed segment's approach contribution.
-
-    The mapping follows the same active-set iteration as continuous piecewise
-    temperature and cost mappings, with every solver. At an exact internal
-    boundary the segment carrying the larger adjacent contribution is
-    selected. For an integer solver it is one equality per segment, each
-    times its selector: such a solver does not count equalities, and
-    Couenne's search follows the rows it is given (with the switched-off
-    rows left out, one build solved a small case several times slower and
-    another did not finish).
-    """
-    if len(profile.duties) == 1:
-        model.Equation(contribution == profile.temperature_contributions[0])
-        return None
-
-    active_segment = min(max(initial_segment, 0), len(profile.duties) - 1)
-    selectors = [
-        model.Param(
-            value=1.0 if index == active_segment else 0.0,
-        )
-        for index in range(len(profile.duties))
-    ]
-    residuals = [
-        contribution - profile.temperature_contributions[index]
-        for index in range(len(selectors))
-    ]
-    if integer_capable:
-        for selector, residual in zip(selectors, residuals):
-            model.Equation(selector * residual == 0.0)
-    else:
-        _add_active_segment_equation(model, selectors, residuals)
-    return {
-        "heat_coordinate": heat_coordinate,
-        "profile": profile,
-        "selectors": selectors,
-        "active_segment": active_segment,
-        "segment_index_at_heat": profile.contribution_index_at_heat,
-    }
-
-
 __all__ = [
     "PiecewiseThermalProfile",
-    "add_piecewise_cost_mapping",
-    "add_piecewise_temperature_contribution_mapping",
     "add_piecewise_temperature_mapping",
     "duty_aligned_area_contributions",
     "profile_from_solver_arrays",

@@ -427,13 +427,13 @@ def test_blank_and_solver_array_state_helpers_validate_static_arrays():
         model, 0, 0, period_idx=1
     ) == pytest.approx(10.0)
     assert _hot_utility_outlet_approach_temperature(
-        model, 0, 0, period_idx=1, heat_duty=1.0
+        model, 0, 0, period_idx=1
     ) == pytest.approx(10.0)
     assert _cold_utility_inlet_approach_temperature(
         model, 0, 0, period_idx=1
     ) == pytest.approx(9.0)
     assert _cold_utility_outlet_approach_temperature(
-        model, 0, 0, period_idx=1, heat_duty=1.0
+        model, 0, 0, period_idx=1
     ) == pytest.approx(9.0)
     assert _weighted_state_average(model, [10.0, 30.0]) == pytest.approx(25.0)
 
@@ -606,13 +606,15 @@ def test_optimise_accepts_a_negative_objective_of_a_site_balanced_model(monkeypa
 
 
 @pytest.mark.parametrize(
-    ("price", "segment_prices"), [(-160.0, []), (40.0, [-160.0, 140.0])]
+    ("price", "segment_prices", "accepted"),
+    [(-160.0, [], True), (40.0, [-160.0, 140.0], False)],
 )
 def test_optimise_accepts_a_negative_objective_where_a_utility_pays(
-    monkeypatch, price, segment_prices
+    monkeypatch, price, segment_prices, accepted
 ):
-    """Steam raised for a credit can earn more than the network costs, also
-    where only a part of a segmented utility earns."""
+    """Steam raised for a credit can earn more than the network costs. A
+    segmented utility runs through all its segments, so it earns only where
+    its mean price does."""
     model = _model()
     model.hu_cost_period = [[240.0]]
     model.cu_cost_period = [[price, 40.0]]
@@ -628,8 +630,8 @@ def test_optimise_accepts_a_negative_objective_where_a_utility_pays(
 
     model.optimise(print_output=False)
 
-    assert model.mSuccess == 1
-    assert model.solver_run.failure_reason is None
+    assert model.mSuccess == int(accepted)
+    assert (model.solver_run.failure_reason is None) is accepted
 
 
 def test_optimise_removes_run_directory_on_success_and_failure(monkeypatch, tmp_path):

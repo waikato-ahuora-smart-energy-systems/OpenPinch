@@ -135,6 +135,24 @@ def test_the_balance_of_fixed_loads_needs_no_model_of_ones_own():
     _closes(balance)
 
 
+def test_no_heat_is_let_down_to_a_chiller_that_is_held():
+    """The water takes 10 of 30 kW. The brine is held beside it, so the rest
+    goes to the dearer CU, by hand 10 x 5 + 20 x 100 = 2,050."""
+    water = _level("CW", "cold", 25.0, 20.0, dump=5.0)
+    levels = _levels(
+        CW=water.model_copy(update={"dump_capacity": (10.0,)}),
+        CU=_level("CU", "cold", 15.0, 10.0, dump=100.0),
+        BR=_level("BR", "cold", 5.0, 0.0, dump=15.0).model_copy(
+            update={"held_periods": (0,)}
+        ),
+    )
+
+    balance = _balance(levels, {}, {"CW": (30.0,)})
+
+    assert balance.level("BR").dump == pytest.approx(0.0, abs=1e-7)
+    assert balance.operating_cost == pytest.approx(2050.0, abs=1e-4)
+
+
 def test_a_network_is_priced_by_the_site_balance_of_its_own_duties():
     """A heater draws 30 kW of LPS and a cooler raises 10: the site buys
     the other 20 at 30 $, and that is the network's utility cost."""
@@ -249,6 +267,22 @@ def test_an_import_capacity_sends_the_rest_down_from_a_hotter_level():
     assert balance.level("LPS").imported == pytest.approx(5.0, abs=1e-7)
     assert balance.level("VHPS").letdown_out == pytest.approx(15.0, abs=1e-7)
     assert balance.operating_cost == pytest.approx(5 * 30.0 + 15 * 40.0, abs=1e-5)
+    _closes(balance)
+
+
+def test_a_dump_capacity_sends_the_rest_to_the_next_level():
+    """River water at 1 $ takes 100 of the 400 kW, tower water at 5 the
+    rest."""
+    river = _level("River", "cold", 20.0, 15.0, dump=1.0)
+    levels = _levels(
+        CW=_level("Tower", "cold", 30.0, 25.0, dump=5.0),
+        River=river.model_copy(update={"dump_capacity": (100.0,)}),
+    )
+
+    balance = _balance(levels, {}, {"Tower": (300.0,), "River": (100.0,)})
+
+    assert balance.level("River").dump == pytest.approx(100.0, abs=1e-7)
+    assert balance.operating_cost == pytest.approx(1600.0, abs=1e-5)
     _closes(balance)
 
 

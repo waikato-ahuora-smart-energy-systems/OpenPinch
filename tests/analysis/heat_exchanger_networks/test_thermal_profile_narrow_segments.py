@@ -11,6 +11,9 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
+from OpenPinch.analysis.heat_exchanger_networks.models.fixed_structure import (
+    SolveTry,
+)
 from OpenPinch.analysis.heat_exchanger_networks.models.thermal_profiles import (
     ThermalProfile,
 )
@@ -107,6 +110,7 @@ class _Recorder:
     # A goal that sizes no area, so no slice approaches are added.
     minimisation_goal = "utility cost"
     duty_tolerance = 1e-6
+    solve_try = SolveTry()
 
     def __init__(self) -> None:
         self.approaches: list = []
@@ -137,10 +141,12 @@ def test_a_boundary_outside_a_match_within_a_narrow_segment_is_held_at_its_end()
         (hot, 1.0, solver_value(inlet), solver_value(outlet)),
         (cold, 1.0, solver_value(400.0), solver_value(404.0)),
         solver_value(88.55),
-        1.0,
+        # Far enough that no boundary is clear of the partner's whole range.
+        50.0,
     )
 
     # With the partner at zero the left side is the boundary's point.
+    assert model.approaches
     for point in model.approaches:
         assert outlet - 1e-4 <= point[0] <= inlet + 1e-4
 
@@ -170,7 +176,8 @@ def test_a_cold_boundary_outside_a_match_within_a_narrow_segment_is_held_too():
         (hot, 1.0, solver_value(360.0), solver_value(355.0)),
         (evaporator, 1.0, solver_value(inlet), solver_value(outlet)),
         solver_value(50.0),
-        1.0,
+        # Far enough that the boundary is not clear of the partner's range.
+        50.0,
     )
 
     # With the partner at zero the left side is minus the boundary's point.

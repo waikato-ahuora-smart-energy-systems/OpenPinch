@@ -467,3 +467,71 @@ def test_a_cut_between_two_zero_contributions_keeps_the_pair_floor():
     index = [sliced.axis_maps["hot_utilities"][name] for name in slices]
     inlets = sliced.arrays["T_hu_in_period"][0][index] - 273.15
     np.testing.assert_allclose(sorted(inlets, reverse=True), [90.0, 80.1], atol=1e-9)
+
+
+def test_a_segmented_utility_beside_a_sliced_one_keeps_its_profile():
+    """Hot water (130 to 80 C) is cut at a cold stream entering at 100 C. The
+    oil beside it, 285 to 250 to 190 C, is not; it lost its first segment's
+    end to the whole oil's, and no design could be made."""
+    from OpenPinch.analysis.heat_exchanger_networks.solver.piecewise import (
+        profile_from_solver_arrays,
+    )
+    from OpenPinch.application.problem import PinchProblem
+
+    def stream(name, supply, target, duty):
+        return {
+            "zone": "P",
+            "name": name,
+            "t_supply": supply,
+            "t_target": target,
+            "heat_flow": duty,
+            "dt_cont": 5.0,
+        }
+
+    oil = [(285.0, 250.0), (250.0, 190.0)]
+    problem = PinchProblem(
+        {
+            "streams": [
+                stream("C", 100.0, 190.0, 1080.0),
+                stream("H", 210.0, 140.0, 350.0),
+            ],
+            "utilities": [
+                {
+                    "name": "OIL",
+                    "type": "Hot",
+                    "price": 28.0,
+                    "segments": [
+                        {"t_supply": supply, "t_target": target, "heat_flow": 500.0}
+                        for supply, target in oil
+                    ],
+                },
+                {
+                    "name": "HW",
+                    "type": "Hot",
+                    "t_supply": 130.0,
+                    "t_target": 80.0,
+                    "price": 5.0,
+                },
+                {"name": "CW", "type": "Cold", "t_supply": 15.0, "t_target": 25.0},
+            ],
+        },
+        project_name="P",
+    )
+    given = problem_to_solver_arrays(problem, D_TMIN)
+
+    sliced = with_utility_slices(given)
+
+    assert sliced is not given
+    before, after = (
+        profile_from_solver_arrays(
+            arrays,
+            side="hot_utility",
+            parent_index=arrays.axis_maps["hot_utilities"]["Hot Utility.OIL"],
+            period_index=0,
+        )
+        for arrays in (given, sliced)
+    )
+    assert after.identities == before.identities
+    assert set(before.identities) <= set(sliced.axis_maps["hot_utility_segments"])
+    np.testing.assert_allclose(after.temperatures_out, before.temperatures_out)
+    np.testing.assert_allclose(after.duties, before.duties)

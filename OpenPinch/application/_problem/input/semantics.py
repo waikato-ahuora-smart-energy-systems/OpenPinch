@@ -576,6 +576,15 @@ def _enthalpy_direction(values: dict[str, Value | None], idx: int) -> float:
     return float(np.sign(target - supply))
 
 
+def _periods_off(heats: Sequence[np.ndarray], num_periods: int) -> np.ndarray:
+    """The periods a profile's stream is off in: of several, those in which
+    no point adds to its cumulative ``heats``."""
+    if num_periods == 1 or any(len(row) not in {1, num_periods} for row in heats):
+        return np.zeros(num_periods, dtype=bool)
+    rows = np.array([np.broadcast_to(row, num_periods) for row in heats])
+    return np.all(np.diff(rows, axis=0) == 0.0, axis=0)
+
+
 def _validate_segmented_stream_states(
     stream,
     *,
@@ -689,7 +698,12 @@ def _validate_segmented_stream_states(
                     message="Segment temperature is below absolute zero.",
                 )
             )
-        if not np.isfinite(duty).all() or np.any(duty <= 0.0):
+        # Of several periods, a stream's segment may rest in some. A utility's
+        # duties are its shape, which it needs in every period.
+        may_rest = section == "streams" and num_periods > 1
+        if not np.isfinite(duty).all() or np.any(
+            duty < 0.0 if may_rest else duty <= 0.0
+        ):
             issues.append(
                 _build_issue(
                     severity="error",
@@ -698,7 +712,10 @@ def _validate_segmented_stream_states(
                     record_label=record_label,
                     path_field=f"segments[{index}].heat_flow",
                     field=f"segments[{index}].heat_flow",
-                    message="Segment heat flow must be finite and positive.",
+                    message=(
+                        "Segment heat flow must be finite and positive, or zero "
+                        "in some of several periods for a stream."
+                    ),
                 )
             )
         if not np.isfinite(htc).all() or np.any(htc <= 0.0):
@@ -931,6 +948,9 @@ def _validate_temperature_heat_profile_states(
             raise ValueError("Profile values must use a consistent period count.")
         return value.period_values
 
+    off = _periods_off(
+        [heat.period_values for heat, _temperature in parsed], num_periods
+    ) & (section == "streams")
     directions = np.zeros(num_periods, dtype=float)
     previous_heat: np.ndarray | None = None
     previous_temperature: np.ndarray | None = None
@@ -978,7 +998,7 @@ def _validate_temperature_heat_profile_states(
         if previous_heat is not None and previous_temperature is not None:
             heat_step = heat - previous_heat
             temperature_step = temperature - previous_temperature
-            if np.any(heat_step <= tol):
+            if np.any((heat_step <= tol) & ~off):
                 issues.append(
                     _build_issue(
                         severity="error",
@@ -989,7 +1009,8 @@ def _validate_temperature_heat_profile_states(
                         field=f"profile.points[{index}].cumulative_heat",
                         message=(
                             "Profile cumulative heat must increase strictly in "
-                            "every period."
+                            "every period but one the stream is off in, where "
+                            "no point adds any."
                         ),
                     )
                 )

@@ -22,6 +22,7 @@ from ._design_common import (
     default_utilities_beside_given,
     inner_design_runs,
     outcome_with_component_electricity,
+    warn_of_a_utility_in_segments,
     warned_of_default_utilities,
     with_component_electricity,
 )
@@ -428,6 +429,7 @@ class DesignAccessor(
                     multipliers=search.dt_cont_multipliers,
                     arguments=arguments,
                 )
+            warn_of_a_utility_in_segments(problem, view, hens.forbidden_matches)
             return warned_of_default_utilities(view)
         if zone is not None:
             target = self._problem._resolve_target_zone(zone)
@@ -481,11 +483,11 @@ class DesignAccessor(
             solve_tolerance=solve_tolerance,
         )
         if margin is None and basis not in _FITTED_BASES:
-            return warned_of_default_utilities(
-                self._synthesise(
-                    basis=basis, period_id=period_id, record=record, **arguments
-                )
+            view = self._synthesise(
+                basis=basis, period_id=period_id, record=record, **arguments
             )
+            warn_of_a_utility_in_segments(self._problem, view, hens.forbidden_matches)
+            return warned_of_default_utilities(view)
         with inner_design_runs():
             view = self._design_finalised(
                 record,
@@ -496,6 +498,7 @@ class DesignAccessor(
                 basis_clusters=basis_clusters,
                 arguments=arguments,
             )
+        warn_of_a_utility_in_segments(self._problem, view, hens.forbidden_matches)
         return warned_of_default_utilities(view)
 
     def _synthesise(

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 from .._base import approach as _approach
 from .._base import area as _area
+from .._base import chillers as _chillers
 from .._base import default_utilities as _defaults
 from .._base import values as _values
 from . import free_streams as _free
@@ -184,10 +185,12 @@ def _allowed(owner, side: str) -> list:
         ]
     without = _defaults.streams_without_defaults(owner, side)
     defaults = _defaults.held_defaults(owner, side)
+    idle = _chillers.idle_chillers(owner) if side == "cold" else ()
     flags = [
         [
             _defaults.staged_unit_fits(owner, side, s, u)
             and not (s in without and u in defaults)
+            and (s, u) not in idle
             for u in range(utilities)
         ]
         for s in range(streams)
@@ -399,7 +402,7 @@ def _heater_area(owner, n: int, j: int, u: int, k: int, duty: float) -> float:
         owner,
         owner.T_hu_in_period[n][u]
         - owner._active_binary_value(owner.T_c_by_period[n][j][k]),
-        owner._utility_solved_outlet_temperature("hot", n, j, u, duty)
+        owner.T_hu_out_period[n][u]
         - owner._active_binary_value(owner.T_c_mid_by_period[n][j][k]),
         1.0,
         formula_allowed=False,
@@ -413,7 +416,7 @@ def _cooler_area(owner, n: int, i: int, u: int, k: int, duty: float) -> float:
     lmtd = _area._post_process_lmtd(
         owner,
         owner._active_binary_value(owner.T_h_mid_by_period[n][i][k])
-        - owner._utility_solved_outlet_temperature("cold", n, i, u, duty),
+        - owner.T_cu_out_period[n][u],
         owner._active_binary_value(owner.T_h_by_period[n][i][k])
         - owner.T_cu_in_period[n][u],
         1.0,
@@ -433,12 +436,10 @@ def staged_terminal_differences(
     if side == "hot":
         return (
             owner.T_hu_in_period[n][u] - value(owner.T_c_by_period[n][s][k]),
-            owner._utility_solved_outlet_temperature("hot", n, s, u)
-            - value(owner.T_c_mid_by_period[n][s][k]),
+            owner.T_hu_out_period[n][u] - value(owner.T_c_mid_by_period[n][s][k]),
         )
     return (
-        value(owner.T_h_mid_by_period[n][s][k])
-        - owner._utility_solved_outlet_temperature("cold", n, s, u),
+        value(owner.T_h_mid_by_period[n][s][k]) - owner.T_cu_out_period[n][u],
         value(owner.T_h_by_period[n][s][k]) - owner.T_cu_in_period[n][u],
     )
 

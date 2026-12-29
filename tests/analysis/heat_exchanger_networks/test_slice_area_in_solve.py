@@ -897,3 +897,73 @@ def test_a_segmented_utility_is_sized_in_the_solve_by_its_slices():
         assert value(model.area_u[1]) == pytest.approx(heater.area, rel=0.01)
     finally:
         model.cleanup()
+
+
+@pytest.mark.solver
+def test_a_network_designed_on_cut_streams_is_rated_at_its_own_areas():
+    # Two hot and two cold streams, each one straight line entered in two
+    # segments. The design recovers 1,121.9 kW; its rating was refused as
+    # infeasible, after Ipopt's other starts too (review of 2026-12-25,
+    # V-40, the checker's seed 214).
+    def stream(name, htc, *ends, duty):
+        parts = zip(ends[:-1], ends[1:])
+        return {
+            "zone": "Site",
+            "name": name,
+            "segments": [
+                {
+                    "t_supply": start,
+                    "t_target": end,
+                    "heat_flow": duty,
+                    "htc": htc,
+                    "dt_cont": 5.0,
+                }
+                for start, end in parts
+            ],
+        }
+
+    def utility(name, side, supply, target, price, htc):
+        return {
+            "name": name,
+            "type": side,
+            "t_supply": supply,
+            "t_target": target,
+            "price": price,
+            "dt_cont": 5.0,
+            "htc": htc,
+        }
+
+    problem = PinchProblem(
+        {
+            "streams": [
+                stream("H1", 0.5, 143.3, 102.1, 60.9, duty=1154.0),
+                stream("H2", 0.5, 194.1, 145.25, 96.4, duty=517.9),
+                stream("C1", 0.5, 72.9, 116.9, 160.9, duty=212.3),
+                stream("C2", 2.0, 77.7, 119.7, 161.7, duty=348.7),
+            ],
+            "utilities": [
+                utility("ST", "Hot", 260.0, 259.9, 40.0, 5.0),
+                utility("CW", "Cold", 20.0, 25.0, 5.0, 1.0),
+            ],
+            "options": {
+                "HENS_DT_CONT_MULTIPLIERS": [0.75],
+                "HENS_MAX_PARALLEL": 1,
+            },
+        }
+    )
+    designed = problem.design.pinch_design().selected_network
+
+    rated = problem.design.optimise_duties(
+        designed, objective="rating"
+    ).selected_network
+
+    def recovered(network):
+        return sum(
+            state.duty
+            for exchanger in network.exchangers
+            if exchanger.kind.value == "recovery"
+            for state in exchanger.period_states
+        )
+
+    assert recovered(designed) == pytest.approx(1121.9, abs=1.0)
+    assert recovered(rated) == pytest.approx(recovered(designed), rel=1e-3)

@@ -57,15 +57,15 @@ def test_a_stream_off_in_a_period_takes_a_level_no_running_stream_takes():
 
 
 def test_a_segmented_stream_off_in_a_period_is_not_running_there():
-    # HP_H2 holds the 0.1 kW a segmented stream has in a period it is off
-    # in: it took HP_H1's level in period 2, and its move with it (K8).
+    # HP_H2 is off in period 2, at period 1's temperatures there: with a duty
+    # there it took HP_H1's level, and its move with it (K8).
     sides = (
         _side((110.0, 525.0), (67.0, 1500.0)),
         _side((77.0, 0.0), (67.0, 1500.0)),
     )
     spans = {
         "HP_H1": ((110.0, 109.0, 525.0), (67.0, 66.0, 1500.0)),
-        "HP_H2": ((67.0, 66.0, 1500.0), (67.0, 66.0, 0.1)),
+        "HP_H2": ((67.0, 66.0, 1500.0), (67.0, 66.0, 0.0)),
     }
 
     _ordered, levels = _side_levels(

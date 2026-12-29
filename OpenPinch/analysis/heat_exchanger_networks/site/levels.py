@@ -76,14 +76,20 @@ def site_utility_system(
 ) -> SiteUtilitySystem:
     """The site's levels from its (unsliced) solver arrays.
 
-    ``capacities`` maps a hot utility's identity to its maximum heat flow
-    per period (``None`` for no cap), which caps what the site buys into
-    its level.
+    ``capacities`` maps a utility's identity to its maximum heat flow per
+    period (``None`` for no cap), which caps what the site buys into a hot
+    utility's level and what it rejects from a cold one's.
     """
 
     values = solver_arrays.arrays
     weights = tuple(float(w) for w in values["period_weights"])
     periods = len(weights)
+    chills = values.get("cu_chiller_period")
+    held = {
+        identity: tuple(n for n in range(periods) if chills[n][u])
+        for u, identity in enumerate(solver_arrays.utility_identities["cold_utilities"])
+        if chills is not None
+    }
     capacities = capacities or {}
 
     def side(short, axis, prefix, price_key):
@@ -134,6 +140,7 @@ def site_utility_system(
                     import_price=entry["price"],
                     dump_price=partner["price"],
                     import_capacity=cap(entry),
+                    dump_capacity=cap(partner),
                 )
             )
             hot_members.append((entry["identity"], name))
@@ -164,6 +171,8 @@ def site_utility_system(
                 t_high=high,
                 t_low=low,
                 dump_price=entry["price"],
+                dump_capacity=cap(entry),
+                held_periods=held.get(entry["identity"], ()),
             )
         )
         cold_members.append((entry["identity"], label))
@@ -188,7 +197,7 @@ def priced_by_site_balance(network, system: SiteUtilitySystem):
     """
 
     from ....domain.enums import HeatExchangerKind
-    from ..models._stagewise.site_utilities import with_site_cost
+    from ..models._stagewise.site_utilities import _within_tolerance, with_site_cost
     from .utility_system import balance_of_loads
 
     periods = len(system.levels.period_weights)
@@ -209,10 +218,14 @@ def priced_by_site_balance(network, system: SiteUtilitySystem):
         for state in exchanger.period_states:
             if state.active:
                 by_period[state.period_idx] += float(state.duty)
+    use = sides[HeatExchangerKind.HOT_UTILITY][1]
+    generation = sides[HeatExchangerKind.COLD_UTILITY][1]
+    # The networks' models hold a limit to a solver tolerance, not exactly.
     balance = balance_of_loads(
-        system.levels,
-        sides[HeatExchangerKind.HOT_UTILITY][1],
-        sides[HeatExchangerKind.COLD_UTILITY][1],
+        _within_tolerance(system.levels, use, generation),
+        use,
+        generation,
+        given=system.levels,
     )
     operating = float(balance.operating_cost)
     return with_site_cost(
@@ -227,10 +240,10 @@ def priced_by_site_balance(network, system: SiteUtilitySystem):
 
 
 def utility_capacities(zone) -> dict[str, tuple[float | None, ...]]:
-    """Each hot utility's ``maximum_heat_flow`` (kW) in each of the zone's
+    """Each utility's ``maximum_heat_flow`` (kW) in each of the zone's
     periods, by identity; one value holds in every period."""
     caps = {}
-    for key, stream in zone.hot_utilities.items():
+    for key, stream in (*zone.hot_utilities.items(), *zone.cold_utilities.items()):
         value = getattr(stream, "maximum_heat_flow", None)
         if value is None:
             continue

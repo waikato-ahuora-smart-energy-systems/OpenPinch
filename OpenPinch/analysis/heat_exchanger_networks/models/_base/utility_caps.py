@@ -8,7 +8,8 @@ slice it is cut into (stream-end and staged duties together), is at most
 its cap. Only a finite cap adds an equation, so a model with none is built
 exactly as before. A site model leaves caps to its utility balance, which
 reads them as import capacity. A default utility offered for what the given
-ones cannot serve is held to that duty by the same equations.
+ones cannot serve is held to that duty by the same equations, and so is a
+chiller beside a cooler with a cap (``chillers.py``).
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ from collections.abc import Iterator
 import numpy as np
 
 from ...solver.utility_slices import utility_slices
+from . import chillers as _chillers
 from . import default_utilities as _defaults
 from .utility_slices import _duty
 
@@ -39,8 +41,14 @@ def set_utility_cap_equations(owner) -> None:
         between = getattr(
             owner, "Q_hs_by_period" if side == "hot" else "Q_cs_by_period", None
         )
-        for streams, n, most in _defaults.stream_limits(owner, side):
-            pairs = [(s, u) for s in streams for u in defaults]
+        limits = [
+            (streams, defaults, n, most)
+            for streams, n, most in _defaults.stream_limits(owner, side)
+        ]
+        if side == "cold":
+            limits.extend(_chillers.chiller_limits(owner))
+        for streams, utilities, n, most in limits:
+            pairs = [(s, u) for s in streams for u in utilities]
             duty = sum(ends[n][s][u] for s, u in pairs if ends[n][s][u] is not None)
             if getattr(owner, "staged_utilities", False):
                 duty += sum(q for s, u in pairs for q in between[n][s][u])
