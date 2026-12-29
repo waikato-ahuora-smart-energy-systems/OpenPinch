@@ -254,15 +254,16 @@ Heat exchanger networks
   boil.** Evolution was lost on many designs with a bent stream ("its initial
   model was not solved") and the design returned its unevolved pinch network. A
   failed first solve is now tried again with each stream's heat where the
-  starting network has it; a new limit at a bend no longer counts as going
+  starting network has it, and then from an even spread; a new limit at a bend no longer counts as going
   round in circles; and the approach at a bend is held against the other
   stream's temperature beside the bend, not against its outlet, so one
   exchanger can run along a condensing stream down to the least approach. A
   hot stream that gives 1,000 kW between 120 and 119 degC beside one cold
-  stream costs 58,596 $/y (89,590 $/y before). Of 59 random cases with bent
-  streams 21 are cheaper, by up to 26 %, none is dearer, and 10 still lose some
-  of their evolutions (44 before). The warning and the error now give the
-  solver's reason. Streams without bends keep their figures.
+  stream costs 58,596 $/y (89,590 $/y before). Of 260 random cases with bent
+  streams the default design of 83 is cheaper, by up to 47 %, that of 5 is
+  dearer, by 0.2 to 8 %, as an evolution that starts elsewhere can end
+  elsewhere, and 35 still lose some of their evolutions (133 before). The
+  warning and the error now give the solver's reason. Streams without bends keep their figures.
 - **Changed results: a design does not use a chiller beyond the limit of a
   cooler.** Where cooling water or air has a ``maximum_heat_flow``, the heat
   beyond it goes to the other coolers and then to the default ``CU``, as in a

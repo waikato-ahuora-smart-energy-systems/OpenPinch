@@ -87,6 +87,29 @@ def test_a_stream_in_segments_is_first_tried_again_from_its_seeds_heats(
     assert _Case.solved_with == [{"max_iter": 50, **yours}] * 2
 
 
+def test_a_stream_in_segments_is_last_tried_from_the_even_spread(monkeypatch):
+    # Three of 250 random cases solve only as they did before the seed's heats
+    # were placed (review finding synthesis-1).
+    placed = []
+
+    class Bent(_Case):
+        def __init__(self, **kwargs) -> None:
+            super().__init__(**kwargs)
+            self._piecewise_active_mappings = [{}]
+
+        def optimise(self, print_output=False) -> None:
+            self.solved_with.append(self.solver_options)
+            self.mSuccess = int(
+                self not in placed and "mu_strategy" in self.solver_options
+            )
+
+    monkeypatch.setattr(problem_module, "start_heat_positions", placed.append)
+
+    assert _evolved(factory=Bent).mSuccess == 1
+    tries = ({}, {}, *backend.IPOPT_RETRIES, *backend.IPOPT_RETRIES)
+    assert _Case.solved_with == [{**options, "max_iter": 50} for options in tries]
+
+
 def test_only_a_failed_ipopt_solve_with_no_mu_init_of_yours_is_tried_again(
     monkeypatch,
 ):
