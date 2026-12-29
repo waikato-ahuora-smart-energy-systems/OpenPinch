@@ -876,7 +876,18 @@ def _beside_mains(
             met = np.maximum(ends.t_min[i] + approach, low)
             last = np.where(met <= high + tol, -met, -np.inf)
         if np.isfinite(last).any():
-            stream.delta_t_contribution = float(approach[np.argmax(last)])
+            main = np.argmax(last)
+            stands_off = approach[main]
+            on_the_end = (
+                ends.t_max[i] - high[main]
+                if ends.is_hot[i]
+                else low[main] - ends.t_min[i]
+            )
+            # The table joins points this close: a level that has one of its
+            # ends moved to the main's would be wider, and hold more heat.
+            if abs(on_the_end - stands_off) <= 2.0 * tol:
+                stands_off = on_the_end
+            stream.delta_t_contribution = float(stands_off)
     return machine
 
 

@@ -1470,3 +1470,38 @@ def test_hpr_handler_registry_includes_brayton():
 
     handler = hp._placement_handler(HeatPumpAndRefrigerationCycle.Brayton.value)
     assert handler is optimise_brayton_heat_pump_placement
+
+
+@pytest.mark.parametrize(
+    ("supply", "target", "main", "end", "meets"),
+    [
+        (189.9999986, 189.9899986, (180.0, 179.9), "maximum", 180.0),
+        (124.9000014, 124.9100014, (134.9, 135.0), "minimum", 134.9),
+    ],
+    ids=["condenser", "evaporator"],
+)
+def test_a_level_within_a_grid_step_of_its_main_stands_on_it(
+    supply, target, main, end, meets
+):
+    """The problem table joins points 1.4e-6 K apart. Only one end of a 0.01 K
+    level would move, which gives the machine 1e-4 more heat than it has."""
+
+    def one(name, supply, target, approach):
+        return StreamCollection(
+            [
+                Stream(
+                    name=name,
+                    supply_temperature=supply,
+                    target_temperature=target,
+                    heat_flow=350.0,
+                    delta_t_contribution=approach,
+                )
+            ]
+        )
+
+    (level,) = hp._beside_mains(
+        one("HP", supply, target, 0.0), one("Main", *main, 5.0), 5.0, 0
+    )
+
+    shifted = getattr(level, f"shifted_{end}_temperature")
+    assert float(shifted[0]) == pytest.approx(meets, abs=1e-9)
