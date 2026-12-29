@@ -14,6 +14,7 @@ from ...analysis.heat_pumps.common.load_kinks import (
     find_hpr_load_kinks,
 )
 from ...analysis.parallelism import supported_workers
+from ...analysis.targeting.context import without_pocket_heat
 from ...contracts.heat_recovery_dt_min import HeatRecoveryQuantity
 from ...contracts.hpr_load_kinks import HprLoadKink, HprLoadKinksResult
 from ...contracts.units import coerce_output_value
@@ -138,8 +139,10 @@ def _period_load_kinks(
         period_id=period_id,
         requirement="HPR load kinks require",
     )
-    direct = snapshot_problem(problem).target.direct_heat_integration(
-        zone=selected.address, period_id=canonical_id
+    direct = without_pocket_heat(
+        snapshot_problem(problem).target.direct_heat_integration(
+            zone=selected.address, period_id=canonical_id
+        )
     )
     sink = direct.pt[ProblemTableLabel.H_NET_COLD]
     source = direct.pt[ProblemTableLabel.H_NET_HOT]

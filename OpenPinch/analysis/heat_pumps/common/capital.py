@@ -220,6 +220,8 @@ def matched_area(
     dt1 = np.asarray(tdf["delta_T1"], dtype=float) + float(extra_dt)
     dt2 = np.asarray(tdf["delta_T2"], dtype=float) + float(extra_dt)
     carries_heat = duty > tol
+    if not carries_heat.any():
+        return 0.0
     if np.any(carries_heat & ((dt1 <= tol) | (dt2 <= tol))):
         return float("inf")
     duty, dt1, dt2 = duty[carries_heat], dt1[carries_heat], dt2[carries_heat]

@@ -73,7 +73,8 @@ def test_each_period_of_a_shared_design_is_priced_at_the_case_cooling_water():
             zone=zone, is_heat_pumping=False, is_direct=True
         )
 
-    # Its cooling water at 5 $/MWh, over electricity's 100 $/MWh.
-    assert [case.solver_case.args.cooling_water_to_power_ratio for case in cases] == (
-        pytest.approx([0.05] * len(cases))
+    # What a machine rejects goes to the case's cooling water, at 5 $/MWh.
+    colds = [case.solver_case.args.bill.cold for case in cases]
+    assert [cold.rates[cold.coolers[0], 0] for cold in colds] == (
+        pytest.approx([5.0] * len(cases))
     )

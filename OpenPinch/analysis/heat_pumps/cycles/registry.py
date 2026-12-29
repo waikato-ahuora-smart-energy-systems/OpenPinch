@@ -188,15 +188,15 @@ def family_handlers(hpr_type: str) -> CycleFamilyHandlers:
 _TARGETING = "OpenPinch.analysis.heat_pumps.targeting"
 _SETUP = "OpenPinch.analysis.heat_pumps._multiperiod.setup"
 
-_EFFICIENCY_KEYS = {
+_BRAYTON_KEYS = {
     "compressor_efficiency": "HPR_ETA_COMP",
     "expander_efficiency": "HPR_ETA_EXP",
 }
-_VAPOUR_COMPRESSION_KEYS = _EFFICIENCY_KEYS | {
+_VAPOUR_COMPRESSION_KEYS = {
+    "compressor_efficiency": "HPR_ETA_COMP",
     "refrigerants": "HPR_REFRIGERANTS",
     "initialize_from_carnot": "HPR_INITIALISE_SIMULATED_CYCLE",
     "sort_refrigerants": "HPR_REFRIGERANT_SORT_ENABLED",
-    "allow_integrated_expander": "HPR_INTEGRATED_EXPANDER_ENABLED",
     "compressor_model": "HPR_COMPRESSOR_MODEL",
 }
 
@@ -211,7 +211,7 @@ register_cycle(
         default_topology="cascade",
         duties=DUTIES,
         options_model=CarnotCycleOptions,
-        configuration_keys=_EFFICIENCY_KEYS,
+        configuration_keys={"second_law_efficiency": "HPR_ETA_II_CARNOT"},
         handlers={
             "cascade": CycleFamilyHandlers(
                 placement=f"{_TARGETING}.cascade_carnot"
@@ -303,7 +303,7 @@ register_cycle(
         default_topology="single",
         duties=DUTIES,
         options_model=BraytonCycleOptions,
-        configuration_keys=_EFFICIENCY_KEYS,
+        configuration_keys=_BRAYTON_KEYS,
         available=False,
         all_periods=False,
         handlers={

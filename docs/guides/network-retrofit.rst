@@ -364,9 +364,9 @@ Heat pumps
    (the machine's streams cannot be added to the case), and when the
    network cannot serve the machine's duties.
    With ``min_approach_temperature`` not given, each of the heat pump's
-   matches stands off by its process stream's own contribution (its
-   ``dt_cont`` with the zone's multiplier) plus ``HPR_DT_CONT`` (air by
-   ``HPR_DT_ENV_CONT`` plus ``HPR_DT_CONT``).
+   matches stands off by its process stream's own ``dt_cont`` plus
+   ``HPR_DT_CONT`` (air by ``HPR_DT_ENV_CONT`` plus ``HPR_DT_CONT``), each
+   times the zone's multiplier and the one the network records.
 Sites and heat recovery loops
    To retrofit one process of a site, pass its zone and that process's
    own network: ``design.retrofit(existing, zone="Food Plant[S]")``
@@ -414,8 +414,8 @@ Heat pump targets
    as ``design.retrofit`` rates its base case, so both start from the same
    utilities: a hand-written network by its areas (the 0.1 K guard and a
    2 % area tolerance), a designed one by the rule it records. The heat
-   pump's own levels stand off by each stream's contribution, at the
-   multiplier the network records, plus ``HPR_DT_CONT``. For one process of
+   pump's own levels stand off by each stream's contribution plus
+   ``HPR_DT_CONT``, at the multiplier the network records. For one process of
    a site, pass ``zone=`` as for ``design.retrofit``: without it, a network
    that leaves process streams without an exchanger is refused. The *ideal*
    target serves the process's heating target from its cooling target, as a

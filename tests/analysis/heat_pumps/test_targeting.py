@@ -91,7 +91,6 @@ def _make_base_utility_collections(
         ),
     ],
 )
-@pytest.mark.parametrize("is_direct", [True, False])
 def test_calc_heat_pump_and_refrigeration_cascade_branches(
     monkeypatch,
     q_amb_hot,
@@ -99,13 +98,11 @@ def test_calc_heat_pump_and_refrigeration_cascade_branches(
     expected_hot,
     expected_cold,
     expected_w_air,
-    is_direct,
 ):
     pt = ProblemTable(
         {
             ProblemTableLabel.T: [120.0, 60.0],
             ProblemTableLabel.H_NET_A: [1.0, 1.0],
-            ProblemTableLabel.H_NET_UT: [11.0, 11.0],
             ProblemTableLabel.H_NET_HOT: [2.0, 2.0],
             ProblemTableLabel.H_NET_COLD: [3.0, 3.0],
         }
@@ -156,14 +153,11 @@ def test_calc_heat_pump_and_refrigeration_cascade_branches(
         is_T_vals_shifted=True,
         is_heat_pumping=True,
         period_idx=0,
-        is_direct=is_direct,
     )
     assert isinstance(out, ProblemTable)
     np.testing.assert_allclose(out[ProblemTableLabel.H_NET_HOT], expected_hot)
     np.testing.assert_allclose(out[ProblemTableLabel.H_NET_COLD], expected_cold)
-    np.testing.assert_allclose(
-        out[ProblemTableLabel.H_NET_W_AIR], expected_w_air + (0 if is_direct else 10)
-    )
+    np.testing.assert_allclose(out[ProblemTableLabel.H_NET_W_AIR], expected_w_air)
 
 
 def test_calc_hpr_cascade_uses_shared_temperature_intervals_for_hpr_and_air(
@@ -265,7 +259,7 @@ def test_calc_hpr_cascade_aligns_air_profile_across_duplicate_temperatures(
     pt = ProblemTable(
         {
             ProblemTableLabel.T: [120.0, 90.0, 90.0, 60.0],
-            ProblemTableLabel.H_NET_UT: [11.0, 11.0, 11.0, 11.0],
+            ProblemTableLabel.H_NET_A: [11.0, 11.0, 11.0, 11.0],
             ProblemTableLabel.H_NET_HOT: [2.0, 2.0, 2.0, 2.0],
             ProblemTableLabel.H_NET_COLD: [3.0, 3.0, 3.0, 3.0],
         }
@@ -316,7 +310,6 @@ def test_calc_hpr_cascade_aligns_air_profile_across_duplicate_temperatures(
             hpr_cold_streams=StreamCollection(),
             amb_streams=ambient,
         ),
-        is_direct=False,
     )
 
     np.testing.assert_allclose(
@@ -471,6 +464,7 @@ def test_compute_indirect_hpr_uses_idx_not_period_id_for_utility_profile(monkeyp
         "_get_hpr_targets",
         lambda **kwargs: SimpleNamespace(),
     )
+    monkeypatch.setattr(hp, "_warn_of_a_sloping_main", lambda *args: None)
     monkeypatch.setattr(hp, "_calc_hpr_cascade", lambda **kwargs: kwargs["pt"])
     monkeypatch.setattr(hp, "_get_hpr_graphs", lambda **kwargs: {})
     monkeypatch.setattr(hp, "_hpr_numerical_records", lambda **kwargs: {})
@@ -501,6 +495,7 @@ def test_compute_indirect_hpr_uses_idx_not_period_id_for_utility_profile(monkeyp
             "cold_utilities": StreamCollection(),
             "hot_utility_target": 0.0,
             "cold_utility_target": 0.0,
+            "cooling_need": 0.0,
             "heat_recovery_target": 0.0,
             "heat_recovery_limit": None,
             "degree_of_int": None,
@@ -564,6 +559,7 @@ def test_indirect_hpr_load_uses_finite_utility_profile_when_base_target_has_nans
             or SimpleNamespace()
         ),
     )
+    monkeypatch.setattr(hp, "_warn_of_a_sloping_main", lambda *args: None)
     monkeypatch.setattr(hp, "_calc_hpr_cascade", lambda **kwargs: kwargs["pt"])
     monkeypatch.setattr(hp, "_get_hpr_graphs", lambda **kwargs: {})
     monkeypatch.setattr(hp, "_hpr_numerical_records", lambda **kwargs: {})
@@ -594,6 +590,7 @@ def test_indirect_hpr_load_uses_finite_utility_profile_when_base_target_has_nans
             "cold_utilities": StreamCollection(),
             "hot_utility_target": 0.0,
             "cold_utility_target": 0.0,
+            "cooling_need": 0.0,
             "heat_recovery_target": 0.0,
             "heat_recovery_limit": None,
             "degree_of_int": None,
@@ -771,7 +768,10 @@ def test_compute_direct_heat_pump_target_orchestrates_target_summary(
                 ProblemTableLabel.H_NET_HOT: [0.0, -40.0],
                 ProblemTableLabel.H_NET_COLD: [100.0, 0.0],
             }
-        )
+        ),
+        config=zone.config,
+        hot_utilities=StreamCollection(),
+        cold_utilities=StreamCollection(),
     )
     captured = {}
     hpr_result = SimpleNamespace(
@@ -824,6 +824,7 @@ def test_compute_direct_heat_pump_target_orchestrates_target_summary(
             "cold_utilities": StreamCollection(),
             "hot_utility_target": 0.0,
             "cold_utility_target": 0.0,
+            "cooling_need": 0.0,
             "heat_recovery_target": 0.0,
             "heat_recovery_limit": None,
             "degree_of_int": None,
@@ -861,7 +862,8 @@ def test_compute_direct_hpr_returns_none_when_direct_profile_has_no_load():
                 ProblemTableLabel.H_NET_HOT: [0.0, 0.0],
                 ProblemTableLabel.H_NET_COLD: [0.0, 0.0],
             }
-        )
+        ),
+        config=zone.config,
     )
 
     assert (
@@ -1470,3 +1472,74 @@ def test_hpr_handler_registry_includes_brayton():
 
     handler = hp._placement_handler(HeatPumpAndRefrigerationCycle.Brayton.value)
     assert handler is optimise_brayton_heat_pump_placement
+
+
+@pytest.mark.parametrize(
+    ("supply", "target", "main", "end", "meets"),
+    [
+        (189.9999986, 189.9899986, (180.0, 179.9), "maximum", 180.0),
+        (124.9000014, 124.9100014, (134.9, 135.0), "minimum", 134.9),
+    ],
+    ids=["condenser", "evaporator"],
+)
+def test_a_level_within_a_grid_step_of_its_main_stands_on_it(
+    supply, target, main, end, meets
+):
+    """The problem table joins points 1.4e-6 K apart. Only one end of a 0.01 K
+    level would move, which gives the machine 1e-4 more heat than it has."""
+
+    def one(name, supply, target, approach):
+        return StreamCollection(
+            [
+                Stream(
+                    name=name,
+                    supply_temperature=supply,
+                    target_temperature=target,
+                    heat_flow=350.0,
+                    delta_t_contribution=approach,
+                )
+            ]
+        )
+
+    (level,) = hp._beside_mains(
+        one("HP", supply, target, 0.0), one("Main", *main, 5.0), 5.0, 0
+    )
+
+    shifted = getattr(level, f"shifted_{end}_temperature")
+    assert float(shifted[0]) == pytest.approx(meets, abs=1e-9)
+
+
+@pytest.mark.parametrize(
+    ("supply", "target", "main", "end", "bound"),
+    [
+        (127.0, 126.99, (130.0, 120.1), "maximum", 120.1),
+        (116.0, 116.01, (112.0, 122.9), "minimum", 122.9),
+    ],
+    ids=["condenser", "evaporator"],
+)
+def test_a_level_that_reaches_no_main_does_not_lie_on_it(
+    supply, target, main, end, bound
+):
+    """10 K are kept, 5 the machine's and 5 the main's. The level kept its own 5
+    alone, lay 1.9 K inside the main and served it."""
+
+    def one(name, supply, target, approach):
+        return StreamCollection(
+            [
+                Stream(
+                    name=name,
+                    supply_temperature=supply,
+                    target_temperature=target,
+                    heat_flow=350.0,
+                    delta_t_contribution=approach,
+                )
+            ]
+        )
+
+    (level,) = hp._beside_mains(
+        one("HP", supply, target, 0.0), one("Main", *main, 5.0), 5.0, 0
+    )
+
+    shifted = float(getattr(level, f"shifted_{end}_temperature")[0])
+    beyond = bound - shifted if end == "maximum" else shifted - bound
+    assert beyond >= -1e-9

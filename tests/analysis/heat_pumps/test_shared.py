@@ -7,6 +7,10 @@ import OpenPinch.analysis.heat_pumps.common.plotting as hp_plotting
 import OpenPinch.analysis.heat_pumps.common.preprocessing as hp_preprocessing
 import OpenPinch.analysis.heat_pumps.common.shared as hp_shared
 import OpenPinch.analysis.heat_pumps.common.streams as hp_streams
+import OpenPinch.analysis.heat_pumps.service as hp_service
+from OpenPinch import PinchProblem
+from OpenPinch.analysis.heat_pumps.common.air import cascade_with_air
+from OpenPinch.analysis.heat_pumps.common.bill import case_bill
 from OpenPinch.analysis.heat_pumps.common.bundles import (
     HPRBackendResult,
     HPRParsedState,
@@ -19,6 +23,311 @@ from OpenPinch.domain.stream_collection import StreamCollection
 from OpenPinch.domain.value import Value
 
 from .helpers import _base_args, _sc, _stream
+
+
+def _process_stream(name, supply, target, duty):
+    return {
+        "zone": "P",
+        "name": name,
+        "t_supply": supply,
+        "t_target": target,
+        "heat_flow": duty,
+        "dt_cont": 5.0,
+    }
+
+
+def _case_utility(name, kind, supply, target, price, **fields):
+    return {
+        "name": name,
+        "type": kind,
+        "t_supply": supply,
+        "t_target": target,
+        "price": price,
+        "dt_cont": 5.0,
+    } | fields
+
+
+# The machine heats C1, which the cheap steam served; C2 keeps the dear steam.
+_TWO_STEAMS = {
+    "streams": [
+        _process_stream("H1", 60.0, 50.0, 1200.0),
+        _process_stream("C1", 70.0, 75.0, 800.0),
+        _process_stream("C2", 150.0, 155.0, 800.0),
+    ],
+    "utilities": [
+        _case_utility("HPS", "Hot", 200.0, 199.9, 70.0, emission_factor=0.3),
+        _case_utility("LPS", "Hot", 100.0, 99.9, 20.0, emission_factor=0.1),
+        _case_utility("CW", "Cold", 25.0, 30.0, 0.0),
+    ],
+}
+_HEATS_C1 = {"condenser": (81.1, 800.0), "evaporator": (48.3, 677.87)}
+
+
+def _target_of_machine(
+    monkeypatch, call, case, *, condenser, evaporator, options=None, **arguments
+):
+    """The target of one given machine, each side a temperature (degC) and a
+    duty (kW), in the place of the search."""
+
+    def place(args, **_):
+        (T_cond, Q_cond), (T_evap, Q_evap) = condenser, evaporator
+        result = hp_shared.evaluate_carnot_hpr_result(
+            args=args,
+            state=HPRParsedState(T_cond=np.array([T_cond]), T_evap=np.array([T_evap])),
+            w_net=Q_cond - Q_evap,
+            w_hpr=Q_cond - Q_evap,
+            Q_cond_total=np.array([Q_cond]),
+            Q_evap_total=np.array([Q_evap]),
+            cop_h=Q_cond / (Q_cond - Q_evap),
+        )
+        air = hp_streams.get_ambient_air_stream(
+            result.Q_amb_hot, result.Q_amb_cold, args
+        )
+        return result.with_updates(amb_streams=air)
+
+    monkeypatch.setattr(hp_service, "_placement_handler", lambda _cycle: place)
+    options = {"HPR_OBJECTIVE": "total_annualised_cost"} | (options or {})
+    problem = PinchProblem(case | {"options": options})
+    levels = {"condensers": 1, "evaporators": 1}
+    return getattr(problem.target, call)(**levels | arguments)
+
+
+def test_a_machine_counts_the_price_of_each_level_it_relieves(monkeypatch):
+    # 800 kW at 70 $/MWh and 122.13 kW of power at 100 $/MWh over 8,300 h.
+    target = _target_of_machine(
+        monkeypatch, "carnot_heat_pump", _TWO_STEAMS, **_HEATS_C1
+    )
+
+    assert float(target.utility_cost) * 8300.0 == pytest.approx(566_168.0, abs=1.0)
+    assert float(target.hpr_operating_cost) == pytest.approx(566_168.0, abs=1.0)
+
+
+def test_a_machine_counts_the_carbon_of_each_level_it_relieves(monkeypatch):
+    # 800 kW at the dear steam's 0.3 kg/kWh and 122.13 kW of power at 0.4.
+    target = _target_of_machine(
+        monkeypatch,
+        "carnot_heat_pump",
+        _TWO_STEAMS,
+        options={"COSTING_ELE_EMISSION_FACTOR": 0.4},
+        **_HEATS_C1,
+    )
+
+    tonnes = (800.0 * 0.3 + 122.13 * 0.4) * 8.3
+    assert float(target.utility_emissions) == pytest.approx(tonnes, rel=1e-6)
+    assert float(target.hpr_emissions) == pytest.approx(tonnes, rel=1e-6)
+
+
+def test_a_search_ranks_a_machine_by_the_price_of_each_level_it_relieves(monkeypatch):
+    # The objective counts in electricity, at 100 $/MWh, over the 1,600 kW load.
+    target = _target_of_machine(
+        monkeypatch,
+        "carnot_heat_pump",
+        _TWO_STEAMS,
+        options={"HPR_OBJECTIVE": "auto"},
+        **_HEATS_C1,
+    )
+
+    electricity = 122.13 + 800.0 * 70.0 / 100.0
+    assert target.hpr_details.obj == pytest.approx(electricity / 1600.0, rel=1e-6)
+
+
+def test_a_machine_for_half_the_load_leaves_the_rest_to_the_cases_steam(monkeypatch):
+    # The machine still covers the 800 kW it is asked for: the rest, 800 kW at
+    # 70 $/MWh, is bought beside 122.13 kW of power at 100 $/MWh.
+    target = _target_of_machine(
+        monkeypatch, "carnot_heat_pump", _TWO_STEAMS, load_fraction=0.5, **_HEATS_C1
+    )
+
+    assert float(target.utility_cost) == pytest.approx(68.213, abs=1e-3)
+    assert float(target.hpr_operating_cost) / 8300.0 == pytest.approx(68.213, abs=1e-3)
+
+
+def test_a_search_still_counts_the_cases_steam_where_electricity_is_free(monkeypatch):
+    # The objective counts in $/MWh there: 800 kW at 70 over the 1,600 kW load.
+    target = _target_of_machine(
+        monkeypatch,
+        "carnot_heat_pump",
+        _TWO_STEAMS,
+        options={"COSTING_HPR_ELE_PRICE": 0.0, "HPR_OBJECTIVE": "auto"},
+        **_HEATS_C1,
+    )
+
+    assert float(target.utility_cost) == pytest.approx(56.0, abs=1e-6)
+    assert target.hpr_details.obj == pytest.approx(35.0, abs=1e-6)
+
+
+def test_a_sites_machine_keeps_a_mains_approach(monkeypatch):
+    # Steam at 100 degC with 5 K, and the machine's 1 K, asks for 106 degC. A
+    # condenser at 105 degC relieves none of it, so it counts, and is billed,
+    # 800 kW at 70, 800 kW at 20 $/MWh and 200 kW of power at 100.
+    target = _target_of_machine(
+        monkeypatch,
+        "carnot_heat_pump",
+        _TWO_STEAMS,
+        condenser=(105.0, 800.0),
+        evaporator=(20.0, 600.0),
+        is_utility_heat_pump=True,
+    )
+
+    assert float(target.hpr_operating_cost) / 8300.0 == pytest.approx(92.0)
+    assert float(target.utility_cost) == pytest.approx(92.0)
+
+
+def test_a_sites_evaporator_draws_its_air_at_its_own_level(monkeypatch):
+    # It takes 300 kW from the cooling water and 300 from air, which is colder
+    # than that main. Laid at the air's level, the 300 kW missed the evaporator
+    # and the bill bought 300 kW of steam at 20 $/MWh for it.
+    little_waste_heat = _TWO_STEAMS | {
+        "streams": [
+            _process_stream("H1", 60.0, 50.0, 300.0),
+            *_TWO_STEAMS["streams"][1:],
+        ]
+    }
+    target = _target_of_machine(
+        monkeypatch,
+        "carnot_heat_pump",
+        little_waste_heat,
+        condenser=(112.0, 800.0),
+        evaporator=(2.0, 600.0),
+        is_utility_heat_pump=True,
+    )
+
+    assert float(target.hpr_operating_cost) / 8300.0 == pytest.approx(76.0)
+    assert float(target.utility_cost) == pytest.approx(76.0)
+
+
+def test_a_sites_chiller_takes_no_heat_of_the_default_coolers_main(monkeypatch):
+    # The water's limit leaves 300 of H1's 600 kW to the default cooler, whose
+    # main stands colder than the brine. Beside a machine the brine took them,
+    # and a refrigerator of 20 kW made a bill of 75.5 $/h one of 112.7.
+    limited_water = {
+        "streams": [
+            _process_stream("H1", 50.0, 40.0, 600.0),
+            _process_stream("H2", -5.0, -10.0, 200.0),
+        ],
+        "utilities": [
+            _case_utility("CW", "Cold", 20.0, 25.0, 5.0, maximum_heat_flow=300.0),
+            _case_utility("Brine", "Cold", -25.0, -20.0, 60.0),
+        ],
+    }
+    target = _target_of_machine(
+        monkeypatch,
+        "carnot_refrigeration",
+        limited_water,
+        condenser=(60.0, 26.0),
+        evaporator=(-1.0, 20.0),
+        is_utility_refrigeration=True,
+    )
+
+    # It cools 20 kW of the water's main and rejects 26: 6 more for the default
+    # cooler, and 6 kW of power, each at 100 $/MWh.
+    assert float(target.hpr_operating_cost) / 8300.0 == pytest.approx(76.7)
+    assert float(target.utility_cost) == pytest.approx(76.7)
+
+
+def test_a_sites_chiller_goes_on_taking_what_a_limited_main_leaves(monkeypatch):
+    # The hot water main may take 300 kW of H1's 2,000, all of which it could.
+    # Beside a machine that draws 260 the chiller was held to the heat that is
+    # too cold for that main, none, and the main took 1,740 kW.
+    limited_main = {
+        "streams": [
+            _process_stream("H1", 95.0, 75.0, 2000.0),
+            _process_stream("C1", 85.0, 95.0, 1000.0) | {"zone": "Q"},
+        ],
+        "utilities": [
+            _case_utility("Steam", "Both", 125.0, 124.9, 30.0),
+            _case_utility("HW", "Both", 62.0, 32.0, 1.0, maximum_heat_flow=300.0),
+            _case_utility("Chilled", "Both", 12.6, 12.5, 5.0),
+        ],
+    }
+    target = _target_of_machine(
+        monkeypatch,
+        "carnot_heat_pump",
+        limited_main,
+        condenser=(136.0, 500.0),
+        evaporator=(5.0, 260.0),
+        is_utility_heat_pump=True,
+    )
+
+    # The chiller costs 5 + 1.05 for its heat and work in the hot water main.
+    bill = (240.0 * 100.0 + 500.0 * 30.0 + 300.0 * 1.0 + 1440.0 * 6.05) / 1000.0
+    assert float(target.utility_cost) == pytest.approx(bill)
+    assert float(target.hpr_operating_cost) / 8300.0 == pytest.approx(bill)
+
+
+def test_a_machine_that_frees_limited_water_counts_the_price_it_then_has(monkeypatch):
+    # Without a machine the case needs 1,500 kW of cooling, more than the water's
+    # 1,400, so the brine rejects its heat at the default cooler's 100 $/MWh and
+    # costs 220. The machine takes 700 kW: the water has room for the brine's
+    # heat, and the brine costs 60 + 5 x 1.6 = 68.
+    limited_water = {
+        "streams": [
+            _process_stream("Wash", 70.0, 45.0, 1000.0),
+            _process_stream("Chill", 10.0, 5.0, 500.0),
+            _process_stream("Heat", 75.0, 95.0, 900.0),
+        ],
+        "utilities": [
+            _case_utility("Steam", "Hot", 200.0, 199.9, 40.0),
+            _case_utility("CW", "Cold", 20.0, 25.0, 5.0, maximum_heat_flow=1400.0),
+            _case_utility("Brine", "Cold", -5.0, 0.0, 60.0),
+        ],
+    }
+    target = _target_of_machine(
+        monkeypatch,
+        "carnot_heat_pump",
+        limited_water,
+        condenser=(102.0, 900.0),
+        evaporator=(39.0, 700.0),
+    )
+
+    bill = (200.0 * 100.0 + 300.0 * 5.0 + 500.0 * 68.0) / 1000.0
+    assert float(target.utility_cost) == pytest.approx(bill)
+    assert float(target.hpr_operating_cost) / 8300.0 == pytest.approx(bill)
+
+
+def test_a_penalty_counts_heat_at_the_dearest_level(monkeypatch):
+    # What the machine must serve and leaves counts at what the 1,600 kW load
+    # costs at 70 $/MWh, not at the mean of the two steams.
+    priced = {}
+    scale = hp_shared.hpr_penalty_cost_scale
+
+    def watched(args):
+        priced["$/y"] = scale(args.model_copy(update={"hot_utility_capital_cost": 0.0}))
+        return priced["$/y"]
+
+    monkeypatch.setattr(hp_shared, "hpr_penalty_cost_scale", watched)
+    _target_of_machine(monkeypatch, "carnot_heat_pump", _TWO_STEAMS, **_HEATS_C1)
+
+    assert priced["$/y"] == pytest.approx(1600.0 * 70.0 / 1000.0 * 8300.0)
+
+
+def test_a_refrigerators_water_is_the_cases_own(monkeypatch):
+    # Water at 15 to 18 degC, 5 K below what it cools, takes a condenser's heat
+    # from 23 degC up. The search went by the built-in water, from 30 degC.
+    searched = {}
+    evaluate = hp_shared.evaluate_carnot_hpr_result
+
+    def watched(*, args, **state):
+        searched["water"] = args.T_cooling_water + args.dt_cooling_water
+        return evaluate(args=args, **state)
+
+    monkeypatch.setattr(hp_shared, "evaluate_carnot_hpr_result", watched)
+    chilled = {
+        "streams": [_process_stream("H1", 12.0, 7.0, 1000.0)],
+        "utilities": [
+            _case_utility("CW", "Cold", 15.0, 18.0, 5.0),
+            _case_utility("Brine", "Cold", -5.0, 0.0, 60.0),
+        ],
+    }
+    _target_of_machine(
+        monkeypatch,
+        "carnot_refrigeration",
+        chilled,
+        condenser=(30.0, 1100.0),
+        evaporator=(1.0, 1000.0),
+    )
+
+    assert searched["water"] == pytest.approx(23.0)
 
 
 def test_compute_entropic_average_temperature_in_K_constant_temperature():
@@ -400,6 +709,23 @@ def test_simulated_hpr_annualized_costs_price_utilities_and_installed_capital():
     # hot utility at 0.5 x $100/MWh for 1000 h (no utility capital here).
     assert hp_shared.hpr_penalty_cost_scale(args) == pytest.approx(10000.0)
     assert costs.feasibility_penalty.value == pytest.approx(2.0 * 10000.0)
+
+
+def test_heat_costs_its_price_where_electricity_is_free():
+    # A ratio counts in $/MWh there. It counted nothing (V-02).
+    args = _base_args(ele_price=0.0, annual_op_time=8000.0, heat_to_power_ratio=50.0)
+
+    costs = hp_shared.calc_simulated_hpr_annualized_costs(
+        work=300.0,
+        Q_ext_heat=1000.0,
+        Q_cooling_water=0.0,
+        Q_refrigeration=0.0,
+        machine_capital=(),
+        penalty_weight=0.0,
+        args=args,
+    )
+
+    assert costs.hpr_operating_cost.value == pytest.approx(400_000.0)
 
 
 @pytest.mark.parametrize(
@@ -1688,6 +2014,56 @@ def _heat_pump_short_of_its_target(enforce):
     return result, args
 
 
+@pytest.mark.parametrize(
+    ("water", "ends", "left"),
+    [
+        # Water that runs along the load takes it all, however much of it air
+        # at 25 degC could have had.
+        pytest.param((10.0, 30.0), [45.0, 21.0], 0.0, id="along sloping water"),
+        # Only air, at 25 degC, reaches below water at 30: half stays too cold.
+        pytest.param((30.0, 35.0), [35.0, 15.0], 500.0, id="down to outside air"),
+    ],
+)
+def test_a_refrigerator_must_take_what_water_and_air_cannot(water, ends, left):
+    problem = PinchProblem(
+        {
+            "streams": [_process_stream("H", 60.0, 50.0, 1000.0)],
+            "utilities": [_case_utility("CW", "Cold", *water, 5.0)],
+        },
+        project_name="Works",
+    )
+    target = problem.target.direct_heat_integration()
+    bill = case_bill(target, target.config, 0, is_direct=True)
+    cooling = cascade_with_air(ends, [0.0, 1000.0], T_air_source=None, T_air_sink=None)
+
+    assert bill.too_cold(cooling) == pytest.approx(left, abs=0.6)
+
+
+def test_the_coldest_of_water_and_air_takes_heat_first(monkeypatch):
+    # Water from 20 to 30 degC is colder than air at 27, so it takes all 1,000
+    # kW and no programme has to put right what air took first.
+    solved = []
+    monkeypatch.setattr(
+        "OpenPinch.analysis.settlement.least_cost", lambda *_: solved.append(1)
+    )
+    problem = PinchProblem(
+        {
+            "streams": [_process_stream("H", 60.0, 50.0, 1000.0)],
+            "utilities": [_case_utility("CW", "Cold", 20.0, 30.0, 5.0)],
+            "options": {"HPR_AMBIENT_AIR_ENABLED": True, "ENV_TEMPERATURE": 17.0},
+        },
+        project_name="Works",
+    )
+    target = problem.target.direct_heat_integration()
+    bill = case_bill(target, target.config, 0, is_direct=True)
+    cooling = cascade_with_air(
+        [36.0, 24.0], [0.0, 1000.0], T_air_source=None, T_air_sink=None
+    )
+
+    assert bill.too_cold(cooling) == pytest.approx(0.0, abs=1e-6)
+    assert not solved
+
+
 def test_an_enforced_heating_duty_penalises_the_heat_the_heat_pump_leaves():
     result, args = _heat_pump_short_of_its_target(enforce=True)
 
@@ -1721,3 +2097,24 @@ def test_a_heating_duty_is_not_enforced_by_default():
     result, _ = _heat_pump_short_of_its_target(enforce=False)
 
     assert result.feasibility_penalty == pytest.approx(0.0)
+
+
+@pytest.mark.parametrize(("multiplier", "level"), [(1.0, 30.0), (2.0, 35.0)])
+def test_a_refrigerators_water_keeps_its_approach_times_its_multiplier(
+    multiplier, level
+):
+    # The water returns at 25 degC. At twice its 5 K the condenser may give it
+    # heat from 35 degC, as the target lays it, and not from 30.
+    problem = PinchProblem(
+        {
+            "streams": [_process_stream("H", 12.0, 7.0, 1000.0)],
+            "utilities": [_case_utility("CW", "Cold", 20.0, 25.0, 5.0)],
+        },
+        project_name="Works",
+    )
+    problem.set_dt_cont_multiplier(multiplier)
+    target = problem.target.direct_heat_integration()
+
+    bill = case_bill(target, target.config, 0, is_direct=True)
+
+    assert bill.water.level == pytest.approx(level)

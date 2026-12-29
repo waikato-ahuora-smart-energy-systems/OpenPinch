@@ -147,6 +147,14 @@ def residual_utility_service(data):
     return service
 
 
+def _last_wanted(temperatures, duties) -> float:
+    """The temperature nearest the pinch by which all of ``duties`` is wanted:
+    the profile's grid goes on to levels of the machine that need none."""
+    total = max(duties)
+    rows = [T for T, duty in zip(temperatures, duties, strict=True) if duty == total]
+    return min(rows) if duties[0] == total else max(rows)
+
+
 def prepare_residual_problem(input_data, project_name):
     from .._problem.input.canonicalization import _zone_label
 
@@ -170,13 +178,16 @@ def prepare_residual_problem(input_data, project_name):
     )
     zone.set_period_context({data.period_id: 0}, config.problem.period_weights, 1)
     temperatures = data.profile.temperatures
+    need = data.cooling_need
+    if need is None:
+        need = max(data.profile.cooling)
     utilities = _get_hot_and_cold_utilities(
         utilities=input_data.utilities,
-        hu_t_min=max(temperatures),
-        cu_t_max=min(temperatures),
+        hu_t_min=_last_wanted(temperatures, data.profile.heating),
+        cu_t_max=_last_wanted(temperatures, data.profile.cooling),
         config=config,
         # The profile adds up the cooling along the grid.
-        cooling_need=lambda _period_idx: max(data.profile.cooling),
+        cooling_need=lambda _period_idx: need,
     )
 
     _apply_utility_duties(utilities, (0.0,) * len(utilities), idx=0)

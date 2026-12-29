@@ -11,6 +11,7 @@ from __future__ import annotations
 import pytest
 
 from OpenPinch import PinchProblem
+from tests.support.sample_cases import without_cooling_water
 
 pytestmark = [
     pytest.mark.heat_at_electricity_price,
@@ -19,9 +20,7 @@ pytestmark = [
 
 
 def _problem() -> PinchProblem:
-    problem = PinchProblem(
-        "OpenPinch/tutorials/sample_cases/basic_pinch.json", project_name="Air"
-    )
+    problem = PinchProblem(without_cooling_water(), project_name="Air")
     problem.update_options({"HPR_AMBIENT_AIR_ENABLED": True, "ENV_TEMPERATURE": 60.0})
     return problem
 
@@ -44,14 +43,15 @@ def test_a_refrigerator_reports_the_heat_its_condenser_rejects_to_air():
     assert rejected <= target.hpr_ambient_cold + 1e-9
 
 
-def test_process_heat_cooled_to_air_is_not_the_condensers():
-    # basic_pinch's heat pump: 905.5 kW of process heat cooled to air beside
-    # it at 15 C ambient, all its condenser heat to the process.
+def test_process_heat_beside_a_heat_pump_goes_to_the_cold_utilities():
+    # basic_pinch's heat pump leaves over 500 kW of process heat, which the
+    # case's cooler takes, not air; all its condenser heat goes to the process.
     problem = PinchProblem(
         "OpenPinch/tutorials/sample_cases/basic_pinch.json", project_name="Air"
     )
     problem.update_options({"HPR_AMBIENT_AIR_ENABLED": True})
     target = problem.target.carnot_heat_pump(**_SMALL)
 
-    assert target.hpr_ambient_cold > 0.0
+    assert target.cold_utility_target > 500.0
+    assert target.hpr_ambient_cold == pytest.approx(0.0, abs=1e-9)
     assert target.hpr_details.Q_amb_cold_condenser == pytest.approx(0.0, abs=1e-9)

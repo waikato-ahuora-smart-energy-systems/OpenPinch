@@ -13,6 +13,7 @@ here: the row that mends it adds it.
 
 from __future__ import annotations
 
+import random
 from collections import Counter
 from functools import partial
 
@@ -32,6 +33,7 @@ from OpenPinch.analysis.heat_exchanger_networks.solver.dependencies import (
     MissingSynthesisSolverError,
 )
 from OpenPinch.analysis.orc import search as orc_search
+from OpenPinch.analysis.targeting.context import wanted_of_the_mains
 from OpenPinch.analysis.utility_placement.service import optimise_utility_placement
 from OpenPinch.optimisation.errors import NoOptimisationCandidatesError
 from OpenPinch.optimisation.models import OptimisationCandidate, OptimisationResult
@@ -188,7 +190,10 @@ def test_a_target_and_a_pinch_design_buy_the_same_heat(utilities, duties, bill):
 _LIFT = [_stream("H", 60.0, 50.0, 1000.0), _stream("C", 90.0, 95.0, 800.0)]
 _BOIL = [_stream("H", 100.0, 99.9, 1500.0), _stream("C", 125.0, 130.0, 1600.0)]
 _CHILL = [_stream("H", 12.0, 7.0, 1000.0), _stream("C", 60.0, 90.0, 500.0)]
+_LIFT_AND_BOIL = [*_LIFT, _stream("D", 150.0, 155.0, 800.0)]
 _STEAM = _utility("Steam", "Hot", 160.0, 159.9, 40.0, emission_factor=0.2)
+_DEAR_STEAM = _utility("HPS", "Hot", 200.0, 199.9, 70.0, emission_factor=0.25)
+_CHEAP_STEAM = _utility("LPS", "Hot", 110.0, 109.9, 20.0, emission_factor=0.2)
 _WATER = _utility("CW", "Cold", 20.0, 25.0, 5.0)
 _BRINE = _utility("Brine", "Cold", -5.0, 0.0, 60.0)
 _ONE_STAGE = {"condensers": 1, "evaporators": 1}
@@ -246,6 +251,25 @@ _MACHINES = [
         (0.2563, 0.4, 0.6935, 1.0, 0.0),
         0.05,
         id="ammonia refrigerator",
+    ),
+    # The cheap steam, which the condenser relieves, and the dear one it leaves.
+    pytest.param(
+        "carnot_heat_pump",
+        _ONE_STAGE,
+        _LIFT_AND_BOIL,
+        [_DEAR_STEAM, _CHEAP_STEAM, _WATER],
+        (0.12, 0.76, 0.94),
+        0.0,
+        id="heat pump beside two steams",
+    ),
+    pytest.param(
+        "carnot_heat_pump",
+        {"condensers": 2, "evaporators": 2, "is_cascade_cycle": False},
+        _LIFT_AND_BOIL,
+        [_DEAR_STEAM, _CHEAP_STEAM, _WATER],
+        (0.3, 0.42, 0.5, 0.3, 0.7, 0.7),
+        0.0,
+        id="parallel heat pumps beside two steams",
     ),
 ]
 
@@ -324,6 +348,424 @@ def test_a_machines_bill_is_the_process_with_its_streams_and_its_power(
     )
 
 
+def _some_process(seed: int):
+    """The streams and utilities of a process, and the point of a machine on it,
+    all drawn at random."""
+    draw = random.Random(seed)
+    streams = [
+        _stream("H", draw.randint(60, 80), draw.randint(35, 50), 1200.0),
+        _stream("C1", draw.randint(55, 65), draw.randint(110, 125), 900.0),
+        _stream("C2", draw.randint(95, 105), draw.randint(106, 130), 400.0),
+    ]
+    level = draw.randint(105, 120)
+    steam = _utility("LPS", "Hot", level, level - 0.1, 20.0)
+    point = (draw.uniform(0.0, 0.4), draw.uniform(0.1, 0.5), draw.uniform(0.3, 0.7))
+    return streams, [_DEAR_STEAM, steam, _WATER], point
+
+
+@pytest.mark.parametrize("load", [0.3, 0.6, 1.0])
+@pytest.mark.parametrize("seed", [1, 2, 3, 4, 8, 15, 16, 17, 20, 23])
+def test_a_machine_is_counted_at_its_bill_whatever_part_of_the_load_it_takes(
+    given_design, seed, load
+):
+    # The heat that is not the machine's load was billed as a second demand
+    # beside what the machine leaves of its load: up to a third too much here.
+    streams, utilities, point = _some_process(seed)
+    given_design(point)
+    approach, price = 2.0, 60.0
+    problem = _problem(
+        streams,
+        utilities,
+        HPR_OBJECTIVE="total_annualised_cost",
+        HPR_DT_CONT=approach,
+        COSTING_HPR_ELE_PRICE=price,
+    )
+
+    machine = problem.target.carnot_heat_pump(
+        zone="P", condensers=1, evaporators=1, load_fraction=load
+    )
+    laid = [each | {"dt_cont": approach} for each in _as_process_streams(machine)]
+    plain = _problem([*streams, *laid], utilities).target.direct_heat_integration(
+        zone="P"
+    )
+
+    hours = problem.master_zone.config.costing.annual_op_time
+    bill = float(plain.utility_cost) + float(machine.hpr_work) * price / 1000.0
+    assert float(machine.hpr_operating_cost) / hours == pytest.approx(bill, rel=1e-6)
+    assert float(machine.utility_cost) == pytest.approx(bill, rel=1e-6)
+    assert float(machine.hot_utility_target) == pytest.approx(
+        float(plain.hot_utility_target), abs=1e-5
+    )
+
+
+def _some_site(seed: int):
+    """The streams and mains of a site, the point of a machine on them and the
+    multiplier of its approaches, all drawn at random. The low steam runs over
+    0.1 or 5 K."""
+    draw = random.Random(seed)
+    streams = [
+        _stream("H", draw.choice([85, 95]), draw.choice([75, 80]), 1800.0),
+        _stream("C1", draw.choice([70, 80]), draw.choice([90, 100]), 1200.0, zone="Q"),
+        _stream("C2", draw.choice([110, 125]), 140.0, 400.0, zone="Q"),
+    ]
+    band = draw.choice([0.1, 5.0])
+    utilities = [
+        _utility("HPS", "Both", 180.0, 179.9, 60.0),
+        _utility("LPS", "Both", 120.0, 120.0 - band, 30.0),
+        _utility("HW", "Both", 65.0, 64.9, 1.0),
+        _utility("CW", "Both", 20.0, 20.1, 5.0),
+    ]
+    point = (draw.uniform(0.05, 0.45), draw.uniform(0.5, 0.75), 1.0)
+    return streams, utilities, point, draw.choice([0.5, 1.0, 2.0])
+
+
+@pytest.mark.parametrize(
+    ("seed", "load"),
+    [(1, 1.0), (4, 0.3), (15, 0.6), (16, 1.0), (17, 0.6), (36, 1.0)]
+    + [(44, 0.3), (50, 0.6), (75, 0.6), (86, 0.6)],
+)
+def test_a_site_buys_what_it_needs_less_what_its_machine_delivers(
+    given_design, seed, load
+):
+    # A level that kept half of each approach, as its multiplier says, was laid
+    # as if it kept the whole: 600 kW of steam was left unserved beside it.
+    streams, utilities, point, multiplier = _some_site(seed)
+    given_design(point)
+    problem = _problem(
+        streams,
+        utilities,
+        HPR_OBJECTIVE="total_annualised_cost",
+        HPR_DT_CONT=2.0,
+        COSTING_HPR_ELE_PRICE=25.0,
+    )
+    problem.set_dt_cont_multiplier(multiplier)
+    needed = float(problem.target.total_site_heat_integration().hot_utility_target)
+
+    machine = problem.target.carnot_heat_pump(
+        is_utility_heat_pump=True, load_fraction=load, condensers=1, evaporators=1
+    )
+
+    delivered = sum(float(stream.heat_flow) for stream in machine.hpr_hot_streams)
+    assert float(machine.hot_utility_target) == pytest.approx(
+        needed - delivered, abs=1e-3
+    )
+    hours = problem.master_zone.config.costing.annual_op_time
+    counted = float(machine.hpr_operating_cost) / hours
+    assert counted == pytest.approx(float(machine.utility_cost), rel=1e-5)
+
+
+def _duties(target) -> dict[str, float]:
+    """The heat (kW) that a target buys (in) and sends out, by utility."""
+    return {
+        f"{utility.name} {way}": float(utility.heat_flow)
+        for way, side in (
+            ("in", target.hot_utilities),
+            ("out", target.cold_utilities),
+        )
+        for utility in side
+    }
+
+
+def test_a_machine_on_a_limited_main_spares_the_dear_one(given_design):
+    # The dryer can take all of its 1,000 kW at the low steam's level, of which
+    # 300 may be bought. A machine had only those 300 to serve there, and what it
+    # gave was credited against them: all 700 kW of the dear one were bought.
+    given_design((0.05, 0.5, 0.5))
+    problem = _problem(
+        [
+            _stream("Waste heat", 95.0, 75.0, 2000.0),
+            _stream("Dryer", 85.0, 95.0, 1000.0, zone="Q"),
+        ],
+        [
+            _utility("HPS", "Both", 200.0, 199.9, 60.0),
+            _utility("LPS", "Both", 125.0, 124.9, 20.0, maximum_heat_flow=300.0),
+            _utility("HW", "Both", 70.0, 69.9, 0.5),
+            _utility("CW", "Cold", 15.0, 25.0, 5.0),
+        ],
+        HPR_OBJECTIVE="total_annualised_cost",
+        HPR_DT_CONT=2.0,
+        COSTING_HPR_ELE_PRICE=30.0,
+    )
+
+    machine = problem.target.carnot_heat_pump(
+        is_utility_heat_pump=True, condensers=1, evaporators=1
+    )
+
+    bought = _duties(machine)
+    assert (bought["HPS in"], bought["LPS in"]) == pytest.approx((200.0, 300.0))
+    laid = problem.with_heat_pump_streams(machine)
+    assert bought == pytest.approx(
+        _duties(laid.target.total_site_heat_integration()), abs=1e-3
+    )
+    hours = problem.master_zone.config.costing.annual_op_time
+    counted = float(machine.hpr_operating_cost) / hours
+    assert counted == pytest.approx(float(machine.utility_cost), rel=1e-5)
+
+
+def test_a_shared_machine_on_a_limited_main_spares_the_dear_one(given_design):
+    # The day is the site above. At night the dryer takes 600 kW, of which the
+    # same condenser serves 500 and the low steam the rest.
+    given_design((0.05, 0.5, 0.5))
+    problem = _problem(
+        [
+            _stream("Waste heat", 95.0, 75.0, 2000.0),
+            _stream("Dryer", 85.0, 95.0, 1000.0, zone="Q")
+            | {"heat_flow": {"values": [1000.0, 600.0], "unit": "kW"}},
+        ],
+        [
+            _utility("HPS", "Both", 200.0, 199.9, 60.0),
+            _utility("LPS", "Both", 125.0, 124.9, 20.0, maximum_heat_flow=300.0),
+            _utility("HW", "Both", 70.0, 69.9, 0.5),
+            _utility("CW", "Cold", 15.0, 25.0, 5.0),
+        ],
+        PROBLEM_PERIOD_IDS=["day", "night"],
+        HPR_MULTIPERIOD_OPTIMIZATION_ENABLED=True,
+        HPR_OBJECTIVE="total_annualised_cost",
+        HPR_DT_CONT=2.0,
+        COSTING_HPR_ELE_PRICE=30.0,
+    )
+
+    machine = problem.target.carnot_heat_pump(
+        is_utility_heat_pump=True, condensers=1, evaporators=1
+    )
+
+    # The target reports the day.
+    (condenser,) = machine.hpr_hot_streams
+    bought = {u.name: float(u.heat_flow[0]) for u in machine.hot_utilities}
+    assert float(condenser.heat_flow[0]) == pytest.approx(500.0)
+    assert (bought["HPS"], bought["LPS"]) == pytest.approx((200.0, 300.0))
+
+
+@pytest.mark.parametrize(
+    "periods",
+    [
+        {},
+        {
+            "PROBLEM_PERIOD_IDS": ["day", "night"],
+            "HPR_MULTIPERIOD_OPTIMIZATION_ENABLED": True,
+        },
+    ],
+    ids=["one period", "shared"],
+)
+@pytest.mark.parametrize(
+    ("load", "mains", "bill"),
+    [
+        (
+            _stream("Washer", 60.0, 80.0, 1000.0, zone="Q"),
+            [
+                _utility("HPS", "Both", 200.0, 199.9, 60.0),
+                _utility("Oil", "Both", 160.0, 90.0, 30.0),
+                _utility("LPW", "Both", 110.0, 109.9, 20.0, maximum_heat_flow=300.0),
+                _utility("HW", "Both", 60.0, 59.9, 0.5),
+            ],
+            37.0,
+        ),
+        (
+            _stream("Dryer", 85.0, 95.0, 1000.0, zone="Q"),
+            [
+                _utility("LPS", "Both", 125.0, 124.9, 30.0),
+                _utility("District heat", "Cold", 40.0, 75.0, -3.0),
+                _utility("HW", "Cold", 59.9, 60.0, -8.0, maximum_heat_flow=300.0),
+            ],
+            22.5,
+        ),
+    ],
+    ids=["hot oil", "district heat"],
+)
+def test_a_machine_of_no_size_gives_the_settled_bill_back(
+    given_design, load, mains, bill, periods
+):
+    # A main limited to 300 kW lies inside the range of one that slopes. What is
+    # wanted beyond the limit was laid at the limited main's level, where the
+    # sloping one could not serve it: 1 kW of heat moved 37.00 $/h to 57.95.
+    given_design((0.05, 0.5, 1.0))
+    problem = _problem(
+        [_stream("Waste heat", 95.0, 75.0, 2000.0), load],
+        [*mains, _utility("CW", "Cold", 15.0, 25.0, 5.0)],
+        HPR_OBJECTIVE="operating_cost",
+        HPR_DT_CONT=2.0,
+        COSTING_HPR_ELE_PRICE=30.0,
+        **periods,
+    )
+    settled = problem.target.total_site_heat_integration()
+    assert float(settled.utility_cost) == pytest.approx(bill)
+
+    machine = problem.target.carnot_heat_pump(
+        is_utility_heat_pump=True, load_duty=1.0, condensers=1, evaporators=1
+    )
+
+    (condenser,) = machine.hpr_hot_streams
+    assert float(condenser.heat_flow[0]) == pytest.approx(1.0)
+    assert float(machine.utility_cost) == pytest.approx(bill, abs=0.05)
+
+
+def test_limits_that_settle_a_site_otherwise_leave_a_machine_what_is_bought(
+    given_design,
+):
+    # With no limit on its oil the site would recover 8 kW less from the vapour.
+    # A machine of 1 kW, laid against that, bought them from the steam: 45.88
+    # $/h, and not the 45.61 of the site without it.
+    given_design((0.05, 0.5, 1.0))
+    problem = _problem(
+        [
+            _stream("Waste heat", 95.0, 75.0, 2400.0),
+            _stream("Kiln", 60.0, 115.0, 1300.0, zone="R"),
+            _stream("Vapour", 140.0, 100.0, 100.0),
+        ],
+        [
+            _utility("MPS", "Both", 165.0, 164.9, 45.0),
+            _utility("LPS", "Both", 120.0, 119.9, 30.0),
+            _utility("Oil", "Both", 100.0, 80.0, 20.0, maximum_heat_flow=300.0),
+            _utility("CW", "Cold", 15.0, 25.0, 5.0),
+        ],
+        HPR_OBJECTIVE="operating_cost",
+        HPR_DT_CONT=2.0,
+        COSTING_HPR_ELE_PRICE=30.0,
+    )
+    settled = problem.target.total_site_heat_integration()
+
+    machine = problem.target.carnot_heat_pump(
+        is_utility_heat_pump=True, load_duty=1.0, condensers=1, evaporators=1
+    )
+
+    before, after = _duties(settled), _duties(machine)
+    assert after == pytest.approx(before, abs=1.0 + 1e-3)
+
+
+def test_a_main_of_many_decimals_serves_what_a_part_load_leaves(given_design):
+    # A placed level's ends carry more decimals than the problem table keeps. The
+    # table's row lay a hair above the main, and the dear steam served 0.046 kW.
+    top = 121.90371754422922
+    given_design((0.05, 0.5, 0.5))
+    problem = _problem(
+        [
+            _stream("Waste heat", 95.0, 75.0, 2000.0),
+            _stream("Dryer", 85.0, 95.0, 1000.0, zone="Q"),
+        ],
+        [
+            _utility("HPS", "Both", 200.0, 199.9, 60.0),
+            _utility("LPS", "Both", top, top - 0.01, 30.0),
+            _utility("HW", "Both", 70.0, 69.9, 0.5),
+            _utility("CW", "Cold", 15.0, 25.0, 5.0),
+        ],
+        HPR_OBJECTIVE="total_annualised_cost",
+        HPR_DT_CONT=2.0,
+        COSTING_HPR_ELE_PRICE=30.0,
+    )
+
+    machine = problem.target.carnot_heat_pump(
+        is_utility_heat_pump=True, load_fraction=0.75, condensers=1, evaporators=1
+    )
+
+    bought = _duties(machine)
+    assert bought["HPS in"] == pytest.approx(0.0, abs=1e-3)
+    assert bought["LPS in"] == pytest.approx(625.0, abs=1e-3)
+
+
+def test_a_site_wants_of_its_mains_what_it_buys_without_their_limits():
+    # A programme settles this site, for its oil slopes. A machine is laid
+    # against what the processes can use of the oil, not the 300 kW of it bought.
+    def site(limits: dict):
+        return _problem(
+            [
+                _stream("Waste heat", 95.0, 75.0, 2000.0),
+                _stream("Dryer", 85.0, 95.0, 600.0, zone="Q"),
+                _stream("Oven", 100.0, 150.0, 800.0, zone="R"),
+            ],
+            [
+                _utility("HPS", "Both", 200.0, 199.9, 60.0),
+                _utility("Oil", "Both", 165.0, 95.0, 20.0, **limits),
+                _utility("LPS", "Both", 125.0, 124.9, 40.0),
+                _utility("HW", "Both", 70.0, 69.9, 0.5),
+                _utility("CW", "Both", 20.0, 19.9, 5.0),
+            ],
+        ).target.total_site_heat_integration()
+
+    limited, free = site({"maximum_heat_flow": 300.0}), site({})
+
+    assert _duties(limited)["Oil in"] == pytest.approx(300.0)
+    for wanted, bought in zip(
+        wanted_of_the_mains(limited),
+        (free.hot_utilities, free.cold_utilities),
+        strict=True,
+    ):
+        assert [float(utility.heat_flow) for utility in wanted] == pytest.approx(
+            [float(utility.heat_flow) for utility in bought], abs=1e-3
+        )
+
+
+def test_heat_a_main_takes_from_a_shared_machine_is_not_rejected_too(given_design):
+    # The search booked 0.006 kW of its condensers' 960 as rejected, which the
+    # low steam takes for the heating that is not the machine's load.
+    streams, utilities, point, multiplier = _some_site(15)
+    for stream in streams:
+        heat = stream["heat_flow"]
+        stream["heat_flow"] = {"values": [heat, 0.8 * heat], "unit": "kW"}
+    given_design(point)
+    problem = _problem(
+        streams,
+        utilities,
+        PROBLEM_PERIOD_IDS=["day", "night"],
+        HPR_MULTIPERIOD_OPTIMIZATION_ENABLED=True,
+        HPR_OBJECTIVE="total_annualised_cost",
+        HPR_DT_CONT=2.0,
+        COSTING_HPR_ELE_PRICE=25.0,
+    )
+    problem.set_dt_cont_multiplier(multiplier)
+    needed = float(problem.target.total_site_heat_integration().hot_utility_target)
+
+    machine = problem.target.carnot_heat_pump(
+        is_utility_heat_pump=True, load_fraction=0.6, condensers=1, evaporators=1
+    )
+
+    (condenser,) = machine.hpr_hot_streams
+    assert float(machine.hot_utility_target) == pytest.approx(
+        needed - float(condenser.heat_flow[0]), abs=1e-3
+    )
+
+
+@pytest.mark.parametrize(
+    ("site", "point", "electricity"),
+    [
+        pytest.param(False, (0.3, 0.2, 0.9), 30.0, id="process"),
+        pytest.param(True, (0.4, 0.2, 0.2), 10.0, id="site"),
+    ],
+)
+def test_a_shared_machine_is_chosen_on_the_bill_of_each_period(
+    given_design, site, point, electricity
+):
+    # The condenser heats the colder of two loads, or on a site its main, in
+    # place of steam at 20 $/MWh; the hotter one keeps the steam at 70. The
+    # second period has 60 % of the first one's duties.
+    given_design(point)
+    loads = (("H", 60.0, 50.0, 1200.0), ("C", 70.0, 75.0, 800.0))
+    streams = [
+        _stream(name, supply, target, {"values": [heat, 0.6 * heat], "unit": "kW"})
+        for name, supply, target, heat in (*loads, ("D", 150.0, 155.0, 800.0))
+    ]
+    steams = [
+        _utility("HPS", "Hot", 200.0, 199.9, 70.0),
+        _utility("LPS", "Hot", 100.0, 99.9, 20.0),
+    ]
+    problem = _problem(
+        streams,
+        [*steams, _WATER],
+        HPR_OBJECTIVE="total_annualised_cost",
+        HPR_MULTIPERIOD_OPTIMIZATION_ENABLED=True,
+        COSTING_HPR_ELE_PRICE=electricity,
+        PROBLEM_PERIOD_IDS=["full", "part"],
+    )
+
+    hours = problem.master_zone.config.costing.annual_op_time
+    for period in ("full", "part"):
+        machine = problem.target.carnot_heat_pump(
+            period_id=period, is_utility_heat_pump=site, **_ONE_STAGE
+        )
+        assert float(machine.hpr_operating_cost) / hours == pytest.approx(
+            float(machine.utility_cost), rel=1e-6
+        )
+
+
 @pytest.mark.parametrize("returns", [25.0, 30.0, 40.0])
 def test_a_refrigerators_bill_is_the_one_it_was_chosen_on(given_design, returns):
     # Water that returns warmer than the condenser left the heat to the brine,
@@ -338,6 +780,22 @@ def test_a_refrigerators_bill_is_the_one_it_was_chosen_on(given_design, returns)
     hours = problem.master_zone.config.costing.annual_op_time
     assert float(machine.utility_cost) == pytest.approx(
         float(machine.hpr_operating_cost) / hours, rel=1e-6
+    )
+
+
+def test_a_refrigerator_on_limited_water_is_chosen_on_its_bill(given_design):
+    # Water takes 600 of the 1,306 kW and the machine is chosen on that. The
+    # search had counted all the rest at the default cooler's price.
+    given_design((0.7, 0.4, 0.95))
+    water = _WATER | {"maximum_heat_flow": 600.0}
+
+    problem, machine = _machine_target(
+        "carnot_refrigeration", _ONE_STAGE, _CHILL, [_STEAM, water, _BRINE]
+    )
+
+    hours = problem.master_zone.config.costing.annual_op_time
+    assert float(machine.hpr_operating_cost) / hours == pytest.approx(
+        float(machine.utility_cost), rel=1e-6
     )
 
 

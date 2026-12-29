@@ -7,6 +7,7 @@ from copy import deepcopy
 
 import numpy as np
 
+from ....analysis.machine_approach import machine_configuration
 from ....analysis.targeting.direct import compute_direct_integration_targets
 from ....analysis.targeting.indirect import (
     compute_indirect_integration_targets,
@@ -19,11 +20,11 @@ from ....domain.problem_table import ProblemTable
 from ....domain.stream_value_state import resolve_period_weights
 from ....domain.zone import Zone
 from ...targeting.cascade import get_process_heat_cascade
-from ...targeting.utilities import ambient_cooling
+from ...targeting.context import wanted_of_the_mains, without_pocket_heat
+from ..common.bill import case_bill
 from ..common.bundles import HPRPeriodCase
 from ..common.load_selection import resolve_hpr_target_load
 from ..common.preprocessing import construct_HPRTargetInputs
-from ..common.prices import period_heat_emission_factor, period_heat_price
 from .state import _PreparedHPRPeriodCase
 
 
@@ -70,6 +71,7 @@ def build_multiperiod_hpr_cases(
 
     _align_hpr_problem_tables([case["optimizer_pt"] for case in raw_cases])
 
+    config = machine_configuration(zone, on_process=is_direct)
     period_cases = []
     for case in raw_cases:
         pt = case["optimizer_pt"]
@@ -98,25 +100,19 @@ def build_multiperiod_hpr_cases(
                 H_hot=np.abs(pt[ProblemTableLabel.H_NET_HOT]) * -1,
                 H_cold=np.abs(pt[ProblemTableLabel.H_NET_COLD]),
                 is_heat_pumping=is_heat_pumping,
-                config=zone.config,
+                config=config,
                 period_idx=period_idx,
                 debug=False,
                 simulation_backend=(args or {}).get("simulation_backend", "coolprop"),
                 search_budget=hpr_search_budget(args),
                 background_is_utility=not is_direct,
-                heat_price=period_heat_price(
+                bill=case_bill(
                     case["base_target"],
+                    config,
                     period_idx,
-                    len(zone.period_ids or ()),
-                    carbon_price=zone.config.costing.carbon_price,
+                    is_direct=is_direct,
+                    to_water=not (args or {}).get("_without_cooling_water"),
                 ),
-                heat_emission_factor=period_heat_emission_factor(
-                    case["base_target"],
-                    period_idx,
-                    len(zone.period_ids or ()),
-                    carbon_price=zone.config.costing.carbon_price,
-                ),
-                cooling=ambient_cooling(zone.cold_utilities, period_idx),
             ),
         )
         period_cases.append(
@@ -194,7 +190,9 @@ def _compute_hpr_base_target_for_period(
     is_direct: bool,
 ):
     if is_direct:
-        return compute_direct_integration_targets(zone, period_args)
+        return without_pocket_heat(
+            compute_direct_integration_targets(zone, period_args)
+        )
     _refresh_direct_targets_for_subtree(zone, period_args)
     for subzone in zone.subzones.values():
         _refresh_site_targets_for_subtree(subzone, period_args)
@@ -249,9 +247,10 @@ def _optimizer_problem_table_for_hpr(
         return deepcopy(base_target.pt)
     # The indirect target's duties, not the zone's own: see
     # ``service._compute_single_period_hpr_target``.
+    hot_mains, cold_mains = wanted_of_the_mains(base_target)
     return get_process_heat_cascade(
-        hot_streams=base_target.cold_utilities.get_hot_streams(invert_utility=True),
-        cold_streams=base_target.hot_utilities.get_cold_streams(invert_utility=True),
+        hot_streams=cold_mains.get_hot_streams(invert_utility=True),
+        cold_streams=hot_mains.get_cold_streams(invert_utility=True),
         is_shifted=True,
         is_full_analysis=True,
         period_idx=period_idx,

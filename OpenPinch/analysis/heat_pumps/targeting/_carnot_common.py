@@ -22,10 +22,12 @@ import numpy as np
 
 from ....contracts.hpr import HPREvaluationMode
 from ....domain.configuration import tol
+from ..common.air import water_sink_temperature
 from ..common.bundles import HeatPumpTargetInputs, HPRBackendResult, HPRParsedState
 from ..common.encoding import (
     DutyAllocationRequest,
     decode_available_fractions,
+    encode_available_fractions,
     limit_available_duty,
     map_T_arr_to_x_arr,
     map_x_arr_to_T_arr,
@@ -76,7 +78,10 @@ def carnot_opt_setup(
     pump has a second, its evaporators lifted to where the source above
     them holds the condensers' duty (``_evaporators_at_the_duty``): from the
     first alone a one-run search on basic_pinch fell onto the machine off
-    (review finding 1). The search runs from the better first.
+    (review finding 1). Where a machine with fewer levels was found
+    (``args.fewer_levels``) it is a start too, with the levels it lacks
+    idle: without it three condensers ended dearer than two. The search
+    runs from the better first.
     """
     n_stages = int(args.n_cond)
     layout = _carnot_layout(args)
@@ -95,7 +100,32 @@ def carnot_opt_setup(
         if args.is_heat_pumping and _one_run(args)
         else None
     )
-    return (x0 if lifted is None else np.vstack([x0, lifted])), bounds
+    fewer = getattr(args, "fewer_levels", None)
+    smaller = None if fewer is None else _with_idle_levels(fewer, args)
+    starts = [start for start in (x0, lifted, smaller) if start is not None]
+    return (x0 if len(starts) == 1 else np.vstack(starts)), bounds
+
+
+def _with_idle_levels(
+    machine: HPRBackendResult, args: HeatPumpTargetInputs
+) -> np.ndarray:
+    """``machine``, found with fewer levels than ``args`` has, as a point of
+    this search. The condensers it lacks sit without duty at its hottest, as
+    a condenser takes what the sink holds down to the next colder one, and
+    the evaporators at its coldest."""
+    T_cond = np.asarray(machine.T_cond, dtype=float)
+    T_evap = np.asarray(machine.T_evap, dtype=float)
+    idle = int(args.n_cond) - T_cond.size
+    duty = np.zeros(int(args.n_cond))
+    duty[idle:] = machine.Q_cond
+    if machine.Q_cond_he is not None:
+        duty[idle:] += machine.Q_cond_he
+    T_cond = np.pad(T_cond, (idle, 0), mode="edge")
+    T_evap = np.pad(T_evap, (0, int(args.n_evap) - T_evap.size), mode="edge")
+    whole = np.asarray(_pack_levels(args, T_cond, T_evap, np.ones(duty.size)))
+    available = parse_carnot_state_variables(whole, args).Q_heat_available
+    split = encode_available_fractions(duty, available)
+    return np.asarray(_pack_levels(args, T_cond, T_evap, split))
 
 
 def _one_run(args: HeatPumpTargetInputs) -> bool:
@@ -158,7 +188,10 @@ def _air_allowance(args: HeatPumpTargetInputs) -> float:
     never a heat pump's load or a refrigerator's duty. Where it is a partner
     it adds generous availability; the cascade decides how much air is used.
     """
-    if not getattr(args, "ambient_air_enabled", True):
+    if (
+        not getattr(args, "ambient_air_enabled", True)
+        and water_sink_temperature(args) is None
+    ):
         return 0.0
     return float(args.Q_heat_max + args.Q_cool_max)
 
@@ -360,16 +393,44 @@ def refine_with_sink_first_splits(
         if not any(np.array_equal(candidate, other) for other in starts[1:]):
             starts.append(candidate)
 
-    def sink_first_objective(sink_first_point) -> float:
-        return float(objective(splits_from_sink_first(sink_first_point, args)))
+    def plain(own) -> tuple[float, ...]:
+        return splits_from_sink_first(_levels_from_own_scale(own, args), args)
 
     best_point, best_value = tuple(point), float(value)
     for sink_first_start in starts:
-        reached, reached_value = descend(sink_first_objective, sink_first_start)
+        reached, reached_value = descend(
+            lambda own: float(objective(plain(own))),
+            _levels_on_own_scale(sink_first_start, args),
+        )
         if reached_value < best_value:
-            best_point = splits_from_sink_first(reached, args)
-            best_value = float(reached_value)
+            best_point, best_value = plain(reached), float(reached_value)
     return best_point, best_value
+
+
+def _levels_on_own_scale(point, args: HeatPumpTargetInputs) -> tuple[float, ...]:
+    """``point`` with each level's place on its whole profile, not between the
+    level before it and the end."""
+    layout = _carnot_layout(args)
+    parts = layout.unpack(np.asarray(point, dtype=float))
+    left = [1.0 - np.cumprod(1.0 - parts[side]) for side in ("x_cond", "x_evap")]
+    return tuple(
+        layout.pack(
+            x_cond=left[0], x_evap=left[1], x_heat_split=parts["x_heat_split"]
+        ).tolist()
+    )
+
+
+def _levels_from_own_scale(own, args: HeatPumpTargetInputs) -> tuple[float, ...]:
+    """The point whose levels, in order, ``_levels_on_own_scale`` gives."""
+    layout = _carnot_layout(args)
+    parts = layout.unpack(np.asarray(own, dtype=float))
+    return tuple(
+        layout.pack(
+            x_cond=map_T_arr_to_x_arr(np.sort(parts["x_cond"]), 0.0, 1.0),
+            x_evap=map_T_arr_to_x_arr(np.sort(parts["x_evap"]), 0.0, 1.0),
+            x_heat_split=parts["x_heat_split"],
+        ).tolist()
+    )
 
 
 def revive_idle_cascade_levels(

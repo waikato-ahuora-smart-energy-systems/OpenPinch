@@ -224,6 +224,27 @@ def test_a_carnot_heat_pump_search_of_several_runs_keeps_its_one_warm_start():
     assert np.atleast_2d(starts).shape[0] == 1
 
 
+def test_a_carnot_search_also_starts_from_the_best_machine_with_fewer_levels():
+    # basic_pinch refrigeration: three condensers stopped at 25.77 $/h where
+    # two had reached 25.69; started from those two they reach 25.11.
+    from OpenPinch.analysis.heat_pumps.targeting._carnot_common import (
+        carnot_opt_setup,
+    )
+    from OpenPinch.analysis.heat_pumps.targeting.cascade_carnot import (
+        _compute_cascade_carnot_cycle_obj as design_at,
+    )
+
+    fewer = design_at(
+        np.array([0.3, 0.4, 0.6]), _base_args(n_cond=1, n_evap=1, max_multi_start=5)
+    )
+    args = _base_args(n_cond=3, n_evap=2, max_multi_start=5, fewer_levels=fewer)
+
+    starts, _bounds = carnot_opt_setup(args)
+
+    assert len(starts) == 2
+    assert design_at(starts[-1], args).obj == pytest.approx(fewer.obj, rel=1e-9)
+
+
 def test_the_cascade_carnot_search_revives_its_idle_levels(monkeypatch):
     # With seed 1 the default search on Four-stream-Yee-and-Grossmann-1990-1
     # stopped on one condenser of three and missed the best design by 13 %.

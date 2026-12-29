@@ -17,7 +17,7 @@ class OrcTargetInputs:
 
     n_stages: int = 1
     eta_ii: float = 0.5
-    dt_cont: float = 5.0
+    dt_cont: float = 1.0
     T_cond: float = 30.0
     min_lift: float = 10.0
     dt_phase_change: float = 0.01

@@ -5,10 +5,12 @@ from __future__ import annotations
 from copy import deepcopy
 
 from ...domain.configuration_fields import STEAM_PRICE_OPTION_KEYS
-from ...domain.enums import TargetType, ZoneType
+from ...domain.enums import ProblemTableLabel, TargetType, ZoneType
+from ...domain.stream_collection import StreamCollection
 from ...domain.targets import IndirectIntegrationTarget, UtilitySummaryTarget
 from ...domain.zone import Zone
 from ..numerics import get_period_index
+from .grand_composite import get_seperated_gcc_heat_load_profiles
 
 
 def record_selected_period(zone: Zone, args: dict | None) -> tuple[int, str | None]:
@@ -65,6 +67,7 @@ RUNTIME_OPTION_KEYS = frozenset(
         "base_target_type",
         "_calculate_area_cost",
         "_free_level_counts",
+        "_without_cooling_water",
         "_prepared_direct_profiles",
         "maximum_iterations",
         "maximum_evaluations",
@@ -186,6 +189,38 @@ def without_turbine(target):
     zone and bills its steam at the turbine's inlet; a machine or an aggregate
     that stands on the base pays the steam's own price."""
     return getattr(target, "_before_turbine", None) or target
+
+
+def wanted_of_the_mains(target) -> tuple[StreamCollection, StreamCollection]:
+    """The (hot, cold) utilities of a Total Site ``target`` at the duties its
+    processes want of them, before any ``maximum_heat_flow``: a limit holds what
+    is bought, not what a machine may deliver or draw on there."""
+    settled = target.hot_utilities, target.cold_utilities
+    return getattr(target, "_wanted", None) or settled
+
+
+def without_pocket_heat(target):
+    """The direct ``target`` as a heat pump or refrigerator reads it, or itself.
+
+    With assisted heat transfer (``DIRECT_ASSISTED_HT_ENABLED``) its curve and
+    profiles hold the heat that a pocket gives and takes back. Nobody is billed
+    for that heat, so a machine is offered the curve without pockets instead, or
+    the vertical one where that is on."""
+    direct = target.config.direct
+    if not direct.assisted_ht_enabled:
+        return target
+    pt = deepcopy(target.pt)
+    pt[ProblemTableLabel.H_NET_A] = pt[
+        ProblemTableLabel.H_NET_V
+        if direct.vertical_gcc_enabled
+        else ProblemTableLabel.H_NET_NP
+    ]
+    pt.update(
+        **get_seperated_gcc_heat_load_profiles(
+            T_col=pt[ProblemTableLabel.T], H_net=pt[ProblemTableLabel.H_NET_A]
+        )
+    )
+    return target.model_copy(update={"pt": pt})
 
 
 def clone_target_with_zone_settings(target, zone: Zone, *, prefix: str):

@@ -2,21 +2,31 @@
 
 from __future__ import annotations
 
+import warnings
 from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import replace
+from itertools import product
 
 import numpy as np
 
 from ...analysis.economics import effective_electricity_price
+from ...analysis.machine_approach import machine_configuration
 from ...analysis.numerics import get_period_index
 from ...analysis.targeting.cascade import create_problem_table_with_t_int
 from ...analysis.targeting.utilities import (
-    ambient_cooling,
     ambient_sink,
+    is_default_utility,
+    price_at,
+    settled_uses,
+    utility_side,
     with_ambient_sink,
 )
-from ...contracts.hpr import HPRSearchBudget
+from ...contracts.hpr import (
+    HPRFailureCategory,
+    HPRSearchBudget,
+    HPRTargetingError,
+)
 from ...domain.configuration import Configuration, tol
 from ...domain.enums import (
     GraphType,
@@ -35,11 +45,17 @@ from ...domain.targets import (
 )
 from ...domain.value import Value
 from ...domain.zone import Zone
+from ..settlement import net_heat
 from ..targeting.cascade import (
     get_process_heat_cascade,
     get_utility_heat_cascade,
 )
-from ..targeting.context import without_turbine
+from ..targeting.context import (
+    wanted_of_the_mains,
+    without_pocket_heat,
+    without_turbine,
+)
+from ..targeting.indirect import _LEVEL_SPAN
 from ._multiperiod import preparation as _preparation
 from ._multiperiod.aggregation import with_idle_period_utilities
 from ._multiperiod.execution import get_multiperiod_hpr_targets
@@ -52,6 +68,7 @@ from ._multiperiod.preparation import (
     period_id_for_index,
 )
 from ._multiperiod.state import _PreparedHPRPeriodCase
+from .common.bill import CaseBill, Water, case_bill
 from .common.bundles import HeatPumpTargetInputs, HeatPumpTargetOutputs, HPRPeriodCase
 from .common.load_selection import resolve_hpr_target_load
 from .common.postprocessing import _get_hpr_residual_utility_summary
@@ -59,7 +76,6 @@ from .common.preprocessing import (
     construct_HPRTargetInputs,
     objective_label,
 )
-from .common.prices import period_heat_emission_factor, period_heat_price
 from .cycles.registry import family_handlers, resolve_handler
 from .level_counts import cheapest_of_level_counts
 from .optimisation_adapter import translate_hpr_output
@@ -279,6 +295,8 @@ def _compute_single_period_hpr_target(
     base_target = without_turbine(
         zone.targets[TargetType.DI.value if is_direct else TargetType.II.value]
     )
+    if is_direct:
+        base_target = without_pocket_heat(base_target)
     pt = deepcopy(base_target.pt)
     if is_direct:
         pt_target = pt
@@ -287,11 +305,10 @@ def _compute_single_period_hpr_target(
         # are the indirect target's: on a site of several processes the
         # zone's own utilities hold what its streams would need read as one
         # process, which is not what the site's utility system carries.
+        hot_mains, cold_mains = wanted_of_the_mains(base_target)
         pt_target = get_process_heat_cascade(
-            hot_streams=base_target.cold_utilities.get_hot_streams(invert_utility=True),
-            cold_streams=base_target.hot_utilities.get_cold_streams(
-                invert_utility=True
-            ),
+            hot_streams=cold_mains.get_hot_streams(invert_utility=True),
+            cold_streams=hot_mains.get_cold_streams(invert_utility=True),
             is_shifted=True,
             is_full_analysis=True,
             period_idx=idx,
@@ -309,34 +326,29 @@ def _compute_single_period_hpr_target(
     if target_load < tol:
         return None
 
+    config = machine_configuration(zone, on_process=is_direct)
+    bill = case_bill(
+        base_target,
+        config,
+        idx,
+        is_direct=is_direct,
+        to_water=not (args or {}).get("_without_cooling_water"),
+    )
     res = _get_hpr_targets(
         Q_hpr_target=target_load,
         T_vals=pt_target[ProblemTableLabel.T],
         H_hot=pt_target[ProblemTableLabel.H_NET_HOT],
         H_cold=pt_target[ProblemTableLabel.H_NET_COLD],
-        config=zone.config,
+        config=config,
         is_heat_pumping=is_heat_pumping,
         period_idx=idx,
         simulation_backend=(args or {}).get("simulation_backend", "coolprop"),
         search_budget=hpr_search_budget(args),
         background_is_utility=not is_direct,
-        heat_price=period_heat_price(
-            base_target,
-            idx,
-            len(zone.period_ids or ()),
-            carbon_price=zone.config.costing.carbon_price,
-        ),
-        heat_emission_factor=period_heat_emission_factor(
-            base_target,
-            idx,
-            len(zone.period_ids or ()),
-            carbon_price=zone.config.costing.carbon_price,
-        ),
-        # The heat it rejects leaves as the case's does (finding 22).
-        cooling=ambient_cooling(zone.cold_utilities, idx),
+        bill=bill,
         free_level_counts=(args or {}).get("_free_level_counts", ()),
     )
-    rejected = _booked_reject(res, base_target, zone.config, idx)
+    rejected = _booked_reject(res, base_target, zone, idx, is_direct=is_direct)
     pt = _calc_hpr_cascade(
         pt=pt,
         res=res,
@@ -344,8 +356,9 @@ def _compute_single_period_hpr_target(
         is_heat_pumping=is_heat_pumping,
         period_idx=idx,
         is_direct=is_direct,
-        dt_cont=zone.config.hpr.dt_cont,
+        dt_cont=config.hpr.dt_cont,
         rejected=rejected,
+        mains=wanted_of_the_mains(base_target),
     )
     hpr_results = _get_hpr_target_summary(res, zone, period_id=period_id)
     util_results = _get_hpr_residual_utility_summary(
@@ -369,8 +382,10 @@ def _compute_single_period_hpr_target(
         base_target=base_target,
         res=res,
         profile=profile,
+        cooling_need=util_results.pop("cooling_need"),
         selected=target_load,
         rejected=rejected,
+        water=bill.water,
         period_id=period_id,
         period_idx=idx,
         is_direct=is_direct,
@@ -392,9 +407,202 @@ def _compute_single_period_hpr_target(
         "period_id": period_id,
         "period_idx": idx,
     }
-    return model_cls.model_validate(
+    target = model_cls.model_validate(
         general_results | hpr_results | util_results | numerical
     )
+    if is_refrigeration:
+        _warn_if_dearer(target, base_target)
+    if not is_direct:
+        _warn_of_a_sloping_main(target, base_target, res, zone, idx)
+        _warn_of_room_under_a_limit(target, base_target, idx)
+    return target
+
+
+def _warn_of_a_sloping_main(
+    target, base_target, res: HeatPumpTargetOutputs, zone: Zone, period_idx: int
+) -> None:
+    """Warn where a site's machine ends part way along a main that slopes. The
+    target spreads what the machine leaves over that main's range, and a process
+    that runs close beside the main can use less, and needs the mains beyond it,
+    or the default utility where they have limits."""
+    away = machine_configuration(zone, on_process=False).hpr.dt_cont
+    sides = zip(
+        (res.hpr_hot_streams, res.hpr_cold_streams),
+        wanted_of_the_mains(base_target),
+        (base_target.hot_utilities, base_target.cold_utilities),
+        (target.hot_utilities, target.cold_utilities),
+        (True, False),
+        strict=True,
+    )
+    for machine, mains, before, bought, is_hot in sides:
+        laid = _beside_mains(machine, mains, away, period_idx)
+        levels = laid.numeric_view(period_idx)
+        # A condenser leaves the hot end of the main, an evaporator the cold.
+        ends = levels.t_max_star if is_hot else levels.t_min_star
+        ends = ends[levels.heat_flow > tol]
+        # By the case: the target's own chillers are held at the duty they have.
+        limited = {main.name for main in mains if main.maximum_heat_flow is not None}
+        given = [
+            (main, *_range_of(main, period_idx))
+            for main in bought
+            if not is_default_utility(main)
+        ]
+        # A main that the machine leaves nothing of still spared the one beyond it.
+        used = {
+            main.name
+            for main in (*before, *bought)
+            if float(main.heat_flow[period_idx]) > tol
+        }
+        for main, coldest, hottest in given:
+            slopes = [
+                (low, high)
+                for part in main.segments or (main,)
+                for low, high in [_range_of(part, period_idx)]
+                if high - low > _LEVEL_SPAN
+            ]
+            if main.name not in used or not slopes:
+                continue
+            # Some of the slope has to lie beyond the level: steam that condenses
+            # there is one level, whatever its condensate runs over.
+            if is_hot:
+                nearest, last = coldest, max(high for _, high in slopes)
+            else:
+                nearest, last = min(low for low, _ in slopes), hottest
+            inside = (ends > nearest + tol) & (ends < last - tol)
+            if not inside.any():
+                continue
+            beyond = [
+                other
+                for other, low, high in given
+                if (high > hottest + tol if is_hot else low < coldest - tol)
+            ]
+            if not _short_beyond(
+                base_target,
+                bought,
+                zip(ends, levels.heat_flow[levels.heat_flow > tol], strict=True),
+                float(main.effective_delta_t_contribution[period_idx]),
+                ends[inside].min() if is_hot else ends[inside].max(),
+                period_idx,
+                is_hot=is_hot,
+            ):
+                continue
+            others = [other.name for other in beyond]
+            if limited.issuperset(others):
+                others.append(f"the default {'hot' if is_hot else 'cold'} utility")
+            warnings.warn(
+                f"{target.zone_name}: the machine ends part way along {main.name}, "
+                f"which runs over {hottest - coldest:.0f} K. The target takes "
+                f"what it leaves of {main.name} as spread evenly over that range. A "
+                f"process that runs close beside {main.name} may need "
+                f"{' or '.join(others)} for part of it, and cost more than the target "
+                "shows.",
+                UserWarning,
+                stacklevel=2,
+            )
+
+
+def _warn_of_room_under_a_limit(target, base_target, period_idx: int) -> None:
+    """Warn where a site's machine leaves a main that stands in for a cheaper one
+    beyond its limit, and room under that limit. That is on a side where it works
+    against what the site buys (``_unlimited``): it relieves the main at its own
+    level, where relieving the dear one could cost less."""
+    side_wants = getattr(base_target, "_unlimited", (None, None))
+    if side_wants == (None, None):
+        return
+    carbon_price = float(target.config.costing.carbon_price)
+    sides = zip(
+        side_wants,
+        (base_target.hot_utilities, base_target.cold_utilities),
+        (target.hot_utilities, target.cold_utilities),
+        strict=True,
+    )
+
+    def duties(mains) -> dict[str, float]:
+        return {main.name: float(main.heat_flow[period_idx]) for main in mains}
+
+    for unlimited, before, bought in sides:
+        if unlimited is None:
+            continue
+        wanted, had, left = duties(unlimited), duties(before), duties(bought)
+        trace = max(1e-2, 1e-5 * sum(had.values()))
+        prices = {m.name: price_at(m, period_idx, carbon_price) for m in unlimited}
+        relieved = [
+            main.name
+            for main in unlimited
+            if main.maximum_heat_flow is not None
+            and left[main.name] < had[main.name] - trace
+        ]
+        pairs = [
+            (cheap, name)
+            for cheap, name in product(relieved, wanted)
+            if left[name] > wanted[name] + trace and prices[cheap] < prices[name]
+        ]
+        if not pairs:
+            continue
+        cheaper, dearer = (", ".join(dict.fromkeys(names)) for names in zip(*pairs))
+        warnings.warn(
+            f"{target.zone_name}: the machine relieves {cheaper}, limited by "
+            f"maximum_heat_flow, and leaves {dearer}, bought in its place at a "
+            "higher price. The target may cost more than the site needs.",
+            UserWarning,
+            stacklevel=2,
+        )
+
+
+def _range_of(utility, period_idx: int) -> tuple[float, float]:
+    """The coldest and the hottest temperature (degC) of a utility."""
+    return (
+        float(utility.minimum_temperature[period_idx]),
+        float(utility.maximum_temperature[period_idx]),
+    )
+
+
+def _short_beyond(
+    base_target, bought, machine, approach, end, period_idx: int, *, is_hot: bool
+) -> bool:
+    """Whether a site's processes want more heat above the temperature ``end``
+    (degC) of a hot main, or above a temperature beyond it, than a target supplies
+    there; or offer more below that of a cold one.
+
+    It supplies what it has ``bought`` of the mains, each spread evenly over its
+    range, what the processes raise, and the ``machine``'s levels ``(degC, kW)``
+    beyond. ``approach`` (K) is what the main keeps to a process."""
+    # The cold side counts its temperatures downwards.
+    sign, own, other = (1.0, 0, 1) if is_hot else (-1.0, 1, 0)
+    processes = [
+        (sign * temperatures[rising], heats[own][rising], utilities[other])
+        for temperatures, *heats, utilities in base_target._processes
+        for rising in [np.argsort(sign * temperatures, kind="stable")]
+    ]
+    names = {main.name for main in bought}
+    mains = [*bought, *(u for *_, raised in processes for u in raised)]
+    supplies = [
+        (
+            *sorted(sign * at - kept for at in _range_of(part, period_idx)),
+            float(part.heat_flow[period_idx]),
+        )
+        for main in mains
+        if main.name in names
+        for kept in [float(main.effective_delta_t_contribution[period_idx])]
+        for part in main.segments or (main,)
+    ]
+    levels = [(sign * at - approach, heat) for at, heat in machine]
+    end = sign * end - approach
+    bends = [at for temperatures, *_ in processes for at in temperatures]
+    bends += [at for low, high, _ in supplies for at in (low, high)]
+    bends += [at for at, _ in levels]
+    for at in {end, *(at for at in bends if at > end)}:
+        wanted = sum(
+            heat[-1] - np.interp(at, temperatures, heat)
+            for temperatures, heat, _ in processes
+        )
+        supplied = sum(heat for level, heat in levels if level > at + tol) + sum(
+            heat * min(max(high - at, 0.0) / max(high - low, tol), 1.0)
+            for low, high, heat in supplies
+        )
+        if wanted > supplied + max(1e-2, 1e-5 * wanted):
+            return True
+    return False
 
 
 def _compute_multiperiod_heat_pump_or_refrigeration_target(
@@ -426,9 +634,7 @@ def _compute_multiperiod_heat_pump_or_refrigeration_target(
     def shared_machine(at: HeatPumpTargetInputs) -> HeatPumpTargetOutputs:
         """The machine the periods share, at the level counts of ``at``."""
         return get_multiperiod_hpr_targets(
-            period_cases=[
-                _at_level_counts(case, at.n_cond, at.n_evap) for case in cases
-            ],
+            period_cases=[_at_level_counts(case, at) for case in cases],
             selected_period_id=selected_period_id,
             selected_period_idx=idx,
             # Periods without HPR load have no case but keep their schedule share.
@@ -437,11 +643,12 @@ def _compute_multiperiod_heat_pump_or_refrigeration_target(
 
     # Each search takes a minute or more here, and fewer levels were not
     # cheaper where the default's found a machine.
-    res = cheapest_of_level_counts(
-        shared_machine,
+    free = (args or {}).get("_free_level_counts", ())
+    res = _paying_or_asked_for(
+        lambda at: cheapest_of_level_counts(
+            shared_machine, at, free, only_if_none=True
+        ),
         selected_case.solver_case.args,
-        (args or {}).get("_free_level_counts", ()),
-        only_if_none=True,
     )
     # Added after the machine is chosen: no machine changes what a period
     # without a load buys, so no choice depends on it.
@@ -452,7 +659,9 @@ def _compute_multiperiod_heat_pump_or_refrigeration_target(
         res = with_idle_period_utilities(
             res, operating_cost=operating_cost, emissions=emissions
         )
-    rejected = _booked_reject(res, selected_case.base_target, zone.config, idx)
+    rejected = _booked_reject(
+        res, selected_case.base_target, zone, idx, is_direct=is_direct
+    )
     pt = _calc_hpr_cascade(
         pt=deepcopy(selected_case.base_target.pt),
         res=res,
@@ -460,8 +669,9 @@ def _compute_multiperiod_heat_pump_or_refrigeration_target(
         is_heat_pumping=is_heat_pumping,
         period_idx=idx,
         is_direct=is_direct,
-        dt_cont=zone.config.hpr.dt_cont,
+        dt_cont=machine_configuration(zone, on_process=is_direct).hpr.dt_cont,
         rejected=rejected,
+        mains=wanted_of_the_mains(selected_case.base_target),
     )
     general_results = {
         "zone_name": zone.name,
@@ -497,25 +707,34 @@ def _compute_multiperiod_heat_pump_or_refrigeration_target(
         base_target=selected_case.base_target,
         res=res,
         profile=util_results.pop("residual_profile"),
+        cooling_need=util_results.pop("cooling_need"),
         selected=float(selected_case.solver_case.args.Q_hpr_target),
         rejected=rejected,
+        water=selected_case.solver_case.args.bill.water,
         period_id=selected_period_id,
         period_idx=idx,
         is_direct=is_direct,
         is_heat_pumping=is_heat_pumping,
     )
-    return _hpr_target_model_cls(
+    target = _hpr_target_model_cls(
         is_direct=is_direct,
         is_heat_pumping=is_heat_pumping,
     ).model_validate(general_results | hpr_results | util_results | numerical)
+    if not is_heat_pumping:
+        _warn_if_dearer(target, selected_case.base_target)
+    if not is_direct:
+        _warn_of_a_sloping_main(target, selected_case.base_target, res, zone, idx)
+        _warn_of_room_under_a_limit(target, selected_case.base_target, idx)
+    return target
 
 
 def _at_level_counts(
-    case: _PreparedHPRPeriodCase, n_cond: int, n_evap: int
+    case: _PreparedHPRPeriodCase, at: HeatPumpTargetInputs
 ) -> _PreparedHPRPeriodCase:
-    """``case`` with its machine's condenser and evaporator counts."""
-    counts = {"n_cond": n_cond, "n_evap": n_evap}
-    args = case.solver_case.args.model_copy(update=counts)
+    """``case`` with the condenser and evaporator counts of ``at``, and its rule
+    for the load."""
+    same = {"n_cond", "n_evap", "enforce_cooling_duty"}
+    args = case.solver_case.args.model_copy(update=at.model_dump(include=same))
     return replace(case, solver_case=case.solver_case.model_copy(update={"args": args}))
 
 
@@ -569,9 +788,7 @@ def _get_hpr_targets(
     simulation_backend: str = "coolprop",
     search_budget: HPRSearchBudget | None = None,
     background_is_utility: bool = False,
-    heat_price: float | None = None,
-    heat_emission_factor: float = 0.0,
-    cooling: tuple[float, float] | None = None,
+    bill: CaseBill | None = None,
     free_level_counts: tuple[str, ...] = (),
 ) -> HeatPumpTargetOutputs:
     normalized_backend = normalize_hpr_simulation_backend(simulation_backend)
@@ -587,9 +804,7 @@ def _get_hpr_targets(
         simulation_backend=normalized_backend,
         search_budget=search_budget,
         background_is_utility=background_is_utility,
-        heat_price=heat_price,
-        heat_emission_factor=heat_emission_factor,
-        cooling=cooling,
+        bill=bill,
     )
     handler = _placement_handler(args.hpr_type)
     if getattr(args, "simulation_backend", normalized_backend) == "tespy":
@@ -599,8 +814,44 @@ def _get_hpr_targets(
             prepared_tespy=prepared_tespy,
         )
     else:
-        result = cheapest_of_level_counts(handler, args, free_level_counts)
+        result = _paying_or_asked_for(
+            lambda at: cheapest_of_level_counts(handler, at, free_level_counts), args
+        )
     return translate_hpr_output(result, objective=objective_label(args))
+
+
+def _paying_or_asked_for(search, args: HeatPumpTargetInputs):
+    """What ``search`` finds for ``args``. Where no refrigerator pays, the
+    cheapest that serves the whole load: it was asked for, and the target warns
+    of what it costs (``_warn_if_dearer``)."""
+    try:
+        return search(args)
+    except HPRTargetingError as error:
+        nothing_pays = HPRFailureCategory.NO_BENEFICIAL_HEAT_PUMP
+        if (
+            args.is_heat_pumping
+            or nothing_pays not in error.diagnostics.category_counts
+        ):
+            raise
+    return search(
+        args.model_copy(
+            update={"enforce_cooling_duty": True, "refrigeration_allowance": None}
+        )
+    )
+
+
+def _warn_if_dearer(target, base_target) -> None:
+    """Warn where a refrigerator costs more to run than the case's own cold
+    utilities do."""
+    with_it, without = float(target.utility_cost), float(base_target.utility_cost)
+    if with_it > without * (1.0 + 1e-6) + 1e-6:
+        warnings.warn(
+            f"The refrigerator costs more than the case's own cold utilities: "
+            f"{target.zone_name} pays {with_it:.2f} $/h with it and {without:.2f} "
+            "$/h without. It is returned because its load was asked for.",
+            UserWarning,
+            stacklevel=2,
+        )
 
 
 def _get_hpr_target_summary(
@@ -726,37 +977,154 @@ def _align_problem_table_column(
 def _booked_reject(
     res: HeatPumpTargetOutputs,
     base_target,
-    config: Configuration,
+    zone: Zone,
     period_idx: int,
+    *,
+    is_direct: bool,
 ) -> float:
-    """The heat (kW) the condensers reject to air, which is booked by duty on
-    the utility that rejects heat to ambient (V-05); 0 where none does, and it
-    is then left to the cold utilities by temperature."""
-    rejected = float(getattr(res, "Q_amb_cold_condenser", 0.0))
+    """The heat (kW) the condensers reject to air and to the case's cooling
+    water, which is booked by duty on the utility that rejects heat to ambient
+    (V-05); 0 where none does, and it is then left to the cold utilities by
+    temperature."""
+    rejected = sum(
+        float(getattr(res, name, 0.0))
+        for name in ("Q_amb_cold_condenser", "Q_water_condenser")
+    )
     if rejected <= tol:
         return 0.0
-    cold_utilities = with_ambient_sink(base_target.cold_utilities, config, period_idx)
-    return 0.0 if ambient_sink(cold_utilities, period_idx) is None else rejected
+    cold_utilities = with_ambient_sink(
+        base_target.cold_utilities, zone.config, period_idx
+    )
+    if ambient_sink(cold_utilities, period_idx) is None:
+        return 0.0
+    if is_direct:
+        return rejected
+    # The search saw this heat miss the machine's load. A main may still take it:
+    # at its own level, or for the heating that is not that load.
+    away = machine_configuration(zone, on_process=False).hpr.dt_cont
+    mains = wanted_of_the_mains(base_target)[0]
+    return min(rejected, _not_taken(res.hpr_hot_streams, mains, away, period_idx))
 
 
-def _condensers_air(
-    res: HeatPumpTargetOutputs, rejected: float, period_idx: int | None
+def _condensers_ambient(
+    res: HeatPumpTargetOutputs,
+    rejected: float,
+    water: Water | None,
+    period_idx: int | None,
 ) -> StreamCollection:
-    """The air that takes the ``rejected`` heat (kW) of the condensers."""
-    air = StreamCollection()
-    if rejected > 0.0:
+    """The ``water`` and air that take the ``rejected`` heat (kW) of the
+    condensers."""
+    ambient = StreamCollection()
+    to_water = min(rejected, float(getattr(res, "Q_water_condenser", 0.0)))
+    if to_water > tol:
+        ambient.add(
+            Stream(
+                name="WATER",
+                supply_temperature=water.supply,
+                target_temperature=water.target,
+                heat_flow=to_water,
+                delta_t_contribution=water.approach,
+            )
+        )
+    to_air = rejected - to_water
+    if to_air > tol:
         (whole,) = res.amb_streams.get_cold_streams()
         idx = period_idx or 0
-        air.add(
+        ambient.add(
             Stream(
                 name=whole.name,
                 supply_temperature=float(whole.supply_temperature[idx]),
                 target_temperature=float(whole.target_temperature[idx]),
-                heat_flow=rejected,
+                heat_flow=to_air,
                 delta_t_contribution=float(whole.delta_t_contribution[idx]),
             )
         )
-    return air
+    return ambient
+
+
+_LATENT_BAND = 0.1  # K
+
+
+def _supplied(
+    machine: StreamCollection, duty: float, period_idx: int
+) -> StreamCollection:
+    """The streams that serve ``duty`` (kW) of a ``machine``'s side at its own
+    levels: of its condensers from the coldest up, of its evaporators from the
+    warmest down."""
+    served = StreamCollection()
+    side = machine.segment_numeric_view(period_idx)
+    condensers = bool(side.is_hot.any())
+    for i in np.argsort(side.t_min_star if condensers else -side.t_max_star):
+        part = min(duty, float(side.heat_flow[i]))
+        if part <= tol:
+            continue
+        low, high = float(side.t_min_star[i]), float(side.t_max_star[i])
+        share = high - low
+        # A latent level's band is too thin to cut.
+        if share > _LATENT_BAND:
+            share *= part / float(side.heat_flow[i])
+        ends = (low, low + share) if condensers else (high, high - share)
+        served.add(
+            Stream(
+                name=f"AIR_{i}",
+                supply_temperature=ends[0],
+                target_temperature=ends[1],
+                heat_flow=part,
+                delta_t_contribution=0.0,
+            )
+        )
+        duty -= part
+    return served
+
+
+def _not_taken(condensers, hot_mains, dt_cont: float, period_idx: int) -> float:
+    """The heat (kW) of a machine's ``condensers`` that none of the ``hot_mains``
+    takes, at the levels the target lays them."""
+    laid = _beside_mains(condensers, hot_mains, dt_cont, period_idx)
+    levels = laid.segment_numeric_view(period_idx)
+    side = utility_side(hot_mains, period_idx, is_hot=True, is_real_temperatures=True)
+    uses = settled_uses(hot_mains, side, period_idx)
+    *_, offered = net_heat(
+        [piece for pieces in uses for piece in pieces if piece[2] > 0.0],
+        list(zip(levels.t_max_star, levels.t_min_star, levels.heat_flow, strict=True)),
+    )
+    return float(offered[-1])
+
+
+def _beside_mains(
+    machine: StreamCollection, mains, dt_cont: float, period_idx: int
+) -> StreamCollection:
+    """A copy of a ``machine``'s side that keeps ``dt_cont`` (K) and the main's
+    own approach to the last of the ``mains`` it meets: the hottest a condenser
+    can raise, or the coldest an evaporator can draw on. It lies beyond a main
+    that it cannot reach at that approach."""
+    machine = _with_approach(machine, dt_cont)
+    ends, levels = (view.numeric_view(period_idx) for view in (machine, mains))
+    working = levels.heat_flow > tol
+    approach = dt_cont + np.abs(levels.t_max_star - levels.t_max)[working]
+    low, high = levels.t_min[working], levels.t_max[working]
+    for i, stream in enumerate(machine):
+        # Along the way its heat goes: a condenser's down, an evaporator's up.
+        end, near, far = (
+            (ends.t_max[i], low, high)
+            if ends.is_hot[i]
+            else (-ends.t_min[i], -high, -low)
+        )
+        at = np.minimum(end - approach, far)
+        met = at >= near - tol
+        stands_off, last = dt_cont, -np.inf
+        if met.any():
+            main = np.argmax(np.where(met, at, -np.inf))
+            stands_off, last = approach[main], at[main]
+            # The table joins points this close: a level that has one of its
+            # ends moved to the main's would be wider, and hold more heat.
+            if abs(end - far[main] - stands_off) <= 2.0 * tol:
+                stands_off = end - far[main]
+        missed = near[~met & (near > last)]
+        if missed.size:
+            stands_off = max(stands_off, end - missed.min())
+        stream.delta_t_contribution = float(stands_off)
+    return machine
 
 
 def _with_approach(streams: StreamCollection, dt_cont: float) -> StreamCollection:
@@ -776,31 +1144,50 @@ def _calc_hpr_cascade(
     is_direct: bool = True,
     dt_cont: float = 0.0,
     rejected: float = 0.0,
+    mains=None,
 ) -> ProblemTable:
     """``pt`` with the machine and its air laid against the process or the
     utilities. The machine's streams keep ``dt_cont`` (``HPR_DT_CONT``, K) to a
-    process, as in the search; a utility's own levels are its approach. Air
-    takes the ``rejected`` heat (kW) of the condensers, which is booked by
-    duty."""
+    process, as in the search, and to the ``mains`` (a base target's hot and
+    cold utilities) also each main's own approach. The ``rejected`` heat (kW)
+    of the condensers, which is booked by duty, leaves at their level."""
     machine_hot, machine_cold = res.hpr_hot_streams, res.hpr_cold_streams
+    idx = period_idx or 0
+    air_hot = res.amb_streams.get_hot_streams()
     if is_direct:
         machine_hot = _with_approach(machine_hot, dt_cont)
         machine_cold = _with_approach(machine_cold, dt_cont)
-    air_hot = res.amb_streams.get_hot_streams()
-    air_cold = _condensers_air(res, rejected, period_idx)
+    else:
+        machine_hot = _beside_mains(machine_hot, mains[0], dt_cont, idx)
+        machine_cold = _beside_mains(machine_cold, mains[1], dt_cont, idx)
+        # Beside a main an evaporator stands above the air that it draws on.
+        air_hot = _supplied(machine_cold, float(res.Q_amb_hot), idx)
+    air_cold = _supplied(machine_hot, rejected, idx)
     # Add new temperature intervals to the process heat cascade
     pt_hpr_grid = create_problem_table_with_t_int(
-        streams=(
-            machine_hot + machine_cold + air_hot + res.amb_streams.get_cold_streams()
-        ),
+        streams=(machine_hot + machine_cold + air_hot + air_cold),
         is_shifted=is_T_vals_shifted,
         period_idx=period_idx,
     )
     pt.share_temperature_intervals(pt_hpr_grid)
 
     # Ambient air addition to the process stream set
-    base_col = ProblemTableLabel.H_NET_A if is_direct else ProblemTableLabel.H_NET_UT
-    pt[ProblemTableLabel.H_NET_W_AIR] = pt[base_col]
+    if is_direct:
+        pt[ProblemTableLabel.H_NET_W_AIR] = pt[ProblemTableLabel.H_NET_A]
+    else:
+        # The mains as the search reads them (``wanted_of_the_mains``).
+        wanted = get_process_heat_cascade(
+            hot_streams=mains[1].get_hot_streams(invert_utility=True),
+            cold_streams=mains[0].get_cold_streams(invert_utility=True),
+            is_shifted=False,
+            period_idx=period_idx,
+        )
+        pt.share_temperature_intervals(wanted)
+        pt[ProblemTableLabel.H_NET_W_AIR] = _align_problem_table_column(
+            target_temperatures=pt[ProblemTableLabel.T],
+            source=wanted,
+            column=ProblemTableLabel.H_NET,
+        )
     # Air as a source of heat is free. Process heat rejected to air is left to
     # the cold utilities, which charge rejection to ambient at its price.
     if len(air_hot) > 0 or len(air_cold) > 0:
@@ -875,8 +1262,10 @@ def _hpr_numerical_records(
     base_target,
     res,
     profile,
+    cooling_need,
     selected,
     rejected,
+    water,
     period_id,
     period_idx,
     is_direct,
@@ -892,8 +1281,9 @@ def _hpr_numerical_records(
         )
         available = float(np.max(np.abs(base_target.pt[available_col])))
     else:
-        hot = base_target.cold_utilities.get_hot_streams(invert_utility=True)
-        cold = base_target.hot_utilities.get_cold_streams(invert_utility=True)
+        hot_mains, cold_mains = wanted_of_the_mains(base_target)
+        hot = cold_mains.get_hot_streams(invert_utility=True)
+        cold = hot_mains.get_cold_streams(invert_utility=True)
         available = float(
             base_target.hot_utility_target
             if is_heat_pumping
@@ -901,7 +1291,8 @@ def _hpr_numerical_records(
         )
     # Process heat rejected to air is the residual's to place, as cold utility.
     hot = hot + res.hpr_hot_streams + res.amb_streams.get_hot_streams()
-    cold = cold + res.hpr_cold_streams + _condensers_air(res, rejected, period_idx)
+    cold = cold + res.hpr_cold_streams
+    cold = cold + _condensers_ambient(res, rejected, water, period_idx)
     physical = get_process_heat_cascade(
         hot_streams=hot, cold_streams=cold, is_shifted=False, period_idx=period_idx
     )
@@ -954,5 +1345,6 @@ def _hpr_numerical_records(
             physical_cold_composite=tuple(physical[ProblemTableLabel.H_COLD]),
             thermal_slices=tuple(slices),
             rejected=rejected,
+            cooling_need=cooling_need,
         ),
     }

@@ -373,6 +373,45 @@ def test_named_slices_cut_a_utility_where_its_labels_say(arrays):
     assert slices[f"{HW}@87.1-70"][0] == HW
 
 
+def test_a_utility_that_one_unit_runs_on_whole_is_kept_beside_its_slices(arrays):
+    """A condenser's coolers in a row are one, on the whole of their water, while
+    another cooler of the network stays on a slice of it."""
+    from types import SimpleNamespace
+
+    from OpenPinch.analysis.heat_exchanger_networks.solver.utility_slices import (
+        slice_labels,
+        with_named_slices,
+    )
+    from OpenPinch.domain.enums import HeatExchangerKind
+
+    heaters = [
+        SimpleNamespace(
+            kind=HeatExchangerKind.HOT_UTILITY,
+            source_stream=HW,
+            sink_stream=stream,
+            exchanger_id=f"hot-utility:{named}->{stream}",
+        )
+        for named, stream in ((HW, "Laundry"), (f"{HW}@90-87.1", "Cooking"))
+    ]
+
+    kept = with_named_slices(arrays, slice_labels(heaters))
+
+    water = kept.axis_maps["hot_utilities"]
+    ends = {
+        name: (
+            kept.arrays["T_hu_in_period"][0][index] - 273.15,
+            kept.arrays["T_hu_out_period"][0][index] - 273.15,
+        )
+        for name, index in water.items()
+        if name.startswith(HW)
+    }
+    assert ends == {
+        HW: pytest.approx((90.0, 70.0)),
+        f"{HW}@90-87.1": pytest.approx((90.0, 87.1)),
+        f"{HW}@87.1-70": pytest.approx((87.1, 70.0)),
+    }
+
+
 def test_a_utility_named_with_an_at_sign_is_not_taken_for_a_slice(arrays):
     """Utility names may hold ``@``: a slice's parent is the longest
     utility name its label starts with, and a label that is itself a

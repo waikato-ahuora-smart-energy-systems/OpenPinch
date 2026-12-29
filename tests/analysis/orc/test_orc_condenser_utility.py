@@ -111,7 +111,9 @@ def test_water_that_returns_above_the_condenser_is_warned_of() -> None:
     # 30 degC needs a condenser at 40 with both 5 K approaches.
     with pytest.warns(UserWarning, match="ORC_T_COND.*Water.*40 degC"):
         _waste_heat_problem((20.0, 30.0)).target.carnot_orc(
-            maximum_restarts=1, maximum_iterations=20
+            minimum_approach_temperature=5.0,
+            maximum_restarts=1,
+            maximum_iterations=20,
         )
 
 

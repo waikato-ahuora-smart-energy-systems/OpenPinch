@@ -85,7 +85,8 @@ kilowatts and not their temperatures, so where a main slopes (hot oil, hot
 water, flue gas) the bill with this option can be lower than any plant reaches:
 14.00 $/h on one process heated by steam and hot oil, where 21.00 is the least
 possible. Compare the utility rows with the option on and off before reading
-the curves.
+the curves. A heat pump, refrigerator or load kink reads the curve without
+pockets, so the option does not change what it is offered.
 
 ``DIRECT_ASSISTED_HT_DT`` (10 K) is the smallest temperature span a pocket
 needs before assisted integration cuts into it; narrower pockets stay whole.

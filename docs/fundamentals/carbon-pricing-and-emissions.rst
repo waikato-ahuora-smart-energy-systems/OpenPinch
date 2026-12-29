@@ -81,11 +81,9 @@ Where It Is Priced
 
 - **Zone targets** add each utility's carbon on its duty to the utility cost
   of direct, area, Total Site, residual and heat pump residual targets.
-- **Heat pump and refrigeration targets** price their electricity, cooling
-  water, default refrigeration and the hot utility they displace (each hot
-  utility's effective price weighted by the duty it draws) at effective
-  prices, as ratios to electricity's effective price. An explicit
-  ``COSTING_HPR_PRICE_RATIO_HEAT_TO_ELE`` is taken as given, carbon
+- **Heat pump and refrigeration targets** price their electricity and the
+  utilities each design leaves at effective prices, level by level. An
+  explicit ``COSTING_HPR_PRICE_RATIO_HEAT_TO_ELE`` is taken as given, carbon
   included, and a heat pump design case draws its ratios at effective prices
   for the same reason.
 - **Network synthesis** ranks and costs networks at effective utility

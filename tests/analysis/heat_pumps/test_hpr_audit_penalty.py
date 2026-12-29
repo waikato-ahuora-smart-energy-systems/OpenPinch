@@ -63,7 +63,7 @@ def test_penalty_cost_does_not_vanish_with_a_zero_electricity_price():
 
 
 def test_refrigeration_penalty_is_priced_at_default_refrigeration():
-    heating = hpr_penalty_cost_scale(_args(ele_price=0.0))
-    cooling = hpr_penalty_cost_scale(_args(ele_price=0.0, is_heat_pumping=False))
+    heating = hpr_penalty_cost_scale(_args(annual_op_time=0.0))
+    cooling = hpr_penalty_cost_scale(_args(annual_op_time=0.0, is_heat_pumping=False))
 
     assert cooling == pytest.approx(2.0 * heating)  # 1500 vs 750 $/kW capital

@@ -1,11 +1,12 @@
-"""A heat pump's streams keep its approach under a zone dt_cont multiplier.
+"""A heat pump's streams take a zone's dt_cont multiplier once.
 
-The target stands the heat pump ``HPR_DT_CONT`` off the process as given
-(its effective ``HPR_DT_CONT`` is unscaled); only the process streams'
-contributions carry the zone's multiplier. The case's streams inherit
-that multiplier, so they are written with ``HPR_DT_CONT`` over it, as the
-retrofit's heat pump case writes them: at a multiplier of 2 and 1 K,
-0.5 K, which the zone scales back to 1 K.
+The target stands the heat pump ``HPR_DT_CONT`` times the zone's
+multiplier off the process, as every stream's contribution (C-08, review
+of 0.13.0). The case's streams inherit that multiplier, so they are
+written with ``HPR_DT_CONT`` itself, which the zone scales as it does the
+process streams': at a multiplier of 2 and 1 K, 1 K, which it scales to
+the 2 K the target kept. Before, the target kept 1 K at any multiplier
+and the case wrote 0.5 K to undo the scaling.
 """
 
 from __future__ import annotations
@@ -24,7 +25,7 @@ BASIC_PINCH = (
 )
 
 
-def test_the_heat_pump_streams_carry_hpr_dt_cont_over_the_multiplier():
+def test_the_heat_pump_streams_carry_hpr_dt_cont_as_given():
     problem = PinchProblem(
         source=json.loads(BASIC_PINCH.read_text(encoding="utf-8")),
         project_name="basic",
@@ -41,6 +42,6 @@ def test_the_heat_pump_streams_carry_hpr_dt_cont_over_the_multiplier():
         if (record["heat_pump"] or {}).get("role") in ("condenser", "evaporator")
     }
     assert written == {
-        "HP_H1": pytest.approx(approach / 2.0),
-        "HP_C1": pytest.approx(approach / 2.0),
+        "HP_H1": pytest.approx(approach),
+        "HP_C1": pytest.approx(approach),
     }

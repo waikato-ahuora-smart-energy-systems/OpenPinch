@@ -235,16 +235,18 @@ def _solved_task(
 
 def _utility_restriction(network: HeatExchangerNetwork, axes) -> list[list]:
     """``network``'s stream-end heaters (``[cold stream][hot utility]``)
-    and coolers (``[hot stream][cold utility]``) as 0/1 flags."""
-    heaters = [[0.0] * len(axes["hot_utilities"]) for _ in axes["cold_process_streams"]]
-    coolers = [[0.0] * len(axes["cold_utilities"]) for _ in axes["hot_process_streams"]]
+    and coolers (``[hot stream][cold utility]``) as 0/1 flags. One on a
+    utility that the moved case has no use for, as a default utility that gave
+    ``network`` a trace of heat, is left out."""
+    hot, cold = axes["hot_utilities"], axes["cold_utilities"]
+    heaters = [[0.0] * len(hot) for _ in axes["cold_process_streams"]]
+    coolers = [[0.0] * len(cold) for _ in axes["hot_process_streams"]]
     for exchanger in network.exchangers:
         if not any(state.active for state in exchanger.period_states):
             continue
-        if exchanger.kind is HeatExchangerKind.HOT_UTILITY:
-            j = axes["cold_process_streams"][exchanger.sink_stream]
-            heaters[j][axes["hot_utilities"][exchanger.source_stream]] = 1.0
-        elif exchanger.kind is HeatExchangerKind.COLD_UTILITY:
-            i = axes["hot_process_streams"][exchanger.source_stream]
-            coolers[i][axes["cold_utilities"][exchanger.sink_stream]] = 1.0
+        source, sink = exchanger.source_stream, exchanger.sink_stream
+        if exchanger.kind is HeatExchangerKind.HOT_UTILITY and source in hot:
+            heaters[axes["cold_process_streams"][sink]][hot[source]] = 1.0
+        elif exchanger.kind is HeatExchangerKind.COLD_UTILITY and sink in cold:
+            coolers[axes["hot_process_streams"][source]][cold[sink]] = 1.0
     return [heaters, coolers]

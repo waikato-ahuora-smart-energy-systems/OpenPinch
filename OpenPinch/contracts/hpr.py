@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from enum import Enum
-from typing import Annotated, Any, Literal, Self
+from typing import Annotated, Any, ClassVar, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -392,15 +393,53 @@ _Efficiency = Field(default=None, gt=0.0, le=1.0)
 _ExpanderEfficiency = Field(default=None, ge=0.0, le=1.0)
 
 
-class CarnotCycleOptions(_RequestModel):
-    """Carnot cycle options: second-law efficiencies."""
+class _CycleOptions(_RequestModel):
+    """One cycle's own options. ``unused_options`` are options it once took
+    and never read, each with what to give instead: they are refused."""
+
+    unused_options: ClassVar[dict[str, str]] = {}
+
+    @classmethod
+    def refuse_unused(cls, given: Mapping[str, Any]) -> None:
+        """Raise ``ValueError`` for an unused option that ``given`` sets."""
+        for name, instead in cls.unused_options.items():
+            if given.get(name) is not None:
+                raise ValueError(f"{name} has no effect on this cycle; {instead}")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _without_unused(cls, given: Any) -> Any:
+        """``given`` without the unused options a saved request left unset."""
+        if not isinstance(given, Mapping):
+            return given
+        cls.refuse_unused(given)
+        return {k: v for k, v in given.items() if k not in cls.unused_options}
+
+
+_SECOND_LAW = (
+    "give second_law_efficiency (HPR_ETA_II_CARNOT), the share of the cooling "
+    "Carnot COP."
+)
+_NO_EXPANDER = (
+    "it expands through a valve. Its efficiency is compressor_efficiency "
+    "(HPR_ETA_COMP)."
+)
+
+
+class CarnotCycleOptions(_CycleOptions):
+    """Carnot cycle options: the second-law efficiency, the share of the
+    cooling Carnot COP a machine reaches (``HPR_ETA_II_CARNOT``)."""
+
+    unused_options: ClassVar[dict[str, str]] = {
+        "compressor_efficiency": _SECOND_LAW,
+        "expander_efficiency": _SECOND_LAW,
+    }
 
     cycle: Literal["carnot"] = "carnot"
-    compressor_efficiency: float | None = _Efficiency
-    expander_efficiency: float | None = _ExpanderEfficiency
+    second_law_efficiency: float | None = _Efficiency
 
 
-class VapourCompressionCycleOptions(_RequestModel):
+class VapourCompressionCycleOptions(_CycleOptions):
     """Vapour compression options.
 
     ``refrigerants`` is a list of fluids or a refrigerant screen result
@@ -408,13 +447,16 @@ class VapourCompressionCycleOptions(_RequestModel):
     efficiency function in a call; such a function is not stored.
     """
 
+    unused_options: ClassVar[dict[str, str]] = {
+        "expander_efficiency": _NO_EXPANDER,
+        "allow_integrated_expander": _NO_EXPANDER,
+    }
+
     cycle: Literal["vapour_compression"] = "vapour_compression"
     compressor_efficiency: float | None = _Efficiency
-    expander_efficiency: float | None = _ExpanderEfficiency
     refrigerants: Any = None
     initialize_from_carnot: bool | None = None
     sort_refrigerants: bool | None = None
-    allow_integrated_expander: bool | None = None
     compressor_model: Any = None
     simulation_backend: str = "coolprop"
 

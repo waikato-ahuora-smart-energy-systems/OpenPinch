@@ -350,7 +350,6 @@ def test_real_public_tespy_target_and_minimal_map_stay_within_smoke_budget(
         evaporators=1,
         refrigerants=["ammonia"],
         initialize_from_carnot=False,
-        allow_integrated_expander=False,
         load_fraction=0.25,
         maximum_restarts=1,
     )
@@ -406,7 +405,6 @@ def test_real_tespy_target_is_ranked_against_no_heat_pump_on_a_tight_budget() ->
             condensers=1,
             evaporators=1,
             refrigerants=["R245fa"],
-            allow_integrated_expander=False,
             maximum_restarts=1,
             maximum_iterations=20,
             maximum_evaluations=50,
@@ -436,7 +434,6 @@ def test_real_tespy_target_stays_below_the_critical_margin_on_a_tight_budget(
             condensers=1,
             evaporators=1,
             refrigerants=["R245fa"],
-            allow_integrated_expander=False,
             maximum_restarts=1,
             maximum_iterations=20,
             maximum_evaluations=50,

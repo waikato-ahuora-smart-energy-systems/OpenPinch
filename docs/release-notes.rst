@@ -4,8 +4,39 @@ Pre-Release Notes
 Unreleased
 ----------
 
+Breaking changes and new refusals
+
+- A Carnot target takes ``second_law_efficiency`` (``HPR_ETA_II_CARNOT``), as
+  an argument, in ``cycle_options`` and in ``CarnotCycleOptions``. It took
+  ``compressor_efficiency`` and ``expander_efficiency`` instead and read
+  neither: 0.7 and 1.0 gave the same COP. Both are now refused, and so are
+  ``expander_efficiency`` and ``allow_integrated_expander`` for vapour
+  compression, whose cycles expand through a valve. The message says what to
+  give instead; a Brayton cycle keeps both efficiencies. An old option given as
+  ``None`` is left out. A design with ``heat_pump=`` refuses a wrong option, or
+  a cycle it does not know, before it designs anything; a site took one for a
+  machine size without a network, and returned a design with no machine.
+
 Changed results
 
+- The dt_cont multiplier scales the approach of a machine, ``HPR_DT_CONT``,
+  ``HPR_DT_ENV_CONT`` and ``ORC_DT_CONT``, as it scales every stream's
+  contribution, in a target, a design, a retrofit and the case
+  ``with_heat_pump_streams`` writes. A target kept them whole, so at a
+  multiplier of 2 it chose another machine than the design at that
+  multiplier: 257.7 kW condensing at 90 C for 294.3 kW at 95 C on one case
+  with an approach of 5 K. Nothing changes at a multiplier of 1, the default.
+- With ``DIRECT_ASSISTED_HT_ENABLED``, a direct heat pump or refrigerator,
+  ``hpr_load_kinks`` and a machine shared by periods read the curve without
+  pockets. They were offered the heat that a pocket gives and takes back, which
+  nobody is billed for: on ``basic_pinch`` 1,235 kW where 750 is needed, and a
+  Carnot heat pump cost 34.30 $/h, more than the 32.50 without one. It costs
+  26.43, as with the option off. With ``DIRECT_VERTICAL_GCC_ENABLED`` on as well
+  they read the vertical curve, as they do with that option alone.
+- ``ORC_DT_CONT`` is 1 K by default, as ``HPR_DT_CONT`` is; it was 5 K. A
+  Carnot-model ORC gives 87.2 kW for 82.6 on the packaged ``basic_pinch``
+  and 2,846 kW for 2,529 on ``pulp_mill``. Set ``ORC_DT_CONT`` to 5 for the
+  earlier results.
 - A Total Site target settles its site as one: the steam its processes raise
   serves every use it is hot enough for, and the rest is bought at the cheapest
   utility that is hot enough. It kept the best of three fixed ways and bought a
@@ -72,6 +103,81 @@ Changed results
   approach, so hot and cold utility were both too low: by 40 kW each at 4 K
   on one case, and 172.79 $/h for 171.12 with a refrigerator on the packaged
   chocolate factory.
+- A heat pump or refrigerator is searched at the bill it causes. Every candidate
+  is charged at the price of each utility level it relieves or leaves, as its
+  finished target is; the search used one average price of heat, weighted by the
+  steam the process drew without a machine, and one of cooling. Beside steam at
+  70 and 20 $/MWh a heat pump that only reached the cheap steam was credited with
+  the average, and a case it made dearer was returned as a saving. On the
+  packaged chocolate factory, with one level a side, the Carnot heat pump target
+  falls from 212.46 to 120.41 $/h and the refrigerator from 172.78 to 120.41
+  (134.53 without a machine). Cases with one steam and one cooler hardly change.
+- A heat pump or refrigerator on a site's utilities works against what the
+  processes can use of each one. A ``maximum_heat_flow`` holds what the site buys
+  of it, so it now applies to what the machine leaves. A dryer that can take 1,000
+  kW of a steam limited to 300 offered a heat pump those 300 only: its target
+  cost 44.18 $/h with a machine of 300 kW, and costs 23.93 with one of 1,000.
+  What it leaves beyond the limit goes to the utilities that made up for it
+  before, so a machine of hardly any size leaves the site's bill as it was.
+- A heat pump or refrigerator on a site's utilities warns where one of its levels
+  ends part way along a utility that runs over a range of temperatures, such as
+  hot oil, and the processes want more heat beyond the level than the utilities
+  bought reach there. The target takes what the machine leaves as spread evenly
+  over the range, and a process that runs close beside the utility may need
+  another one for part of it. It also warns where the machine takes over all of
+  that utility. The warning names the utilities beyond, and the
+  default utility where the case limits all of those or there is none.
+- A heat pump or refrigerator on a site's utilities also warns where it takes
+  over a limited utility while a dearer one, bought in its place, still serves.
+  That happens on some sites with several limits, where the machine works
+  against what the site buys, and the target may then cost more than the site
+  needs: 89.12 $/h on one site where 85.77 is the least.
+- A heat pump whose condensers reject a trace of heat to air (1e-6 kW) no longer
+  fails with "zero-size array to reduction operation".
+- A refrigerator must serve only what is too cold for the case's cooling water
+  and air, and takes warmer heat where that pays. One that costs more than the
+  case's own cold utilities is returned, as its load was asked for, with a
+  warning that gives the bill with it and without it. Such a target is searched
+  twice, so it takes longer.
+- A refrigerator rejects to the case's cooling water where that takes the heat,
+  and to air what is too cold for it. It rejected to air only, so with
+  ``HPR_AMBIENT_AIR_ENABLED`` off a cold load had no refrigerator, whatever
+  water stood beside it: 400 kW cooled to 0 C now costs 12.10 $/h with water at
+  25 to 30 C, where a glycol at 40 $/MWh takes 16.00. The water keeps its own
+  ``dt_cont``, times its multiplier, and ``HPR_DT_CONT``, its part of the
+  condenser is sized against it, ``hpr_details.Q_water_condenser`` gives its
+  heat and ``hpr_external_utility`` counts it. A design case holds no
+  ``ambient_sink`` stream for that heat, which its cold utilities take. A cold
+  utility that starts below 0 C and below ``ENV_TEMPERATURE`` is no cooling
+  water.
+- A design with a refrigerator keeps its machine where only its network stood in
+  the way. The larger machine that rejects to cooling water can need one more
+  exchanger than ``HENS_HEAT_PUMP_STREAM_EXCHANGERS`` allows, or leave a few
+  watts of cooling that no cooler can take. Coolers in a row on one utility on a
+  condenser are now one exchanger, a trace of cooling left is served by the
+  machine, and where still no network is kept the design takes a machine that
+  gives no heat to cooling water and warns. A dairy cools 900 kW of milk from 30
+  to 4 degC and heats 700 kW of wash water from 15 to 60, with brine at -5 degC
+  and 60 $/MWh as its chiller. With one condensing and one evaporating level and
+  no outside air, its design costs 227,412 $/y, where it cost 335,050, and
+  646,985 without a machine. With outside air on, a
+  design's total can be higher than before, because heat given to cooling water
+  is now billed: 227,412 $/y on the same dairy, where 222,646 left out the bill
+  for the heat that the machine rejected.
+- The last step of a cascade Carnot refrigerator's search moves each level alone.
+  Moving one moved every colder one with it, so the search could stop short:
+  62.22 $/h where 60.29 is right on a process with loads at two levels.
+- A cascade Carnot target that tries several level counts starts each from the
+  cheapest machine with fewer levels, so another level never makes it dearer: a
+  refrigerator on ``pulp_mill`` costs 4,886 $/h where it cost 4,926.
+- A ``maximum_heat_flow`` on cooling water is held against the cooling that the
+  case needs with its heat pump or refrigerator in place. A heat pump that brought
+  the process back under the limit was still billed, and chosen, at the price
+  beyond it, so its target cost 134.28 $/h where its residual case cost 58.28;
+  both are now 43.35.
+- Free outside air serves a heat pump or refrigerator only. The search let it warm
+  and cool the process beside the machine too, so a machine was compared with a
+  cheaper case than the plain target.
 - ``hpr_utility_total`` counts the heat a machine rejects to air, as it counts
   that to cooling water, so the same machine gives the same total whether its
   heat leaves by air or by water.

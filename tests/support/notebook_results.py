@@ -277,6 +277,7 @@ EXPECTED_WARNINGS: dict[str, tuple[str, ...]] = {
     "08_carnot_heat_pump_and_refrigeration.ipynb": (
         "No cooling water or air is at or above ENV_TEMPERATURE",
         "to the process's limit",
+        "of cooling asked for",
     ),
     "12_cogeneration.ipynb": ("is outside its range",),
     "13_multiperiod_cogeneration.ipynb": (
@@ -387,9 +388,9 @@ NOTEBOOK_FIGURES: dict[str, tuple[tuple[str, str, float], ...]] = {
             "screen_table.loc['basic pinch, heat pump', 'bill ($/y)']",
             0.01,
         ),
-        ("239 kW", "refrigeration.hpr_work", 0.02),
+        ("86 kW", "refrigeration.hpr_work", 0.02),
         (
-            "$1,178,000/y",
+            "$1,014,000/y",
             "screen_table.loc['chocolate factory, refrigerator', 'bill ($/y)']",
             0.01,
         ),
@@ -398,7 +399,7 @@ NOTEBOOK_FIGURES: dict[str, tuple[tuple[str, str, float], ...]] = {
         ("$269,750/y", "cost_table['no machine ($/y)'][0]", 0.001),
         ("$246,500/y", "cost_table['with machine ($/y)'][0]", 0.02),
         ("18.9 kW", "coolprop_target.hpr_work", 0.03),
-        ("$1,258,000/y", "cost_table['with machine ($/y)'][1]", 0.03),
+        ("$1,029,000/y", "cost_table['with machine ($/y)'][1]", 0.03),
     ),
     "10_multiperiod_heat_pumps.ipynb": (
         ("229 kW", "work_table.loc['water heat pump with MVR (kW)', 'base']", 0.05),
@@ -474,16 +475,14 @@ NOTEBOOK_FIGURES: dict[str, tuple[tuple[str, str, float], ...]] = {
         ("475 kW", "air_draw['end (kW)']", 0.03),
     ),
     "21_organic_rankine_cycles.ipynb": (
-        ("2,529 kW", "carnot.orc_net_power", 0.01),
-        ("3,027 kW", "carnot_two.orc_net_power", 0.01),
-        ("4,457 kW", "simulated.orc_net_power", 0.02),
-        ("$1.84 million/y", "-period_table['annual cost change ($/y)'][3] / 1e6", 0.01),
+        ("2,845 kW", "carnot.orc_net_power", 0.01),
+        ("3,294 kW", "carnot_two.orc_net_power", 0.01),
+        ("4,817 kW", "simulated.orc_net_power", 0.02),
+        ("$2.08 million/y", "-period_table['annual cost change ($/y)'][3] / 1e6", 0.01),
     ),
     "22_site_and_retrofit_network_design.ipynb": (
         ("172.7 kW", "placed.total_cold_utility", 0.01),
-        # S3 (placement) and S11 (design) both move it: the notebook, run on the
-        # two merged, and its saved results give 50,730 (50,568 before).
-        ("$50,730/y", "placed.selected_network.total_annual_cost", 0.03),
+        ("$51,184/y", "given_network.total_annual_cost", 0.03),
         ("12,805 kW", "retrofit_frontier['hot_utility_kW'][1]", 0.01),
         ("$1.28 million/y", "retrofit_frontier['net_annual_benefit'][1] / 1e6", 0.02),
         ("$1.98 million/y", "retrofit_frontier['net_annual_benefit'][3] / 1e6", 0.02),
@@ -567,7 +566,7 @@ NOTEBOOK_FIGURES: dict[str, tuple[tuple[str, str, float], ...]] = {
             0.02,
         ),
         (
-            "$25/MWh",
+            "$24/MWh",
             "break_even['ORC ($/MWh)']",
             0.03,
         ),
@@ -590,10 +589,10 @@ NOTEBOOK_FIGURES: dict[str, tuple[tuple[str, str, float], ...]] = {
     "25_heat_pumps_on_real_networks.ipynb": (
         ("$473,000/y", "dairy_table['yearly cost ($)'].iloc[0]", 0.01),
         ("$739,000/y", "dairy_table['yearly cost ($)'].iloc[1]", 0.01),
-        ("$400,000/y", "dairy_table['yearly cost ($)'].iloc[2]", 0.02),
-        ("763 kW", "cooled.selected_network.heat_pumps[0].evaporator_duty", 0.03),
-        ("459 kW", "period_duties['low rate (kW)'].max()", 0.03),
-        ("$361,000/y", "year_table['yearly cost ($)'].iloc[1]", 0.02),
+        ("$318,000/y", "dairy_table['yearly cost ($)'].iloc[2]", 0.02),
+        ("576 kW", "cooled.selected_network.heat_pumps[0].evaporator_duty", 0.03),
+        ("420 kW", "period_duties['low rate (kW)'].max()", 0.03),
+        ("$288,000/y", "year_table['yearly cost ($)'].iloc[1]", 0.02),
         ("$653,000/y", "year_table['yearly cost ($)'].iloc[0]", 0.01),
         ("68 kW", "site_table['compressor power (kW)'].iloc[1]", 0.03),
         ("$200,000/y", "site_table['yearly cost ($)'].iloc[0]", 0.02),

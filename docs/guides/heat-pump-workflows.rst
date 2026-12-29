@@ -25,17 +25,17 @@ One Gateway for Every Cycle
        placement="process",      # or "utility" (indirect placement)
        load=HprLoad(fraction=0.25),
        levels=HprLevels(condensers=1, evaporators=1),
-       cycle_options={"compressor_efficiency": 0.7},
+       cycle_options={"second_law_efficiency": 0.6},
        search=HprSearchLimits(restarts=1),  # evaluations=... for the others
    )
 
 - ``load`` takes exactly one of ``fraction``, ``duty`` or ``period_loads`` (by
   period). A bare duty is in the case's ``INPUT_UNIT_HEAT_FLOW`` (kW by
   default); ``{"value": 0.4, "unit": "MW"}`` carries its own unit.
-- ``cycle_options`` are the cycle's own: efficiencies for Carnot cycles;
-  refrigerants, compressor model and simulation backend for vapour
-  compression; MVR fluids, stages and motor efficiency for an MVR cascade.
-  Options another cycle owns are rejected.
+- ``cycle_options`` are the cycle's own: ``second_law_efficiency`` for Carnot
+  cycles; refrigerants, compressor efficiency or model and simulation backend
+  for vapour compression; MVR fluids, stages and motor efficiency for an MVR
+  cascade. An option the cycle does not read is rejected.
 - ``request=HprTargetRequest(...)`` passes the whole call as one model,
   which a client can validate as JSON before sending it.
 - ``target.all_periods.heat_pump_and_refrigeration(...)`` runs it per period.
@@ -93,10 +93,11 @@ higher than eta times the heating Carnot COP, eta * T_h / (T_h - T_l), by
 condenser and evaporator duties as T_h and T_l.
 
 A Carnot target is a model of a real machine at ``HPR_ETA_II_CARNOT`` (0.5
-by default), not a bound on one: a simulated vapour compression cycle can
-beat it, most often at small lifts, where real cycles reach a larger share
-of the Carnot COP. Screen with it, then size the machine on a vapour
-compression target; raise ``HPR_ETA_II_CARNOT`` for a more generous model.
+by default, or ``second_law_efficiency=`` in a call), not a bound on one: a
+simulated vapour compression cycle can beat it, most often at small lifts,
+where real cycles reach a larger share of the Carnot COP. Screen with it,
+then size the machine on a vapour compression target; raise
+``HPR_ETA_II_CARNOT`` for a more generous model.
 
 Load, economics and target-specific plots
 -----------------------------------------
@@ -126,52 +127,78 @@ flattening kink ends a steep cold tail). Pass one as
 Heat pumps have no penalty requiring them to consume all low-grade heat.
 Refrigeration retains a feasibility term for unserved selected cooling.
 
-HPR utilities are priced relative to the HPR electricity price
-(``COSTING_HPR_ELE_PRICE``, default $100/MWh):
+A machine is searched at the bill it causes. Every candidate is charged what
+its finished target costs: electricity at ``COSTING_HPR_ELE_PRICE`` (default
+$100/MWh), and the heating and cooling it leaves at the price of the case's own
+utility that serves each level. So:
 
-- External heating costs the price of the hot utility the zone's direct
-  integration target draws (weighted by its duty in the target's period),
-  over the electricity price; ``COSTING_HPR_PRICE_RATIO_HEAT_TO_ELE``
-  overrides that ratio when set. A heat pump that cannot beat the steam it
-  saves at the steam's own price is no target.
-- Ambient air supplies heat for free and takes heat at the cooling water
-  price: heat rejected to air ends at ambient, so it is charged as cooling
-  water is. It supplies and takes heat inside each HPR cascade, as
-  far as its temperature allows: ``ENV_TEMPERATURE`` (default 15 °C) with a
-  ``dt_cont`` of ``HPR_DT_ENV_CONT`` (default 10 K), so a machine stands off
-  air by that and ``HPR_DT_CONT`` together (11 K by default). Set
-  ``HPR_AMBIENT_AIR_ENABLED`` to ``False`` when air is not available as a heat
-  source or sink. No air is then placed, results report zero ambient duty and
-  add no ``AIR`` streams, and cooling water still applies.
-- The heat a machine's condensers reject to air is billed by its duty on the
-  case's cooling water or air, whatever temperature that utility returns at.
-  It is part of ``cold_utility_target``.
-- Cooling water takes heat at ``COSTING_HPR_COOLING_WATER_TEMPERATURE``
-  (default 25 °C) plus ``COSTING_HPR_COOLING_WATER_DT_MIN`` (default 5 K) and
-  costs what the case's cooling costs: the price and emission factor of the
-  cold utility that rejects heat to ambient (the one that sets the cooling
-  price, named in ``provenance.effective_settings["AMBIENT_SINK"]``), so a
-  target's ``hpr_operating_cost`` is its ``utility_cost`` over the year and
+- Heat counts at the price of the steam it relieves. Beside a dear steam at
+  $70/MWh and a cheap one at $20, a condenser that only reaches the cheap one
+  saves $20. A heat pump that cannot beat the utilities it saves is no target.
+- Cooling is the case's own too. A refrigerator must serve what is too cold for
+  cooling water and air; warmer heat it takes only where that pays.
+- A refrigerator's condensers reject to the case's cooling water what is hot
+  enough for it, and to air the rest. The water is the cheapest cooler near
+  ambient, and takes heat from its ``dt_cont`` and ``HPR_DT_CONT`` above the
+  temperature it returns at. A cold utility that starts below both 0 °C and
+  ``ENV_TEMPERATURE`` is a brine, not water.
+- The heat condensers reject to water or air is billed by its duty on the case's
+  cooling water or air, whatever temperature that utility returns at. It is part
+  of ``cold_utility_target``.
+- A cooler with a ``maximum_heat_flow`` sets the price of cooling while the case,
+  with its machine, needs no more than that. Beyond it the next cooler does (see
+  :doc:`input-formats-and-validation`).
+- A target's ``hpr_operating_cost`` is its ``utility_cost`` over the year, and
   its ``hpr_emissions`` its ``utility_emissions``.
-  ``COSTING_HPR_PRICE_RATIO_COOLING_WATER_TO_ELE`` (a ratio to
-  ``COSTING_HPR_ELE_PRICE``, before carbon) and
-  ``COSTING_HPR_COOLING_WATER_EMISSION_FACTOR`` override them when set.
-- Cooling below cooling water uses a default refrigeration utility. It
-  evaporates ``COSTING_HPR_REFRIGERATION_DT`` (default 5 K) below the
-  minimum shifted temperature of the targeted zone's problem table, rejects
-  heat at the cooling-water level and runs at
-  ``COSTING_HPR_REFRIGERATION_ETA_II`` (default 0.4) of the Carnot COP. Its
-  price is the larger of electricity divided by that COP and the cooling-water
-  price ratio, and it falls back to the cooling-water ratio when the
-  condensing temperature does not exceed the evaporating temperature.
+
+``COSTING_HPR_PRICE_RATIO_HEAT_TO_ELE`` sets one price for all hot utility, and
+``COSTING_HPR_PRICE_RATIO_COOLING_WATER_TO_ELE`` (before carbon) and
+``COSTING_HPR_COOLING_WATER_EMISSION_FACTOR`` those of cooling water and air, as
+ratios to ``COSTING_HPR_ELE_PRICE``. When set they replace the case's prices in
+the search, not in the target's ``utility_cost``.
+
+A refrigerator asked for by its load is returned even where the case's own cold
+utilities cost less: the cheapest one that serves the whole load, with a warning
+that gives the bill with it and without it. The second call above does so on
+``basic_pinch``: 36.41 $/h with it and 32.50 without.
+
+Ambient air supplies heat to a machine for free and takes its heat at the price
+of the case's cooling, as far as its temperature allows: ``ENV_TEMPERATURE``
+(default 15 °C) with a ``dt_cont`` of ``HPR_DT_ENV_CONT`` (default 10 K), so a
+machine stands off air by that and ``HPR_DT_CONT`` together (11 K by default). It
+serves the machine only; the process beside it keeps to the case's utilities. Set
+``HPR_AMBIENT_AIR_ENABLED`` to ``False`` when air is not available as a heat
+source or sink. No air is then placed, results report zero ambient duty and add
+no ``AIR`` streams; a refrigerator can still reject to the case's cooling water.
+
+``HPR_DT_CONT``, ``HPR_DT_ENV_CONT`` and the ``ORC_DT_CONT`` of an organic
+Rankine cycle are temperature contributions like a stream's ``dt_cont``, so the
+zone's dt_cont multiplier scales them too: at a multiplier of 2 a machine stands
+2 K off the shifted process at the default 1 K. A target, a design, a retrofit
+and the case ``with_heat_pump_streams`` writes all follow this one rule. A target
+on the process takes the multiplier of the processes it serves, or its own zone's
+where they differ; one on the utility system takes its own zone's.
+
+A target of a bare heating and cooling profile has no utilities of its own. Its
+heat costs what electricity does, or the set ratio, and its cooling:
+
+- cooling water takes heat at ``COSTING_HPR_COOLING_WATER_TEMPERATURE``
+  (default 25 °C) plus ``COSTING_HPR_COOLING_WATER_DT_MIN`` (default 5 K), at the
+  set ratio or for free;
+- below it a default refrigeration utility evaporates
+  ``COSTING_HPR_REFRIGERATION_DT`` (default 5 K) below the profile's lowest
+  temperature, rejects heat at the cooling-water level and runs at
+  ``COSTING_HPR_REFRIGERATION_ETA_II`` (default 0.4) of the Carnot COP. It costs
+  electricity over that COP, and never less than cooling water.
 
 Four fields of a target say where this heat goes, in kW:
 
 - ``hpr_ambient_hot``: heat the machine takes from ambient air;
-- ``hpr_ambient_cold``: heat it and the process beside it reject to ambient
-  air, zero when ``HPR_AMBIENT_AIR_ENABLED`` is ``False``;
+- ``hpr_ambient_cold``: heat it rejects to ambient air, zero when
+  ``HPR_AMBIENT_AIR_ENABLED`` is ``False``;
 - ``hpr_external_utility``: hot utility and refrigeration still bought, and
-  cooling water where the model uses it in place of air;
+  cooling water where the model uses it in place of air, a refrigerator's
+  condensers included (``hpr_details.Q_water_condenser``);
 - ``hpr_utility_total``: the machine's work, the external utility and the heat
   rejected to air. It is the same whether that heat leaves by air or by water.
 
@@ -217,7 +244,8 @@ the sink below them and the source above them, with ``HPR_DT_CONT`` and the
 process streams' ``THERMAL_DT_CONT`` added. Heat a machine rejects to, or
 draws from, ambient air goes through an air cooler or heater sized against
 ``ENV_TEMPERATURE`` itself, with ``HPR_U_AIR`` (default 50 W/m²K) in series
-with the heat pump side's ``U``. Wrong-side heat, which is
+with the heat pump side's ``U``. The part of a refrigerator's condenser that
+rejects to cooling water is sized against that water. Wrong-side heat, which is
 penalised, has no exchanger. Parallel cycles are costed as
 separate machines; cascades and VC+MVR systems as one. Capital is annualized
 with ``COSTING_DISCOUNT_RATE`` and ``COSTING_SERVICE_LIFE``; set

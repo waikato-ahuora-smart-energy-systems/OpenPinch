@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import threading
 from collections.abc import Sequence
+from dataclasses import replace
 from functools import lru_cache
 from typing import Any
 
@@ -56,6 +57,10 @@ from .air import (
 from .air import (
     utility_bands as _utility_bands,
 )
+from .air import (
+    water_sink_temperature as _water_sink_temperature,
+)
+from .bill import UtilityCharge
 from .bundles import (
     ZERO_USEFUL_DUTY_REASON,
     HeatPumpTargetInputs,
@@ -63,6 +68,7 @@ from .bundles import (
     HPRParsedState,
     HPRThermoArtifacts,
     SimulatedHPRAnnualizedCostAccounting,
+    electricity_basis,
     fixes_heating_load,
 )
 from .capital import CompressorDuty, MachineComponents, installed_capital
@@ -143,7 +149,7 @@ def hpr_penalty_cost_scale(args: HeatPumpTargetInputs) -> float:
     )
     operating = compute_annual_energy_cost(
         duty,
-        max(float(getattr(args, "ele_price", 0.0)), 0.0) * max(ratio, 0.0),
+        electricity_basis(args)[0] * max(ratio, 0.0),
         max(float(getattr(args, "annual_op_time", 0.0)), 0.0),
     )
     unit_capital = float(
@@ -174,6 +180,7 @@ def calc_simulated_hpr_annualized_costs(
     machine_capital: Sequence[float],
     penalty_weight: float,
     args: HeatPumpTargetInputs,
+    charge: UtilityCharge | None = None,
 ) -> SimulatedHPRAnnualizedCostAccounting:
     """Return unit-aware annualized cost accounting for simulated HPR candidates.
 
@@ -181,24 +188,29 @@ def calc_simulated_hpr_annualized_costs(
     ``args.hpr_capital_recovery`` is off. The capital of the default hot
     utility and refrigeration capacity the design still needs is annualised
     too unless ``args.utility_capital_recovery`` is off, so a heat pump that
-    displaces utility capacity is credited for it.
+    displaces utility capacity is credited for it. The utilities cost their
+    ``charge``, or without one their duties at the price ratios.
     """
     annual_hours = max(float(args.annual_op_time), 0.0)
     ele_price = max(float(args.ele_price), 0.0)
-    # A utility sold for a credit has a price, and so a ratio, below 0.
-    heat_price = ele_price * float(args.heat_to_power_ratio)
-    cw_price = ele_price * float(args.cooling_water_to_power_ratio)
-    ref_price = ele_price * float(args.refrigeration_to_power_ratio)
-
     # The heating outside a heat pump's target is served by hot utility in
     # every design, so the costs cover the whole process's heating.
     Q_ext_heat = float(Q_ext_heat) + float(getattr(args, "untargeted_heating", 0.0))
-    operating_cost = (
-        compute_annual_energy_cost(work, ele_price, annual_hours)
-        + compute_annual_energy_cost(Q_ext_heat, heat_price, annual_hours)
-        + compute_annual_energy_cost(Q_cooling_water, cw_price, annual_hours)
-        + compute_annual_energy_cost(Q_refrigeration, ref_price, annual_hours)
-    ).to("$/y")
+    operating_cost = compute_annual_energy_cost(work, ele_price, annual_hours)
+    if charge is not None:
+        operating_cost += Value(charge.cost * annual_hours, "$/y")
+    else:
+        # A utility sold for a credit has a price, and so a ratio, below 0.
+        unit, _ = electricity_basis(args)
+        for duty, ratio in (
+            (Q_ext_heat, args.heat_to_power_ratio),
+            (Q_cooling_water, args.cooling_water_to_power_ratio),
+            (Q_refrigeration, args.refrigeration_to_power_ratio),
+        ):
+            operating_cost += compute_annual_energy_cost(
+                duty, unit * float(ratio), annual_hours
+            )
+    operating_cost = operating_cost.to("$/y")
 
     machine_capital = tuple(float(capital) for capital in machine_capital)
     machine_annualized_capital = tuple(
@@ -301,14 +313,8 @@ def refrigeration_load(args: HeatPumpTargetInputs) -> float:
 def _refrigeration_need(args: HeatPumpTargetInputs) -> float:
     """The cooling left with no machine, after air and cooling water."""
     return float(
-        _cascade_air_duties(
-            args.bckgrd_hot_streams,
-            StreamCollection(),
-            args,
-            _process_air_source_temperature(args),
-            _process_air_sink_temperature(args),
-            _cooling_water_sink_temperature(args),
-            T_background=args.T_hot,
+        _evaporator_cascade(
+            args.bckgrd_hot_streams, StreamCollection(), args
         ).Q_ext_bottom
     )
 
@@ -325,13 +331,8 @@ def heating_allowance(args: HeatPumpTargetInputs) -> float:
     cached = getattr(args, "heating_allowance", None)
     if cached is not None:
         return float(cached)
-    full_need = _cascade_air_duties(
-        StreamCollection(),
-        args.bckgrd_cold_streams,
-        args,
-        _process_air_source_temperature(args),
-        _process_air_sink_temperature(args),
-        T_background=args.T_cold,
+    full_need = _condenser_cascade(
+        StreamCollection(), args.bckgrd_cold_streams, args
     ).Q_ext_top
     allowance = max(float(full_need) - float(args.Q_hpr_target), 0.0)
     try:
@@ -348,21 +349,26 @@ def annual_emissions(
     Q_cooling_water: float,
     Q_refrigeration: float,
     args: HeatPumpTargetInputs,
+    charge: UtilityCharge | None = None,
 ) -> Value:
     """The CO2 (t/y) a design's utilities emit over the operating year: its
     electricity, the hot utility it leaves (with the untargeted heating, as
     its costs count it), its cooling water and default refrigeration, each
-    at its emission factor (kg/kWh)."""
+    at its emission factor (kg/kWh); with a ``charge``, what that counts for
+    the utilities."""
+    hours = max(float(getattr(args, "annual_op_time", 0.0)), 0.0)
+    power = max(float(work), 0.0) * float(getattr(args, "ele_emission_factor", 0.0))
+    if charge is not None:
+        return Value((power + charge.emissions) * hours / 1000.0, "t/y")
     heating = float(Q_ext_heat) + float(getattr(args, "untargeted_heating", 0.0))
     kg_per_hour = (
-        max(float(work), 0.0) * float(getattr(args, "ele_emission_factor", 0.0))
+        power
         + max(heating, 0.0) * float(getattr(args, "heat_emission_factor", 0.0))
         + max(float(Q_cooling_water), 0.0)
         * float(getattr(args, "cooling_water_emission_factor", 0.0))
         + max(float(Q_refrigeration), 0.0)
         * float(getattr(args, "refrigeration_emission_factor", 0.0))
     )
-    hours = max(float(getattr(args, "annual_op_time", 0.0)), 0.0)
     return Value(kg_per_hour * hours / 1000.0, "t/y")
 
 
@@ -371,32 +377,77 @@ def no_heat_pump_operating_cost(args: HeatPumpTargetInputs) -> Value:
     and cooling on the same cascades the designs are evaluated on, with no
     machine streams, priced as a design's operating cost is. Payback's saving
     is measured against it."""
-    cond = _cascade_air_duties(
-        StreamCollection(),
-        args.bckgrd_cold_streams,
-        args,
-        _process_air_source_temperature(args),
-        _ambient_sink_temperature(args),
-        T_background=args.T_cold,
-    )
-    evap = _cascade_air_duties(
-        args.bckgrd_hot_streams,
-        StreamCollection(),
-        args,
-        _ambient_source_temperature(args),
-        _process_air_sink_temperature(args),
-        _cooling_water_sink_temperature(args),
-        T_background=args.T_hot,
-    )
+    cond = _condenser_cascade(StreamCollection(), args.bckgrd_cold_streams, args)
+    evap = _evaporator_cascade(args.bckgrd_hot_streams, StreamCollection(), args)
     return calc_simulated_hpr_annualized_costs(
         work=0.0,
         Q_ext_heat=cond.Q_ext_top,
-        Q_cooling_water=evap.Q_cooling_water + cond.Q_air_sink + evap.Q_air_sink,
+        Q_cooling_water=_to_ambient(cond, evap),
         Q_refrigeration=evap.Q_ext_bottom,
         machine_capital=[],
         penalty_weight=0.0,
         args=args,
+        charge=_utility_charge(cond, evap, args),
     ).hpr_operating_cost
+
+
+def _condenser_cascade(condensers, background, args) -> CascadeWithAir:
+    """The heating that ``condensers`` leave of the ``background``. Air beside
+    the process (warming a cold process stream) stands off it by its own
+    contribution, air beside the machine (taking condenser heat) by both (review
+    of #607). A case with a ``bill`` warms its process with its own utilities
+    alone, with a machine as without one."""
+    return _cascade_air_duties(
+        condensers,
+        background,
+        args,
+        None if getattr(args, "bill", None) else _process_air_source_temperature(args),
+        _ambient_sink_temperature(args),
+        _water_sink_temperature(args),
+        water_first=True,
+        T_background=args.T_cold,
+    )
+
+
+def _evaporator_cascade(background, evaporators, args) -> CascadeWithAir:
+    """The cooling that ``evaporators`` leave of the ``background``. The case's
+    own utilities take it where it has a ``bill``: ``Q_ext_bottom`` is then what
+    no water or air can, ``Q_cooling_water`` the rest, and outside air, which is
+    none of them, cools none of the process."""
+    bill = getattr(args, "bill", None)
+    cooling = _cascade_air_duties(
+        background,
+        evaporators,
+        args,
+        _ambient_source_temperature(args),
+        None if bill else _process_air_sink_temperature(args),
+        None if bill else _cooling_water_sink_temperature(args),
+        T_background=args.T_hot,
+    )
+    if bill is None or args.enforce_cooling_duty:
+        return cooling
+    too_cold = bill.too_cold(cooling)
+    return replace(
+        cooling,
+        Q_ext_bottom=too_cold,
+        Q_cooling_water=max(cooling.Q_ext_bottom - too_cold, 0.0),
+    )
+
+
+def _utility_charge(
+    cond: CascadeWithAir, evap: CascadeWithAir, args: HeatPumpTargetInputs
+) -> UtilityCharge | None:
+    """What the case's utilities charge for a design's two cascades; ``None``
+    where it has none, and the price ratios charge its duties."""
+    bill = getattr(args, "bill", None)
+    return None if bill is None else bill.charge(cond, evap)
+
+
+def _to_ambient(cond: CascadeWithAir, evap: CascadeWithAir) -> float:
+    """The heat (kW) that a design sends to cooling water or air."""
+    return (
+        evap.Q_cooling_water + evap.Q_air_sink + cond.Q_cooling_water + cond.Q_air_sink
+    )
 
 
 def _air_to_air(cond: CascadeWithAir, evap: CascadeWithAir) -> float:
@@ -415,10 +466,11 @@ def _cascade_air_duties(
     hot_streams: StreamCollection,
     cold_streams: StreamCollection,
     args: HeatPumpTargetInputs,
-    T_air_source: float,
-    T_air_sink: float,
+    T_air_source: float | None,
+    T_air_sink: float | None,
     T_cooling_water: float | None = None,
     *,
+    water_first: bool = False,
     T_background: np.ndarray | None = None,
 ) -> CascadeWithAir:
     """Cascade the streams and let air, then any cooling water, cover what they can.
@@ -444,6 +496,7 @@ def _cascade_air_duties(
             else ()
         ),
         air=getattr(args, "ambient_air_enabled", True),
+        water_first=water_first,
     )
 
 
@@ -540,26 +593,9 @@ def evaluate_carnot_hpr_result(
         evaporators = hpr_streams.get_cold_utility_streams()
         background_cold = args.bckgrd_cold_streams
         background_hot = args.bckgrd_hot_streams
-    # Air beside the process (warming a cold process stream, cooling a hot
-    # one) stands off it by its own contribution; air beside the machine
-    # (taking condenser heat, feeding an evaporator) by both (review of #607).
-    cond = _cascade_air_duties(
-        condensers,
-        background_cold,
-        args,
-        _process_air_source_temperature(args),
-        _ambient_sink_temperature(args),
-        T_background=args.T_cold,
-    )
-    evap = _cascade_air_duties(
-        background_hot,
-        evaporators,
-        args,
-        _ambient_source_temperature(args),
-        _process_air_sink_temperature(args),
-        _cooling_water_sink_temperature(args),
-        T_background=args.T_hot,
-    )
+    cond = _condenser_cascade(condensers, background_cold, args)
+    evap = _evaporator_cascade(background_hot, evaporators, args)
+    charge = _utility_charge(cond, evap, args)
     # Priced when its capital counts (total annualised cost, or a budget), as
     # vapour compression is: the work through the motor law, with no
     # compressor (a Carnot cycle has no fluid to size one on), and the process
@@ -586,6 +622,7 @@ def evaluate_carnot_hpr_result(
                 args,
                 condensing_temperatures=np.atleast_1d(np.asarray(state.T_cond, float)),
                 air_duties=(cond.Q_air_sink, evap.Q_air_source),
+                water_duty=cond.Q_cooling_water,
                 wrong_side_duties=(cond.Q_ext_bottom, evap.Q_ext_top),
             ),
         )
@@ -605,11 +642,12 @@ def evaluate_carnot_hpr_result(
         Q_ext_heat=cond.Q_ext_top,
         Q_ext_cold=evap.Q_ext_bottom,
         # Heat rejected to air ends at ambient: charged as cooling water.
-        Q_cooling_water=evap.Q_cooling_water + cond.Q_air_sink + evap.Q_air_sink,
+        Q_cooling_water=_to_ambient(cond, evap),
         args=args,
         penalty_terms=cycle_terms,
         penalise_external_cold_when_refrigerating=True,
         refrigeration_allowance=refrigeration_allowance(args),
+        charge=charge,
     )
     if getattr(args, "objective", "auto") == "least_work":
         # The work alone, with the penalty in power, over the targeted duty.
@@ -639,29 +677,24 @@ def evaluate_carnot_hpr_result(
             work=float(w_net),
             Q_ext_heat=Q_ext_heat,
             # Heat rejected to air ends at ambient: counted as cooling water.
-            Q_cooling_water=evap.Q_cooling_water + cond.Q_air_sink + evap.Q_air_sink,
+            Q_cooling_water=_to_ambient(cond, evap),
             Q_refrigeration=Q_ext_cold,
             args=args,
+            charge=charge,
         ),
-        utility_tot=float(
-            w_net
-            + Q_ext_heat
-            + Q_ext_cold
-            + evap.Q_cooling_water
-            + cond.Q_air_sink
-            + evap.Q_air_sink
-        ),
+        utility_tot=float(w_net + Q_ext_heat + Q_ext_cold + _to_ambient(cond, evap)),
         w_net=float(w_net),
         w_hpr=w_hpr,
         w_he=w_he,
         heat_recovery=heat_recovery,
         Q_ext_heat=Q_ext_heat,
-        Q_ext_cold=Q_ext_cold + evap.Q_cooling_water,
-        Q_cooling_water=evap.Q_cooling_water,
+        Q_ext_cold=Q_ext_cold + evap.Q_cooling_water + cond.Q_cooling_water,
+        Q_cooling_water=evap.Q_cooling_water + cond.Q_cooling_water,
         Q_refrigeration=Q_ext_cold,
         Q_amb_hot=cond.Q_air_source + evap.Q_air_source,
         Q_amb_cold=cond.Q_air_sink + evap.Q_air_sink,
         Q_amb_cold_condenser=cond.Q_air_sink,
+        Q_water_condenser=cond.Q_cooling_water,
         Q_air_to_air=_air_to_air(cond, evap),
         cop_h=cop_h,
         eta_he=eta_he,
@@ -694,11 +727,12 @@ def evaluate_carnot_hpr_result(
     costs = calc_simulated_hpr_annualized_costs(
         work=float(w_net),
         Q_ext_heat=Q_ext_heat,
-        Q_cooling_water=evap.Q_cooling_water + cond.Q_air_sink + evap.Q_air_sink,
+        Q_cooling_water=_to_ambient(cond, evap),
         Q_refrigeration=Q_ext_cold,
         machine_capital=[installed_capital(machine)],
         penalty_weight=penalty_weight,
         args=args,
+        charge=charge,
     )
     objective = getattr(args, "objective", "auto")
     if objective == "total_annualised_cost":
@@ -772,34 +806,16 @@ def evaluate_vapour_hpr_result(
     # Ambient air is a utility in each cascade: it supplies heat for free below
     # its source temperature and takes heat, at the cooling water price, above
     # its sink temperature, only as far as the cascade needs it.
-    # Air beside the process (warming a cold process stream, cooling a hot
-    # one) stands off it by its own contribution; air beside the machine
-    # (taking condenser heat, feeding an evaporator) by both (review of #607).
-    cond_hot_streams = hpr_streams.get_hot_utility_streams()
-    cond_cold_streams = args.bckgrd_cold_streams
-    cond = _cascade_air_duties(
-        cond_hot_streams,
-        cond_cold_streams,
-        args,
-        _process_air_source_temperature(args),
-        _ambient_sink_temperature(args),
-        T_background=args.T_cold,
+    cond = _condenser_cascade(
+        hpr_streams.get_hot_utility_streams(), args.bckgrd_cold_streams, args
     )
     Q_ext_heat = cond.Q_ext_top
     cond_wrong_side = cond.Q_ext_bottom
-
-    evap_hot_streams = args.bckgrd_hot_streams
-    evap_cold_streams = hpr_streams.get_cold_utility_streams()
-    evap = _cascade_air_duties(
-        evap_hot_streams,
-        evap_cold_streams,
-        args,
-        _ambient_source_temperature(args),
-        _process_air_sink_temperature(args),
-        _cooling_water_sink_temperature(args),
-        T_background=args.T_hot,
+    evap = _evaporator_cascade(
+        args.bckgrd_hot_streams, hpr_streams.get_cold_utility_streams(), args
     )
-    Q_cooling_water = evap.Q_cooling_water
+    charge = _utility_charge(cond, evap, args)
+    Q_cooling_water = evap.Q_cooling_water + cond.Q_cooling_water
     Q_refrigeration = evap.Q_ext_bottom
     Q_ext_cold = Q_cooling_water + Q_refrigeration
     evap_wrong_side = evap.Q_ext_top
@@ -814,6 +830,7 @@ def evaluate_vapour_hpr_result(
             args,
             condensing_temperatures=np.atleast_1d(np.asarray(state.T_cond, float)),
             air_duties=(cond.Q_air_sink, evap.Q_air_source),
+            water_duty=cond.Q_cooling_water,
             wrong_side_duties=(cond_wrong_side, evap_wrong_side),
         ),
         args=args,
@@ -856,11 +873,12 @@ def evaluate_vapour_hpr_result(
         work=float(work),
         Q_ext_heat=Q_ext_heat,
         # Heat rejected to air ends at ambient: charged as cooling water.
-        Q_cooling_water=Q_cooling_water + Q_amb_cold,
+        Q_cooling_water=_to_ambient(cond, evap),
         Q_refrigeration=Q_refrigeration,
         machine_capital=[installed_capital(machine) for machine in components],
         penalty_weight=penalty_weight,
         args=args,
+        charge=charge,
     )
     penalty = float(cost_accounting.feasibility_penalty.to("$/y").value)
     obj = float(cost_accounting.hpr_total_annualized_cost.to("$/y").value) + penalty
@@ -872,9 +890,10 @@ def evaluate_vapour_hpr_result(
             work=float(work),
             Q_ext_heat=Q_ext_heat,
             Q_ext_cold=Q_refrigeration,
-            Q_cooling_water=Q_cooling_water + Q_amb_cold,
+            Q_cooling_water=_to_ambient(cond, evap),
             args=args,
             penalty_terms=all_penalty_terms,
+            charge=charge,
         )
     elif getattr(args, "objective", "auto") == "least_work":
         # The work alone, with the penalty in power, over the targeted duty.
@@ -882,9 +901,10 @@ def evaluate_vapour_hpr_result(
             work=float(work),
             Q_ext_heat=Q_ext_heat,
             Q_ext_cold=Q_refrigeration,
-            Q_cooling_water=Q_cooling_water + Q_amb_cold,
+            Q_cooling_water=_to_ambient(cond, evap),
             args=args,
             penalty_terms=all_penalty_terms,
+            charge=charge,
         )
         obj = (float(work) + penalty) / float(args.Q_hpr_target)
     elif getattr(args, "objective", "auto") == "payback":
@@ -919,7 +939,9 @@ def evaluate_vapour_hpr_result(
 
     return HPRBackendResult(
         obj=obj,
-        utility_tot=float(work + Q_ext_heat + Q_ext_cold + Q_amb_cold),
+        utility_tot=float(
+            work + Q_ext_heat + Q_refrigeration + _to_ambient(cond, evap)
+        ),
         w_net=float(work),
         w_hpr=work_arr,
         Q_ext_heat=Q_ext_heat,
@@ -956,14 +978,16 @@ def evaluate_vapour_hpr_result(
             work=float(work),
             Q_ext_heat=Q_ext_heat,
             # Heat rejected to air ends at ambient: counted as cooling water.
-            Q_cooling_water=Q_cooling_water + Q_amb_cold,
+            Q_cooling_water=_to_ambient(cond, evap),
             Q_refrigeration=Q_refrigeration,
             args=args,
+            charge=charge,
         ),
         feasibility_penalty=penalty,
         Q_amb_hot=Q_amb_hot,
         Q_amb_cold=Q_amb_cold,
         Q_amb_cold_condenser=cond.Q_air_sink,
+        Q_water_condenser=cond.Q_cooling_water,
         Q_air_to_air=_air_to_air(cond, evap),
         cop_h=float(cop_h),
         T_cond=state.T_cond,

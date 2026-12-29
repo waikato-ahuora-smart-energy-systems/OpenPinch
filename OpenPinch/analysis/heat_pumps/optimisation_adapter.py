@@ -42,6 +42,8 @@ from ...optimisation.models import (
     OptimisationResult,
 )
 from ...optimisation.service import run_multistart_minimisation
+from .common.air import water_sink_temperature
+from .common.bill import UtilityCharge
 from .common.bundles import (
     AIR_ON_BOTH_SIDES_REASON,
     INFEASIBLE_HEAT_PUMP_REASON,
@@ -51,6 +53,7 @@ from .common.bundles import (
     HeatPumpTargetOutputs,
     HPRBackendResult,
     MultiPeriodHPRTargetInputs,
+    electricity_basis,
     fixes_heating_load,
 )
 from .common.capital import installed_capital, installed_machine
@@ -744,15 +747,19 @@ def _kw(duty: float) -> str:
 def _no_air_hint(stage) -> str:
     """Why a refrigerator with ambient air off may find no design, or ``""``.
 
-    Its condenser can reject only to the process's heat sinks, which may
-    not take the heat its evaporators lift (review finding 75, E-HEN-14).
+    Without cooling water in the case either, its condenser can reject only
+    to the process's heat sinks, which may not take the heat its evaporators
+    lift (review finding 75, E-HEN-14).
     """
-    if getattr(stage, "is_heat_pumping", True) or getattr(
-        stage, "ambient_air_enabled", True
+    if (
+        getattr(stage, "is_heat_pumping", True)
+        or getattr(stage, "ambient_air_enabled", True)
+        or water_sink_temperature(stage) is not None
     ):
         return ""
     return (
-        " With ambient air off (HPR_AMBIENT_AIR_ENABLED False) the condenser"
+        " With ambient air off (HPR_AMBIENT_AIR_ENABLED False) and no cooling"
+        " water near ambient in the case the condenser"
         " can reject only to the process's heat sinks, which may not take the"
         " heat; turn air on or lower the load."
     )
@@ -1449,6 +1456,7 @@ def aggregate_hpr_period_results(
         "Q_amb_hot",
         "Q_amb_cold",
         "Q_amb_cold_condenser",
+        "Q_water_condenser",
         "w_hpr",
         "w_he",
         "heat_recovery",
@@ -1588,11 +1596,13 @@ def build_hpr_accounting(
     penalty_terms: object = None,
     penalise_external_cold_when_refrigerating: bool = False,
     refrigeration_allowance: float = 0.0,
+    charge: UtilityCharge | None = None,
 ) -> tuple[float, float, float, float]:
     """Standardise HPR utility, feasibility-penalty, and objective semantics.
 
     ``Q_ext_cold`` is the external cold met by refrigeration and
-    ``Q_cooling_water`` the part met by cooling water.
+    ``Q_cooling_water`` the part met by cooling water. The utilities cost their
+    ``charge``, or without one their duties at the price ratios.
     """
     # Violations are relative to the targeted duty; the dimensionless penalty
     # is priced in power-equivalent units at the targeted service's no-heat-
@@ -1625,6 +1635,11 @@ def build_hpr_accounting(
         if positive_penalty_terms.size
         else 0.0
     )
+    if charge is not None:
+        unit, electricity = electricity_basis(args)
+        utilities = 1000.0 * charge.cost / unit
+        objective = (work * electricity + utilities + penalty) / args.Q_hpr_target
+        return float(Q_ext_heat), float(Q_ext_cold), penalty, float(objective)
     objective = calc_hpr_obj(
         work=work,
         Q_ext_heat=Q_ext_heat,

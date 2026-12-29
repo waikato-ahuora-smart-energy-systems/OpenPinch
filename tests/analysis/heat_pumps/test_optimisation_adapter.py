@@ -1503,3 +1503,38 @@ def test_a_design_is_told_apart_by_the_fluids_its_stages_ran_on():
     )
 
     assert adapter._design_signature(result, args) == ((0, "WATER"), (1, "WATER"))
+
+
+def test_a_refrigerator_with_cooling_water_is_not_sent_to_ambient_air():
+    # Its condensers can reject to the case's cooling water, so air that is off
+    # does not tell why no design was found.
+    from types import SimpleNamespace
+
+    from OpenPinch.analysis.heat_pumps.common.bill import Water
+
+    args = SimpleNamespace(
+        hpr_type="Cascade vapour compression cycles",
+        is_heat_pumping=False,
+        ambient_air_enabled=False,
+        refrigerant_ls=["AMMONIA"],
+        bill=SimpleNamespace(water=Water(20.0, 25.0, 5.0)),
+    )
+    unsolved = SimpleNamespace(failure_reason="candidate infeasible")
+
+    message = adapter.no_design_message(args, [(0, unsolved)])
+
+    assert "failed to return an optimal result" in message
+    assert "HPR_AMBIENT_AIR_ENABLED" not in message
+
+
+def test_the_years_heat_to_cooling_water_is_its_periods_mean():
+    # A refrigerator that rejects 500 kW a quarter of the year and 100 kW the
+    # rest.
+    periods = {
+        name: _result(1.0).model_copy(update={"Q_water_condenser": duty})
+        for name, duty in (("summer", 500.0), ("winter", 100.0))
+    }
+
+    year, _objective = adapter.aggregate_hpr_period_results(periods, [0.25, 0.75])
+
+    assert year.Q_water_condenser == pytest.approx(200.0)

@@ -7,6 +7,7 @@ import warnings
 from collections.abc import Mapping
 from copy import copy
 from dataclasses import dataclass, replace
+from functools import partial
 from types import SimpleNamespace
 from typing import Any
 
@@ -25,7 +26,9 @@ from ...analysis.heat_exchanger_networks.reporting.ranking import (
 from ...analysis.heat_exchanger_networks.solver.arrays import heat_pump_stream_roles
 from ...analysis.heat_pumps.common.prices import drawn_emission_factor
 from ...analysis.heat_pumps.common.prices import drawn_price as _drawn_price
+from ...analysis.heat_pumps.cycles.registry import cycle_spec
 from ...analysis.heat_pumps.design_point import design_point, period_points
+from ...analysis.machine_approach import machine_multiplier
 from ...analysis.targeting.utilities import accounted_emission_factor
 from ...contracts.hpr import (
     HPRFailureSummary,
@@ -340,11 +343,11 @@ def heat_pump_design_case(
     """The case for a heat pump design at ``multiplier``.
 
     The heat pump is targeted on a copy of ``problem`` whose root zone
-    multiplier is scaled by ``multiplier``, with the heat pump's own
-    approach (``levels``' ``minimum_approach_temperature``, else
-    ``HPR_DT_CONT``) scaled alike: the contributions the design at that
-    multiplier works at. Its streams go into ``problem`` itself at the
-    unscaled approach, which the design then scales with every other
+    multiplier is scaled by ``multiplier``. The target scales the heat
+    pump's own approach (``levels``' ``minimum_approach_temperature``, else
+    ``HPR_DT_CONT``) and the air's by it, as every stream's contribution.
+    Its streams go into ``problem`` itself at the approach as given, which
+    the design at that multiplier then scales with every other
     stream's. ``duty``, ``load``, ``levels``, ``cycle_options``,
     ``search`` and ``options`` are those of
     ``target.heat_pump_and_refrigeration``: with ``duty`` "refrigeration"
@@ -367,7 +370,6 @@ def heat_pump_design_case(
     approach = levels.minimum_approach_temperature
     if approach is None:
         approach = float((options or {}).get("HPR_DT_CONT", root.config.hpr.dt_cont))
-    zone_multiplier = float(root.dt_cont_multiplier)
     scaled = _scaled(problem, multiplier)
     if len(problem.period_ids) > 1:
         # One machine over every period, as the network is one network:
@@ -382,11 +384,8 @@ def heat_pump_design_case(
         duty=duty,
         placement=placement,
         load=load,
-        levels=levels.model_copy(
-            update={
-                "minimum_approach_temperature": approach * zone_multiplier * multiplier
-            }
-        ),
+        # At its own approach: the target scales it by the copy's multiplier.
+        levels=levels.model_copy(update={"minimum_approach_temperature": approach}),
         cycle_options=cycle_options,
         search=search,
         options=options,
@@ -433,12 +432,11 @@ def heat_pump_design_case(
     # periods, of each period's.
     point = period_points(target) if target.hpr_shared_design else design_point(target)
     if placement == "utility":
-        # The heat pump's zones of the site; their writer takes the approach
-        # the root's multiplier scales to and writes it over that multiplier.
+        # The heat pump's zones of the site, at its own approach.
         case = _case_with_utility_heat_pump_zones(
             problem,
             target,
-            dt_cont=approach * zone_multiplier,
+            dt_cont=approach,
             machine=machine,
             point=point,
         )
@@ -452,23 +450,22 @@ def heat_pump_design_case(
             target,
             dt_cont=approach,
             machine=machine,
-            # The target stood the evaporator the air's own contribution
-            # under the air, which no multiplier scales; the design scales
-            # every stream's, so the air is written over the multiplier.
-            # At a multiplier of 0 no contribution survives and it is
-            # written as it is.
-            ambient_scale=(
-                1.0 / (zone_multiplier * multiplier)
-                if zone_multiplier * multiplier > 0.0
-                else 1.0
+            # The air at its contribution as given too: the design scales it
+            # as the target did.
+            dt_env_cont=float(
+                (options or {}).get("HPR_DT_ENV_CONT", root.config.hpr.dt_env_cont)
             ),
             point=point,
         )
+        case = _without_traces(case, machine)
         # A level the search left a hair off a process temperature goes on
         # it: the design at this multiplier sees the heat pump's streams
         # shifted by the approach the target stood them off by.
         case = _on_process_temperatures(
-            case, scaled, approach=approach * zone_multiplier * multiplier
+            case,
+            scaled,
+            approach=approach
+            * machine_multiplier(scaled._require_prepared_root_zone()),
         )
         # The streams the case added go with the machine, so a network of
         # the case can be solved again from the problem and itself alone.
@@ -478,6 +475,38 @@ def heat_pump_design_case(
     return HeatPumpDesignCase(
         multiplier=multiplier, target=target, case=case, record=record
     )
+
+
+_TRACE = 1e-3
+"""The duty (kW) under which a machine's stream is left out of a design case."""
+
+
+def _without_traces(case, machine: str):
+    """``case`` without the streams of ``machine`` that carry less than
+    ``_TRACE`` in every period. A search can leave a level at 19 mW beside one
+    of 582 kW: no network serves it, and the design would lose the machine."""
+    source = case.to_problem_json()
+
+    def most(stream) -> float:
+        flows = [part["heat_flow"] for part in stream.get("segments") or (stream,)]
+        heats = [np.abs(flow.get("values", flow.get("value"))) for flow in flows]
+        return float(np.max(np.sum(heats, axis=0)))
+
+    duties = {
+        stream["name"]: most(stream)
+        for stream in source["streams"]
+        if (stream.get("heat_pump") or {}).get("machine") == machine
+    }
+    traces = {name for name, duty in duties.items() if duty < _TRACE}
+    if not traces or len(traces) == len(duties):
+        return case
+    source["streams"] = [
+        stream
+        for stream in source["streams"]
+        if stream["name"] not in traces
+        or (stream.get("heat_pump") or {}).get("machine") != machine
+    ]
+    return type(case)(source, project_name=case.project_name)
 
 
 _REQUEST_KEYS = (
@@ -503,7 +532,7 @@ def heat_pump_request(heat_pump) -> dict[str, Any]:
     name the heat pump's streams and record carry.
     """
     if isinstance(heat_pump, str):
-        return {"cycle": heat_pump}
+        heat_pump = {"cycle": heat_pump}
     if not isinstance(heat_pump, Mapping):
         raise TypeError(
             "heat_pump must be a cycle name or a mapping with 'cycle' and the "
@@ -516,7 +545,11 @@ def heat_pump_request(heat_pump) -> dict[str, Any]:
             + ", ".join(_REQUEST_KEYS)
             + "."
         )
-    return {"cycle": "carnot"} | dict(heat_pump)
+    request = {"cycle": "carnot"} | dict(heat_pump)
+    # Refused here: a site design takes a refused target for a size that has no
+    # network, and leaves the machine out.
+    cycle_spec(request["cycle"]).to_configuration(request.get("cycle_options"))
+    return request
 
 
 # The shares of its full load a utility heat pump is tried at without a
@@ -644,19 +677,28 @@ def design_with_heat_pump(
                     # its variants too: none starts past it.
                     skipped += 1
                     continue
+                targeted = partial(
+                    heat_pump_design_case,
+                    problem,
+                    multiplier,
+                    load=load,
+                    levels=levels.model_copy(
+                        update={"minimum_approach_temperature": approach}
+                    ),
+                    cost_per_kw=cost_per_kw,
+                    costing=costing,
+                    placement=placement,
+                )
+                designed_as = partial(
+                    _designed,
+                    design,
+                    multiplier=multiplier,
+                    arguments=arguments,
+                    capital_budget=capital_budget,
+                    refrigeration=request.get("duty") == "refrigeration",
+                )
                 try:
-                    run = heat_pump_design_case(
-                        problem,
-                        multiplier,
-                        load=load,
-                        levels=levels.model_copy(
-                            update={"minimum_approach_temperature": approach}
-                        ),
-                        cost_per_kw=cost_per_kw,
-                        costing=costing,
-                        placement=placement,
-                        **request,
-                    )
+                    run = targeted(**request)
                     if site:
                         # The utility machine freed in site evolution (W12
                         # row 12.12).
@@ -669,14 +711,18 @@ def design_with_heat_pump(
                                 site=True,
                             )
                         ]
-                    else:
-                        designed = _designed(
-                            design,
+                    elif request.get("duty") == "refrigeration":
+                        from .refrigerator_design import designed_off_the_water
+
+                        off_the_water = asked_options | {"_without_cooling_water": True}
+                        designed = designed_off_the_water(
+                            designed_as,
                             run,
-                            multiplier,
-                            arguments=arguments,
-                            capital_budget=capital_budget,
+                            partial(targeted, **request | {"options": off_the_water}),
+                            arguments,
                         )
+                    else:
+                        designed = designed_as(run)
                 except (HPRTargetingError, WorkflowContractError, *refused) as error:
                     # No target at this multiplier and size, no network
                     # around its streams, or (on a site) a case that would
@@ -717,16 +763,39 @@ streams and its record's duties, work and costs."""
 
 def _design_or_trimmed(design, run, multiplier):
     """``(run, view)``: the design of ``run``'s case at ``multiplier``, or
-    of the case with the machine trimmed by ``HEAT_PUMP_TRIM`` when that
-    has no network."""
+    when that has no network, of the case with a refrigerator larger by the
+    trace of the cooling it left (``with_the_rest``), by that alone or else by a
+    millionth at least, or with the machine trimmed by ``HEAT_PUMP_TRIM``."""
     try:
         return run, design(run.case, multiplier)
     except WorkflowContractError:
+        if design_point(run.target).duty == "refrigeration":
+            from .refrigerator_design import with_the_rest
+
+            # A network need not show less than a millionth, and one larger by
+            # that takes more than there is where a hair less was left.
+            for least in (0.0, 1e-6):
+                whole = with_the_rest(run, multiplier, least)
+                if whole is None:
+                    break
+                try:
+                    return whole, design(whole.case, multiplier)
+                except WorkflowContractError:
+                    # Not for want of that trace: trimmed, as any machine.
+                    pass
         trimmed = _trimmed(run, 1.0 - HEAT_PUMP_TRIM)
         return trimmed, design(trimmed.case, multiplier)
 
 
-def _designed(design, run, multiplier, *, arguments, capital_budget=None):
+def _designed(
+    design,
+    run,
+    multiplier,
+    *,
+    arguments,
+    capital_budget=None,
+    refrigeration=False,
+):
     """The ``(run, view)`` pairs of ``run``'s design at ``multiplier``: its
     own, freed (``_freed``), then each network whose fit to every period
     could not keep its design approach and that the free heat pump fits by
@@ -744,6 +813,10 @@ def _designed(design, run, multiplier, *, arguments, capital_budget=None):
     first = run
     try:
         run, view = _design_or_trimmed(collecting, run, multiplier)
+        if refrigeration:
+            from .refrigerator_design import join_coolers
+
+            join_coolers(run, view, arguments)
         designed = [
             _freed(run, view, arguments=arguments, capital_budget=capital_budget)
         ]
@@ -836,10 +909,11 @@ def _freed(run, view, *, arguments, capital_budget=None, site=False):
     return freed_run, freed_view
 
 
-def _trimmed(run, scale: float):
+def _trimmed(run, scale):
     """``run`` with its machine's condenser, evaporator, ambient source and
-    ambient sink streams at ``scale`` of their duty, each period and segment alike;
-    another machine's streams are left as they are."""
+    ambient sink streams at ``scale`` of their duty, a number or one for each
+    period, each segment alike; another machine's streams are left as they are.
+    The machine is recorded and priced at the largest."""
     source = run.case.to_problem_json()
     for record in source["streams"]:
         marked = record.get("heat_pump") or {}
@@ -858,15 +932,17 @@ def _trimmed(run, scale: float):
             if flow is None:
                 continue
             part["heat_flow"] = (
-                {**flow, "values": [value * scale for value in flow["values"]]}
+                {**flow, "values": (np.asarray(flow["values"]) * scale).tolist()}
                 if "values" in flow
-                else {**flow, "value": flow["value"] * scale}
+                else {**flow, "value": flow["value"] * float(np.max(scale))}
             )
     case = type(run.case)(source, project_name=run.case.project_name)
     # The machine at its levels, smaller: its duties, work and costs scale
     # alike and its COP is unchanged.
     record = run.record.model_copy(
-        update={field: getattr(run.record, field) * scale for field in _SIZED}
+        update={
+            field: getattr(run.record, field) * float(np.max(scale)) for field in _SIZED
+        }
         | {"streams": heat_pump_stream_records(case, run.record.machine)}
     )
     return replace(run, case=case, record=record)

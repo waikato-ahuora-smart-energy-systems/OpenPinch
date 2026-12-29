@@ -276,27 +276,25 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
         "HPR heating to electricity price ratio", None,
         (
             "Price of external heating in HPR costing, as a multiple of the HPR "
-            "electricity price. Unset (the default), it is the price of the hot "
-            "utility the zone's direct integration target draws, over the "
-            "electricity price; set, it overrides that."
+            "electricity price. Unset (the default), each hot utility costs its "
+            "own price; set, all of them cost this."
         ),
     ),
     "COSTING_HPR_PRICE_RATIO_COOLING_WATER_TO_ELE": FieldText(
         "HPR cooling water to electricity price ratio", None,
         (
             "Price of cooling water in HPR costing, before carbon, as a multiple "
-            "of the HPR electricity price. Unset (the default), it is the price "
-            "of the case's cold utility that rejects heat to ambient (the one "
-            "that sets the cooling price) over the HPR electricity price; set, "
-            "it overrides that."
+            "of the HPR electricity price. Unset (the default), each cold "
+            "utility that rejects heat to ambient costs its own price; set, all "
+            "of them cost this."
         ),
     ),
     "COSTING_HPR_COOLING_WATER_EMISSION_FACTOR": FieldText(
         "HPR cooling water emission factor", "kg/kWh",
         (
             "CO2 emitted per kWh of cooling water in HPR costing. Unset (the "
-            "default), it is the factor of the case's cold utility that rejects "
-            "heat to ambient; set, it overrides that."
+            "default), each cold utility that rejects heat to ambient has its "
+            "own factor; set, all of them have this."
         ),
     ),
     "COSTING_HPR_COOLING_WATER_TEMPERATURE": FieldText(
@@ -1084,7 +1082,8 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
         "HPR contribution temperature difference", "delta_degC",
         (
             "dt_cont of the heat pump or refrigeration working fluid, used to shift the"
-            " process profiles it exchanges heat with."
+            " process profiles it exchanges heat with. The zone's dt_cont multiplier"
+            " scales it, as every stream's."
         ),
     ),
     "HPR_DT_IHX": FieldText(
@@ -1201,7 +1200,8 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
     ),
     "HPR_DT_ENV_CONT": FieldText(
         "Ambient air contribution temperature difference", "delta_degC",
-        "dt_cont of ambient air when it acts as a heat pump source or sink.",
+        "dt_cont of ambient air when it acts as a heat pump source or sink. The "
+        "zone's dt_cont multiplier scales it.",
     ),
     "HPR_MAX_MULTISTART": FieldText(
         "HPR optimiser restarts", None,
@@ -1255,7 +1255,8 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
     ),
     "ORC_DT_CONT": FieldText(
         "ORC contribution temperature difference", "delta_degC",
-        "dt_cont of the ORC working fluid against the process heat source.",
+        "dt_cont of the ORC working fluid against the process heat source. The "
+        "zone's dt_cont multiplier scales it.",
     ),
     "ORC_T_COND": FieldText(
         "ORC condensing temperature", "degC",

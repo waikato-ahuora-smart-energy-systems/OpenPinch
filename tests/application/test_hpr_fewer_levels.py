@@ -54,7 +54,8 @@ def test_a_call_without_level_counts_also_tries_fewer(tried):
     # and searches (3, 2) alone while the accessor passes nothing.
     _problem().target.carnot_heat_pump(maximum_restarts=0, maximum_evaluations=8)
 
-    assert tried == [(3, 2), (3, 1), (2, 1), (1, 1)]
+    # From the fewest levels up, so each starts from the machine before it.
+    assert tried == [(1, 1), (2, 1), (3, 1), (3, 2)]
 
 
 def test_counts_in_the_case_s_options_are_used_as_given(tried):
@@ -83,7 +84,7 @@ def test_a_given_evaporator_count_stays(tried):
     )
 
     # It searched one evaporator: (3, 1), (2, 1) and (1, 1).
-    assert tried == [(3, 2), (2, 2), (1, 2)]
+    assert tried == [(1, 2), (2, 2), (3, 2)]
 
 
 def test_a_given_condenser_count_stays(tried):
@@ -92,7 +93,7 @@ def test_a_given_condenser_count_stays(tried):
     )
 
     # It searched fewer condensers too: (2, 1) and (1, 1).
-    assert tried == [(3, 2), (3, 1)]
+    assert tried == [(3, 1), (3, 2)]
 
 
 def test_a_parallel_cycle_that_finds_a_machine_tries_no_fewer(tried):
@@ -242,6 +243,32 @@ def test_a_machine_outside_its_limits_does_not_win_on_its_cost(monkeypatch):
     )
 
     assert target.hpr_details.obj == 0.5
+
+
+def test_each_larger_cascade_starts_from_the_cheapest_smaller_machine(monkeypatch):
+    # With three condensers basic_pinch's refrigerator stopped at 25.77 $/h,
+    # dearer than the 25.69 of two, and at (3, 2) at 28.87: started from the
+    # smaller machine each reaches 25.11.
+    costs = {(1, 1): 0.33, (2, 1): 0.35, (3, 1): 0.32, (3, 2): 0.34}
+    starts = {}
+    placement_handler = service._placement_handler
+
+    def priced(hpr_type):
+        place = placement_handler(hpr_type)
+
+        def search(args):
+            count = (args.n_cond, args.n_evap)
+            fewer = args.fewer_levels
+            starts[count] = None if fewer is None else float(fewer.obj)
+            return place(args).with_updates(obj=costs[count])
+
+        return search
+
+    monkeypatch.setattr(service, "_placement_handler", priced)
+
+    _problem().target.carnot_heat_pump(maximum_restarts=0, maximum_evaluations=8)
+
+    assert starts == {(1, 1): None, (2, 1): 0.33, (3, 1): 0.33, (3, 2): 0.32}
 
 
 def test_any_search_stopped_by_its_budget_is_reported(monkeypatch):

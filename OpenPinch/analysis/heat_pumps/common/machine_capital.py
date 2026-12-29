@@ -28,7 +28,11 @@ from ....domain.configuration import tol
 from ....domain.stream_collection import StreamCollection
 from ...targeting.temperature_driving_force import get_temperature_driving_forces
 from ..cycles.linear_segments import LinearSegments
-from .air import ambient_sink_temperature, ambient_source_temperature
+from .air import (
+    ambient_sink_temperature,
+    ambient_source_temperature,
+    water_sink_temperature,
+)
 from .bundles import HeatPumpTargetInputs
 from .capital import CompressorDuty, MachineComponents, matched_area
 
@@ -53,12 +57,14 @@ def process_side_areas(
     *,
     condensing_temperatures: Sequence[float],
     air_duties: tuple[float, float] = (0.0, 0.0),
+    water_duty: float = 0.0,
     wrong_side_duties: tuple[float, float] = (0.0, 0.0),
 ) -> tuple[float, float, float, float]:
     """Return the condenser, evaporator, air cooler and air heater areas (m2).
 
     ``air_duties`` are the condenser heat (kW) rejected to air and the
-    evaporator heat drawn from air. ``wrong_side_duties`` are the condenser
+    evaporator heat drawn from air; ``water_duty`` is the condenser heat
+    rejected to the case's cooling water. ``wrong_side_duties`` are the condenser
     heat below the process sink and the evaporator heat above the process
     source. The rest is exchanged with the process.
     """
@@ -89,6 +95,9 @@ def process_side_areas(
         # From the cold end: the wrong-side heat, the air's, then the process's.
         Q_wrong = min(Q_below_sink, total)
         Q_air = min(Q_air_cooling, total - Q_wrong)
+        # Water takes what is hot enough for it, and air the colder rest.
+        Q_water = min(max(float(water_duty), 0.0), total - Q_wrong - Q_air)
+        Q_out = Q_air + Q_water
         T_sink, H_sink = _trim(
             np.asarray(args.T_cold, float),
             np.asarray(args.H_cold, float) - float(np.asarray(args.H_cold)[-1]),
@@ -100,13 +109,16 @@ def process_side_areas(
         # Where the machine also warms a process colder than the air, the air
         # takes the coldest condensing heat that the cascade lets it take,
         # its standoff above it (C-05); it is sized against the air itself.
-        T_to_air = ambient_sink_temperature(args)
+        T_to_air = min(
+            ambient_sink_temperature(args) if Q_air > tol else np.inf,
+            water_sink_temperature(args) if Q_water > tol else np.inf,
+        )
         to_air = float(np.interp(T_to_air, T_hp[::-1], H_hp[::-1]))
-        if Q_air > tol and Q_wrong < to_air <= total - Q_air + tol:
-            air_from = min(to_air, total - Q_air)
-        if is_process_duty(total - Q_wrong - Q_air, total):
+        if Q_out > tol and Q_wrong < to_air <= total - Q_out + tol:
+            air_from = min(to_air, total - Q_out)
+        if is_process_duty(total - Q_wrong - Q_out, total):
             condenser = _closest_area(
-                _without((T_hp, H_hp), Q_wrong, air_from, air_from + Q_air, total),
+                _without((T_hp, H_hp), Q_wrong, air_from, air_from + Q_out, total),
                 (T_sink, H_sink),
                 heat_pump_is_hot=True,
                 extra_dt=extra_dt,
@@ -119,6 +131,16 @@ def process_side_areas(
                 np.array([Q_air, 0.0]),
                 extra_dt=0.0,
                 heat_transfer_coefficient=with_air(condenser_u),
+            )
+        if Q_water > tol:
+            water = args.bill.water
+            ends = sorted((water.supply, water.target), reverse=True)
+            air_cooler += matched_area(
+                *_window(T_hp, H_hp, air_from + Q_air, air_from + Q_out),
+                np.array(ends),
+                np.array([Q_water, 0.0]),
+                extra_dt=0.0,
+                heat_transfer_coefficient=condenser_u,
             )
 
     evaporator = air_heater = 0.0

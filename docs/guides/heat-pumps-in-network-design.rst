@@ -36,19 +36,20 @@ plus:
 - one hot stream per condenser and one cold stream per evaporator of the
   target, with their segments when the cycle has them (a vapour compression
   condenser desuperheats, condenses and subcools);
-- ``dt_cont`` equal to ``HPR_DT_CONT`` on each, the approach the target
-  assumed between the heat pump and the process (the value that solve used:
-  a ``minimum_approach_temperature`` given to the target is kept), so
-  direct heat integration
-  targeting of ``with_pump`` gives the heat pump target's hot utility and
-  the process cooling less the evaporator duty;
+- ``dt_cont`` equal to ``HPR_DT_CONT`` on each, the value that solve used (a
+  ``minimum_approach_temperature`` given to the target is kept). The zone's
+  dt_cont multiplier scales it, as it did for the target, so direct heat
+  integration targeting of ``with_pump`` gives the heat pump target's hot
+  utility and the process cooling less the evaporator duty;
 - the air an evaporator draws on, when the process has too little heat
   below the pinch, as a hot stream at ambient temperature with
   ``HPR_DT_ENV_CONT``. The air a condenser rejects heat to is not added:
   the case's cold utility takes that heat;
 - for a refrigeration target, the heat its condensers reject to air
   (``Q_amb_cold_condenser``) as a cold stream at ambient temperature, the
-  machine's ``ambient_sink``: it meets the machine's condensers only;
+  machine's ``ambient_sink``: it meets the machine's condensers only. The heat
+  they reject to cooling water needs no stream: the case's cold utilities take
+  it;
 - a mark on each added stream, ``heat_pump: {"machine": "HP", "role":
   "condenser"}`` (or ``"evaporator"``, ``"ambient_source"``,
   ``"ambient_sink"``), with the machine's ``duty`` (``"heat_pump"`` or
@@ -106,9 +107,24 @@ and a target ends its streams inside those bands. A level serves a stream
 whole or not at all, so a condenser inside the band of a level that takes
 heat is moved up to the band's top and an evaporator inside the band of a
 level that gives heat down to its bottom. The move is at most the band's
-width. Where the site has a dt_cont multiplier the new zones inherit it, and
-the streams are written with ``HPR_DT_CONT`` over the multiplier, so they
-stand off the levels as the target put them.
+width. Where the site has a dt_cont multiplier the new zones inherit it, so
+it scales the ``HPR_DT_CONT`` the streams are written with as it did for the
+target, and they stand off the levels as the target put them.
+
+Hot oil, hot water and other utilities that run over a range of temperatures
+are different. A condenser part way along hot oil at 165 to 95 degC serves only
+the colder part of it. The target takes what the machine leaves as spread evenly
+over the oil's range. A process that runs close beside the oil, such as a dryer
+from 80 to 150 degC, may not be able to use it all, and then needs a hotter and
+dearer utility for the rest, so the target can cost too little. It warns where a
+level of the machine ends inside such a range and the processes want more heat
+beyond that level than the utilities it buys reach there. Where no other utility
+reaches beyond the oil, or those that do are limited, the rest can fall to the
+default utility.
+
+A target can also cost too much on a site where several utilities have a
+``maximum_heat_flow``. It warns where the machine takes over heat of a limited
+utility while a dearer one, bought in its place, still serves.
 
 The new case is checked before it is returned. It is refused when it would
 not target as the heat pump did: when a level the heat pump delivers into
@@ -178,14 +194,16 @@ given number of levels or a refrigerator
                 "levels": {"condensers": 1, "evaporators": 1}}
 
 At each multiplier the heat pump is targeted afresh, with every
-contribution (``HPR_DT_CONT`` included) at that multiplier, because a
+contribution (``HPR_DT_CONT`` and ``HPR_DT_ENV_CONT`` included) at that
+multiplier, because a
 design at 0.75 sees every stream at 0.75 of its contribution and a heat
 pump targeted at 1.0 would sit at the wrong levels there.
 
 The target is priced as the networks are ranked: heat and cooling at the
 utilities the direct integration target draws (the Total Site target, for a
 heat pump on a site's utilities), weighted by their duties, over
-``COSTING_HPR_ELE_PRICE``, as a heat pump target draws its heat price.
+``COSTING_HPR_ELE_PRICE``. These are one price a side; a heat pump target
+bills each level at its own (:doc:`heat-pump-workflows`).
 A heat pump that cannot
 beat the steam it saves at the steam's own price is not designed at all.
 To size it on other prices, set ``COSTING_HPR_PRICE_RATIO_HEAT_TO_ELE``
@@ -336,6 +354,12 @@ applied to the designed networks, not inside the design models, so with a
 low cap a size can lose every network; on the basic pinch sample the
 heuristic's networks put one or two exchangers on each heat pump stream,
 and a cap of 1 keeps those with one.
+
+Coolers one after another on one utility on a refrigerator's condenser are one
+exchanger, in the network and for the cap. A refrigerator that loses every
+network, to the cap or because none could be designed, is targeted once more
+with no heat to cooling water. That machine is smaller, a warning gives both
+sizes, and it is ranked if its networks are within the cap.
 
 Freeing the heat pump in network evolution
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

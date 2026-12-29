@@ -1,11 +1,10 @@
-"""The retrofit case keeps the heat pump's approach under a multiplier.
+"""The retrofit case's heat pump takes the zone's multiplier once.
 
-The as-piped target stands the heat pump ``HPR_DT_CONT`` off the
-coolers and heaters as given; only the process streams' contributions
-carry the zone's dt_cont multiplier. The case's streams inherit the
-multiplier, so they are written with ``HPR_DT_CONT`` over it: at a
-multiplier of 2 and ``HPR_DT_CONT`` of 1 K, 0.5 K, which the zone scales
-back to 1 K.
+The as-piped target stands the heat pump ``HPR_DT_CONT`` times the zone's
+dt_cont multiplier off the coolers and heaters, as every stream's
+contribution (C-08, review of 0.13.0). The case's streams inherit the
+multiplier, so they are written with ``HPR_DT_CONT`` itself, and the air
+with ``HPR_DT_ENV_CONT``, whatever the multiplier.
 """
 
 from __future__ import annotations
@@ -32,7 +31,7 @@ def _stream(name: str, supply: float, target: float, duty: float) -> Stream:
     )
 
 
-def test_the_heat_pump_streams_carry_hpr_dt_cont_over_the_multiplier():
+def test_the_heat_pump_streams_carry_hpr_dt_cont_as_given():
     problem = levels_problem()
     problem.set_dt_cont_multiplier(2.0)
     solved = SimpleNamespace(
@@ -50,19 +49,19 @@ def test_the_heat_pump_streams_carry_hpr_dt_cont_over_the_multiplier():
     }
     approach = float(problem._require_prepared_root_zone().config.hpr.dt_cont)
     assert written == {
-        "HP_H1": pytest.approx(approach / 2.0),
-        "HP_C1": pytest.approx(approach / 2.0),
+        "HP_H1": pytest.approx(approach),
+        "HP_C1": pytest.approx(approach),
     }
 
 
-def test_the_air_carries_its_own_contribution_over_the_multiplier():
-    # The target stood the air its own contribution (here 4 K) off the
-    # evaporators as given; written at 4 K, the zone scaled it to 8 K.
+def test_the_air_carries_hpr_dt_env_cont_as_given():
+    # The target's air carries its contribution scaled, twice 10 K; the zone
+    # scales what is written.
     problem = levels_problem()
     problem.set_dt_cont_multiplier(2.0)
     ambient = StreamCollection()
     air = _stream("AIR_H1", 15.0, 14.99, 50.0)
-    air.delta_t_contribution = 4.0
+    air.delta_t_contribution = 20.0
     ambient.add(air)
     solved = SimpleNamespace(
         hpr_hot_streams={"a": _stream("HP_H1", 110.0, 109.99, 120.0)},
@@ -76,18 +75,18 @@ def test_the_air_carries_its_own_contribution_over_the_multiplier():
         record["name"]: record["dt_cont"]["value"]
         for record in case.to_problem_json()["streams"]
     }
-    assert written["AIR_H1"] == pytest.approx(2.0)
+    assert written["AIR_H1"] == pytest.approx(10.0)
 
 
 def test_the_streams_take_the_multiplier_of_the_zone_they_join():
     # The site's multiplier is 2 but its process zone, which the streams
-    # join, sets 1: they are written as given, not over the site's 2.
+    # join, sets 1: so did their target, and they are written as given.
     problem = levels_problem()
     problem.set_dt_cont_multiplier(2.0)
     problem.set_dt_cont_multiplier(1.0, zone_name="P")
     ambient = StreamCollection()
     air = _stream("AIR_H1", 15.0, 14.99, 50.0)
-    air.delta_t_contribution = 4.0
+    air.delta_t_contribution = 10.0
     ambient.add(air)
     solved = SimpleNamespace(
         hpr_hot_streams={"a": _stream("HP_H1", 110.0, 109.99, 120.0)},
@@ -102,5 +101,5 @@ def test_the_streams_take_the_multiplier_of_the_zone_they_join():
         for record in case.to_problem_json()["streams"]
     }
     approach = float(problem._require_prepared_root_zone().config.hpr.dt_cont)
-    assert written["AIR_H1"] == pytest.approx(4.0)
+    assert written["AIR_H1"] == pytest.approx(10.0)
     assert written["HP_H1"] == pytest.approx(approach)

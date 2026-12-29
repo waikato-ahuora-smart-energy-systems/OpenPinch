@@ -70,7 +70,6 @@ def _exercise_tespy_public_target_and_map() -> None:
             evaporators=1,
             refrigerants=["ammonia"],
             initialize_from_carnot=False,
-            allow_integrated_expander=False,
             load_fraction=0.25,
             maximum_restarts=1,
         )

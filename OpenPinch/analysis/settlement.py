@@ -12,7 +12,36 @@ import numpy as np
 from scipy.linalg import block_diag
 from scipy.optimize import linprog
 
-__all__ = ["Demand", "Main", "least_cost", "least_site_cost", "net_heat"]
+from ..domain.configuration import tol
+
+__all__ = [
+    "Demand",
+    "Main",
+    "Side",
+    "cheapest_first",
+    "given_on_the_pinch_side",
+    "least_cost",
+    "least_site_cost",
+    "net_heat",
+    "over_their_ranges",
+    "refined",
+]
+
+
+def cheapest_first(demand: Demand, order, limits) -> np.ndarray:
+    """The duty (kW) of each utility where those of ``order`` take, one after
+    the other, the most that ``demand`` and their ``limits`` (kW) leave them."""
+    duties = np.zeros(len(demand.given))
+    room, total = demand.room, demand.total
+    for i in order:
+        given = demand.given[i]
+        held = given > 0.0
+        most = np.min(room[held] / given[held], initial=min(total, limits[i]))
+        # Rounding is no duty, and would use up what a dearer one needs.
+        duties[i] = most if most > tol else 0.0
+        room = room - duties[i] * given
+        total -= duties[i]
+    return duties
 
 
 class Demand(NamedTuple):
@@ -34,6 +63,234 @@ class Main(NamedTuple):
     cost: float
     limit: float
     default: bool = False
+
+
+class Side(NamedTuple):
+    """The utilities that serve one side of a target: each one's ``pieces``
+    ``(end, end, share of its heat)``, the ``order`` they serve in, their
+    ``limits`` (kW, infinite without one), those that are ``chillers``, and the
+    ``costs`` a programme weighs them at, or None where they go by temperature."""
+
+    is_hot: bool
+    pieces: list[tuple[tuple[float, float, float], ...]]
+    order: list[int]
+    limits: np.ndarray
+    chillers: np.ndarray
+    costs: np.ndarray | None
+
+    def duties(self, temperatures, demand) -> np.ndarray:
+        """The duty (kW) of each utility on a ``demand`` that adds up from the
+        pinch along the falling ``temperatures``.
+
+        A chiller beside a limited cooler gets what no cooler could take if none
+        had a limit: a cooler at its limit leaves the rest to the other coolers
+        and the default CU (the user, 2026-12-27)."""
+        ends = [end for each in self.pieces for piece in each for end in piece[:2]]
+        temperatures, demand = refined(temperatures, demand, ends)
+        total = float(demand[0] if self.is_hot else demand[-1])
+        given = [
+            given_on_the_pinch_side(temperatures, each, self.is_hot, 1.0)
+            for each in self.pieces
+        ]
+        side = Demand(np.array(given), demand, total)
+        limits = np.where(self.chillers, self.limits, np.inf)
+        if self.chillers.any() and (limits != self.limits).any():
+            needed = self._least(side, limits)
+            limits = np.where(self.chillers, needed, self.limits)
+        else:
+            limits = self.limits
+        return self._least(side, limits)
+
+    def _least(self, demand: Demand, limits) -> np.ndarray:
+        duties = cheapest_first(demand, self.order, limits)
+        if self.costs is None:
+            return duties
+        return cheaper_where_one_slopes(duties, demand, self.costs, limits)
+
+
+def cheaper_where_one_slopes(
+    served: np.ndarray, side: Demand, costs, limits
+) -> np.ndarray:
+    """The duties ``served``, or those of least cost where they cost less or
+    serve more.
+
+    Serving the cheapest utility first costs the least unless one that slopes
+    is held somewhere along its range (``given``, the share of each utility's
+    heat on the pinch side of each temperature, is neither none nor all of it
+    where no demand is left): it then uses up driving force that a dearer
+    utility needs.
+    """
+    given, demand = side.given, side.room
+    total = float(demand.max())
+    slight = 1e-6 * max(total, 1.0)
+    # A share this small is none here: a machine that ends a hair off a utility's
+    # end leaves a trace of demand there, which bars no utility from serving. Where
+    # a utility is held it still counts: a hair holds it as any row does.
+    free = ~(given[:, demand <= slight] > 1e-4).any(axis=1)
+    held = (demand > slight) & (demand - served @ given <= slight)
+    along = given[free][:, held]
+    if not ((along > 1e-9) & (along < 1.0 - 1e-9)).any():
+        return served
+    largest = float(np.abs(costs).max())
+    spent = costs @ served + 10.0 * largest * max(total - served.sum(), 0.0)
+    # A search asks this of every candidate, so the programme is only for those
+    # where it could cost less.
+    if _least_possible(side, costs, limits) >= spent - slight * largest:
+        return served
+    best = least_cost([side], costs, limits)
+    if best is None:
+        return served
+    return best if costs @ best < spent - slight * largest else served
+
+
+def _least_possible(side: Demand, costs, limits) -> float:
+    """What no settlement costs less than: the cheapest utility gives all it
+    could with none beside it, and the next by cost all the rest."""
+    cheapest = int(np.argmin(costs))
+    most = float(cheapest_first(side, [cheapest], limits)[cheapest])
+    rest = float(np.min(np.delete(costs, cheapest), initial=np.inf))
+    left = side.total - most
+    return costs[cheapest] * most + (rest * left if left > 0.0 else 0.0)
+
+
+def refined(T_segment, H_segment, temperatures):
+    """``T_segment`` (descending) with each of ``temperatures`` strictly
+    inside it inserted, and ``H_segment`` read straight between rows."""
+    T = np.asarray(T_segment, dtype=float)
+    H = np.asarray(H_segment, dtype=float)
+    if T.size < 2:
+        return T, H
+    ends = np.asarray(temperatures, dtype=float)
+    ends = ends[(ends > T.min() + tol) & (ends < T.max() - tol)]
+    ends = ends[np.abs(T[:, None] - ends).min(axis=0) > tol]
+    if not ends.size:
+        return T, H
+    refined = np.unique(np.concatenate([T, ends]))[::-1]
+    # np.interp needs ascending abscissae; the rows are kept as they were.
+    heat = np.interp(refined, T[::-1], H[::-1])
+    return refined, heat
+
+
+def _at_the_rows(temperatures: np.ndarray, pieces) -> list[tuple]:
+    """``pieces`` ``(end, end, kW or share)`` with each end that lies within
+    ``tol`` of one of the ``temperatures`` at it: a table rounds its rows, and
+    0.01 K holds enough heat for that to show."""
+
+    def at(end: float) -> float:
+        row = temperatures[np.argmin(np.abs(temperatures - end))]
+        return float(row) if abs(row - end) <= tol else end
+
+    return [(at(first), at(second), heat) for first, second, heat in pieces]
+
+
+def over_their_ranges(
+    temperatures, demand, uses, *, is_hot: bool, settled=None, order=()
+):
+    """The ``demand`` on a site's mains, which adds up from the pinch along the
+    falling ``temperatures``, with what a machine leaves inside the range of a
+    main spread evenly over that range.
+
+    That heat is the main's own to serve, and a main serves its range evenly:
+    read where the machine stopped, all of it lies at one end, which the main
+    could not reach. ``uses`` holds each main's pieces ``(high, low, kW)`` with
+    no machine. Mains that overlap share what is left there as they did before,
+    and demand outside every range stays where it is. ``settled`` holds the
+    pieces at the duties that the mains' limits leave them with no machine, for
+    what is left beyond a limit (``_from_the_limited``), and ``order`` the order
+    they serve in. Returns the falling temperatures, with the ends of the ranges
+    among them, and the demand there.
+    """
+    ends = [end for pieces in uses for piece in pieces for end in piece[:2]]
+    grid, demand = refined(temperatures, demand, ends)
+    left, used = np.abs(np.diff(demand)), _over_the_grid(grid, uses)
+    before, whole = used.sum(axis=0), used.sum(axis=1)
+    share = np.divide(left, before, out=np.zeros(len(left)), where=before > 0.0)
+    kept = np.divide(used @ share, whole, out=np.zeros(len(whole)), where=whole > 0.0)
+    left = np.where(before > 0.0, kept @ used, left)
+    if settled is not None:
+        bought = _over_the_grid(grid, settled)
+        left = left + _from_the_limited(kept, used, bought, order, is_hot=is_hot)
+    if is_hot:
+        return grid, demand[-1] + np.append(np.cumsum(left[::-1])[::-1], 0.0)
+    return grid, demand[0] + np.insert(np.cumsum(left), 0, 0.0)
+
+
+def _over_the_grid(grid: np.ndarray, uses) -> np.ndarray:
+    """The heat (kW) of each of ``uses`` between the rows of ``grid``."""
+    width, middle = -np.diff(grid), (grid[:-1] + grid[1:]) / 2.0
+    used = np.zeros((len(uses), len(width)))
+    for own, pieces in zip(used, uses, strict=True):
+        for high, low, heat in _at_the_rows(grid, pieces):
+            if high - low > tol:
+                within = (middle < high) & (middle > low)
+                own += np.where(within, width * heat / (high - low), 0.0)
+    return used
+
+
+def _from_the_limited(kept, used, bought, order, *, is_hot: bool) -> np.ndarray:
+    """The change (kW) between the rows where what a machine leaves of a main
+    beyond its limit goes to the mains that stand in for it.
+
+    ``used`` is what the processes want of each main, of which ``kept`` is left,
+    and ``bought`` what the limits let them have. The mains stand in by
+    ``order``, each up to what is bought of it. One can serve that heat where it
+    lies if it gives none nearer the pinch. Hot oil that returns colder than
+    limited steam does, and the processes take its heat over its own range: it
+    stands in for no more than it does with no machine (``_standing_in``)."""
+    wanted, most = used.sum(axis=1), bought.sum(axis=1)
+    over = np.maximum(kept * wanted - most, 0.0)
+    room = np.maximum(most - kept * wanted, 0.0)
+    moved = np.zeros(used.shape[1])
+    if not (over > tol).any():
+        return moved
+    from_the_pinch = slice(None, None, -1 if is_hot else 1)
+    plan = _standing_in(used[:, from_the_pinch], bought[:, from_the_pinch])
+    for limited in np.flatnonzero(over > tol):
+        for main in np.asarray(order)[most[order] > 0.0]:
+            change = bought[main] / most[main] - used[limited] / wanted[limited]
+            nearer = (np.cumsum(change[from_the_pinch]) > 1e-9).any()
+            reach = plan[limited, main] if nearer else np.inf
+            part = min(over[limited], room[main], reach)
+            over[limited], room[main] = over[limited] - part, room[main] - part
+            if nearer:
+                moved += part * change
+    return moved
+
+
+def _standing_in(used, bought) -> np.ndarray:
+    """How much (kW) each main stands in for each other with no machine: what is
+    ``bought`` of it over what is ``used`` for what is wanted of the other beyond
+    its limit, the nearest to the pinch for the nearest. The rows run from the
+    pinch."""
+    beyond = used.sum(axis=1) - bought.sum(axis=1)
+    plan, left = np.zeros((len(beyond), len(beyond))), np.abs(beyond)
+    given = np.where(beyond[:, None] > 0.0, used, bought)
+    middle = given @ np.arange(used.shape[1]) / np.maximum(given.sum(axis=1), tol)
+    nearest = np.argsort(middle, kind="stable")
+    for limited in nearest[beyond[nearest] > 0.0]:
+        for main in nearest[beyond[nearest] < 0.0]:
+            plan[limited, main] = min(left[limited], left[main])
+            left[[limited, main]] -= plan[limited, main]
+    return plan
+
+
+def given_on_the_pinch_side(
+    temperatures: np.ndarray, pieces, is_hot: bool, span: float
+) -> np.ndarray:
+    """The share of a utility's heat its ``pieces`` give on the pinch side of
+    each temperature, times ``span``: for one piece over ``span``, the
+    temperature difference to its pinch end."""
+    given = np.zeros(len(temperatures))
+    for first, second, share in _at_the_rows(temperatures, pieces):
+        low, high = min(first, second), max(first, second)
+        reach = temperatures - low if is_hot else high - temperatures
+        reach = np.where(reach > tol, reach, 0.0)
+        if high - low > tol:
+            reach = np.where(reach < high - low - tol, reach, high - low)
+            given += reach * (share * (span / (high - low)))
+        else:
+            given += np.where(reach > tol, share * span, 0.0)
+    return given
 
 
 def net_heat(uses, raises) -> tuple[np.ndarray, np.ndarray, np.ndarray]:

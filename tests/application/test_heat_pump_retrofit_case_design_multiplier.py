@@ -1,12 +1,12 @@
-"""The retrofit's heat pump case keeps the heat pump's approach under the
-multiplier of a designed existing network.
+"""The retrofit's heat pump case takes the multiplier of a designed existing
+network once.
 
 A retrofit of a network designed at a dt_cont multiplier builds its model
 with every stream's contribution at that multiplier. The as-piped target
-stood the heat pump ``HPR_DT_CONT`` off the coolers and heaters as given,
-so the case's heat pump streams are written with ``HPR_DT_CONT`` over the
-multiplier: at 1.5 and ``HPR_DT_CONT`` of 1 K, 0.667 K, which the model
-scales back to 1 K.
+stood the heat pump ``HPR_DT_CONT`` times it off the coolers and heaters,
+so the case's heat pump streams are written with ``HPR_DT_CONT`` itself,
+which the model scales as it does the process streams' (C-08, review of
+0.13.0).
 """
 
 from __future__ import annotations
@@ -37,7 +37,7 @@ def _stream(name: str, supply: float, target: float, duty: float) -> Stream:
     )
 
 
-def test_the_heat_pump_streams_carry_hpr_dt_cont_over_the_networks_multiplier(
+def test_the_heat_pump_streams_carry_hpr_dt_cont_as_given(
     monkeypatch,
 ):
     problem = levels_problem()
@@ -80,6 +80,6 @@ def test_the_heat_pump_streams_carry_hpr_dt_cont_over_the_networks_multiplier(
     }
     approach = float(problem._require_prepared_root_zone().config.hpr.dt_cont)
     assert written == {
-        "HP_H1": pytest.approx(approach / 1.5),
-        "HP_C1": pytest.approx(approach / 1.5),
+        "HP_H1": pytest.approx(approach),
+        "HP_C1": pytest.approx(approach),
     }

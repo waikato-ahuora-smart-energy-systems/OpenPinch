@@ -127,7 +127,7 @@ HPR_LOAD_DUTY,hpr,guide,guides/heat-pump-workflows.rst
 HPR_LOAD_PERIOD_VALUES,hpr,guide,guides/heat-pump-workflows.rst
 HPR_MULTIPERIOD_OPTIMIZATION_ENABLED,hpr,notebook,10_multiperiod_heat_pumps.ipynb
 HPR_ENFORCE_HEATING_DUTY,hpr,guide,fundamentals/heat-pump-and-refrigeration-methods.rst
-HPR_OBJECTIVE,hpr,notebook,23_prices_objectives_and_carbon.ipynb
+HPR_OBJECTIVE,hpr,notebook,09_vapour_compression.ipynb
 HPR_CAPITAL_BUDGET,hpr,notebook,23_prices_objectives_and_carbon.ipynb
 HPR_TURNDOWN_DUTY,hpr,guide,guides/heat-pump-workflows.rst
 HPR_TURNDOWN_PRESSURE_RATIO,hpr,guide,guides/heat-pump-workflows.rst
@@ -163,7 +163,7 @@ HPR_MAX_DISCHARGE_PRESSURE,hpr,guide,fundamentals/heat-pump-and-refrigeration-me
 HPR_MAX_DISCHARGE_PRESSURE_CO2,hpr,guide,fundamentals/heat-pump-and-refrigeration-methods.rst
 HPR_MIN_STAGE_LIFT,hpr,guide,guides/heat-pumps-in-network-design.rst
 HPR_MIN_MVR_STAGE_LIFT,hpr,guide,fundamentals/heat-pump-and-refrigeration-methods.rst
-HPR_MAX_CARNOT_LIFT,hpr,notebook,08_carnot_heat_pump_and_refrigeration.ipynb
+HPR_MAX_CARNOT_LIFT,hpr,guide,guides/heat-pumps-in-network-design.rst
 HPR_SCREEN_MIN_SUCTION_PRESSURE,hpr,guide,fundamentals/heat-pump-and-refrigeration-methods.rst
 HPR_SCREEN_CRITICAL_MARGIN,hpr,guide,fundamentals/heat-pump-and-refrigeration-methods.rst
 HPR_SCREEN_MAX_STAGE_LIFT,hpr,guide,fundamentals/heat-pump-and-refrigeration-methods.rst
@@ -177,7 +177,7 @@ HPR_INITIALISE_SIMULATED_CYCLE,hpr,guide,guides/heat-pump-workflows.rst
 ORC_MODEL,orc,internal,
 ORC_N_STAGES,orc,guide,guides/organic-rankine-cycles.rst
 ORC_ETA_II_CARNOT,orc,guide,guides/organic-rankine-cycles.rst
-ORC_DT_CONT,orc,guide,guides/organic-rankine-cycles.rst
+ORC_DT_CONT,orc,guide,guides/heat-pump-workflows.rst
 ORC_T_COND,orc,guide,guides/organic-rankine-cycles.rst
 ORC_MIN_LIFT,orc,guide,guides/organic-rankine-cycles.rst
 ORC_LOAD_FRACTION,orc,guide,guides/organic-rankine-cycles.rst

@@ -189,6 +189,21 @@ def test_the_process_streams_approach_widens_every_interval():
     assert area == pytest.approx(100e3 / (2000.0 * 20.0 / np.log(32.0 / 12.0)))
 
 
+def test_curves_that_carry_no_heat_need_no_area():
+    # A machine rejected 1.0000004e-6 kW to air, a hair over the heat that
+    # counts as none, and its target failed on an empty list of intervals.
+    area = matched_area(
+        T_hot=np.array([155.9, 155.9]),
+        H_hot=np.array([1.0e-6, 0.0]),
+        T_cold=np.array([15.0, 15.0]),
+        H_cold=np.array([1.0e-6, 0.0]),
+        extra_dt=0.0,
+        heat_transfer_coefficient=_uniform(2000.0),
+    )
+
+    assert area == 0.0
+
+
 def test_touching_curves_need_an_infinite_area():
     area = matched_area(
         T_hot=np.array([80.0, 80.0]),
@@ -990,3 +1005,30 @@ def test_air_beside_the_process_stands_off_it_by_its_own_contribution():
     )
 
     assert heating_allowance(args) == pytest.approx(20.0)
+
+
+def test_a_water_cooled_condenser_is_sized_against_the_water():
+    # Of 150 kW condensed at 80 C the process takes 100 kW, from 50 to 70 C, and
+    # the case's cooling water 50 kW, from 25 to 30 C at its own temperatures. A
+    # plate exchanger passes it at the condensing side's coefficient.
+    from types import SimpleNamespace
+
+    from OpenPinch.analysis.heat_pumps.common.bill import Water
+
+    args = _air_args(
+        is_heat_pumping=False,
+        bill=SimpleNamespace(water=Water(25.0, 30.0, 5.0)),
+        T_cold=np.array([70.0, 50.0]),
+        H_cold=np.array([100.0, 0.0]),
+    )
+
+    condenser, _, cooler, _ = process_side_areas(
+        _condenser_stream(80.0, 79.99, 150.0),
+        args,
+        condensing_temperatures=[80.0],
+        water_duty=50.0,
+    )
+
+    assert condenser == pytest.approx(100e3 / (2000.0 * 20.0 / np.log(3.0)), rel=1e-3)
+    lmtd = 5.0 / np.log(55.0 / 50.0)
+    assert cooler == pytest.approx(50e3 / (2000.0 * lmtd), rel=1e-3)

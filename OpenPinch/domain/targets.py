@@ -362,6 +362,15 @@ class IndirectIntegrationTarget(GraphBackedTarget, UtilitySummaryTarget):
     # negative when it saves CO2) against no turbine (``analysis/power``).
     power_value_change: Any = None
     power_emissions_change: Any = None
+    # The (hot, cold) utilities at what the site would take of each with no
+    # limit on any (``wanted_of_the_mains``).
+    _wanted: Any = PrivateAttr(default=None)
+    # Those utilities of each side that its limits would settle otherwise from,
+    # so that ``_wanted`` holds what the side buys instead, else None.
+    _unlimited: Any = PrivateAttr(default=(None, None))
+    # The shifted temperatures of each process, the heat (kW) it wants below and
+    # offers above each of them, and its (hot, cold) utilities by temperature.
+    _processes: Any = PrivateAttr(default=())
 
 
 class EnergyTransferTarget(GraphBackedTarget, UtilitySummaryTarget):

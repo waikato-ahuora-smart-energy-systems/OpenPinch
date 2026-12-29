@@ -76,13 +76,16 @@ def test_standard_problem_hpr_service_is_bounded_and_robust(
     outcome = classify_hpr_outcome(target=target, error=error)
     after = snapshot_problem_state(problem)
     assert_atomic_outcome(before, after, outcome)
-    assert len(observations) <= maximum_search_observations, (
+    # The limits are a search's: one for a refrigerator that pays, and where
+    # none does another for the cheapest that serves the load it was asked for.
+    searches = 2 if "refrigeration" in assignment.profile.service_name else 1
+    assert len(observations) <= searches * maximum_search_observations, (
         f"{assignment.parameter_id} exceeded its public search observation bound"
     )
     selected_observations = profile_search_observations(
         observations, assignment.profile
     )
-    assert len(selected_observations) <= maximum_evaluations
+    assert len(selected_observations) <= searches * maximum_evaluations
 
     if outcome.kind is HPROutcomeKind.SOLVED:
         assert_strict_success_contract(outcome.target, problem)

@@ -6,23 +6,20 @@ duty asked for. It reported success with no word of the rest.
 
 from __future__ import annotations
 
-import json
-
 import pytest
 
 from OpenPinch import PinchProblem
-from OpenPinch.resources import read_sample_case
+from tests.support.sample_cases import without_cooling_water
 
 pytestmark = pytest.mark.carnot_lift_unlimited
 
 
 def test_a_carnot_refrigeration_target_warns_of_cooling_it_does_not_serve():
-    problem = PinchProblem(
-        json.loads(read_sample_case("basic_pinch.json")), project_name="basic"
-    )
+    problem = PinchProblem(without_cooling_water(), project_name="basic")
 
-    # One evaluation with ambient air off, so the condenser has only the
-    # process to reject to: it serves 266.7 kW. (With air on it served
+    # One evaluation with ambient air off and no cooling water, so the
+    # condenser has only the process to reject to: it serves 266.7 kW. (With
+    # air on it served
     # 889.1 kW until the condenser's room on air left space for the work,
     # review finding 6; it now serves all 1,000 kW.)
     with pytest.warns(UserWarning, match=r"serves 266\.7 of the 1000 kW"):
