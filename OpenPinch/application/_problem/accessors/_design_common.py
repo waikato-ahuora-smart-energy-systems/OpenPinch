@@ -128,6 +128,8 @@ def warn_of_a_utility_in_segments(zone, view) -> None:
         ("cold", "source_outlet_temperature", -1.0),
     ):
         utilities = dict(getattr(zone, f"{side}_utilities").items())
+        if not any(utility.has_segments for utility in utilities.values()):
+            continue
         units = {
             key: [
                 unit
