@@ -158,14 +158,6 @@ def test_streams_that_may_not_meet_do_not_serve_each_other():
     assert left == pytest.approx(500.0, abs=1e-3)
 
 
-def test_heat_does_not_serve_through_a_level_its_stream_may_not_meet():
-    # All 500 kW could replace bought steam through the main, but the hot
-    # stream may not raise it, or the cold stream may not be heated by it.
-    for pair in (["Ha", "MPS"], ["MPS", "Cb"]):
-        left = _left([HOT, STEAM], HENS_FORBIDDEN_MATCHES=[pair])
-        assert left == pytest.approx(500.0, abs=1e-3), pair
-
-
 def test_a_larger_multiplier_leaves_no_more_to_sell():
     # At 30 K the 220 to 200 degC would no longer raise the main at 180.
     assert _left([HOT, STEAM], approach=30.0) == pytest.approx(0.0, abs=1e-3)

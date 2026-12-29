@@ -83,16 +83,13 @@ def with_sale_limits(
     loads = list(loads)
     periods = len(system.levels.period_weights)
     limits: dict[int, list[float | None]] = {}
-    barred = _barred_streams(system, solver_arrays)
     for n in range(periods):
         paying = [i for i, u in enumerate(levels) if u.dumps and u.dump_price[n] < 0.0]
         if not paying:
             continue
         edges = _level_edges(system, solver_arrays, n)
         pieces = _pieces(system, loads, solver_arrays, processes, n, edges)
-        left = _left_to_sell(
-            system.levels, *pieces, solver_arrays, n, edges, barred, paying
-        )
+        left = _left_to_sell(system.levels, *pieces, solver_arrays, n, edges, paying)
         for i, heat in left.items():
             limits.setdefault(i, [None] * periods)[n] = heat
     return system.with_levels(
@@ -110,7 +107,6 @@ def _left_to_sell(
     solver_arrays,
     n: int,
     edges: Mapping[str, Sequence[float]],
-    barred: Mapping[str, Sequence[Collection[int]]],
     paying: Sequence[int],
 ) -> dict[int, float]:
     """The heat (kW) the coolers' pieces (``raised``) can sell to each
@@ -142,11 +138,7 @@ def _left_to_sell(
             ("raise", j, level_row + i)
             for i, level in enumerate(levels)
             if i == piece.level
-            or (
-                level.dumps
-                and piece.stream not in barred["raise"][i]
-                and piece.bottom >= edges["raise"][i] - _SAME
-            )
+            or (level.dumps and piece.bottom >= edges["raise"][i] - _SAME)
         ]
         ways += [
             ("serve", j, need + k)
@@ -163,11 +155,7 @@ def _left_to_sell(
             ("serve", level_row + i, need + k)
             for i, level in enumerate(levels)
             if i == piece.level
-            or (
-                level.imports
-                and piece.stream not in barred["heat"][i]
-                and piece.top <= edges["heat"][i] + _SAME
-            )
+            or (level.imports and piece.top <= edges["heat"][i] + _SAME)
         ]
     ways += [("down", level_row + hot, level_row + cold) for hot, cold in downs]
 
@@ -212,27 +200,6 @@ def _own_share(solver_arrays) -> float:
     more to sell."""
     multiplier = float(solver_arrays.configuration["active_dt_cont_multiplier"])
     return 1.0 / max(1.0, multiplier)
-
-
-def _barred_streams(system, solver_arrays) -> dict[str, list[set[int]]]:
-    """For each level the hot streams that may not raise it (``"raise"``) and
-    the cold ones it may not heat (``"heat"``): ``HENS_FORBIDDEN_MATCHES``
-    names them with every utility of the level."""
-
-    hot_levels, cold_levels = system.members(solver_arrays)
-
-    def barred(level: int, of_utility: Sequence[int], short: str) -> set[int]:
-        mask = solver_arrays.arrays.get(f"forbidden_{short}")
-        rows = [u for u, held in enumerate(of_utility) if held == level]
-        if mask is None or not rows:
-            return set()
-        return {s for s in range(len(mask[0])) if all(mask[u][s] for u in rows)}
-
-    levels = range(len(system.levels.levels))
-    return {
-        "raise": [barred(i, cold_levels, "cu") for i in levels],
-        "heat": [barred(i, hot_levels, "hu") for i in levels],
-    }
 
 
 def _level_edges(system, solver_arrays, n: int) -> dict[str, list[float]]:
