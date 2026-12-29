@@ -96,6 +96,41 @@ def _available(solver: str) -> bool:
     return True
 
 
+@pytest.mark.solver
+@pytest.mark.skipif("not _available('ipopt-pyomo')", reason="needs ipopt")
+@pytest.mark.parametrize("kink", [400.0, 500.0, 700.0])
+def test_a_match_with_a_cut_at_a_kink_may_go_idle(monkeypatch, kink) -> None:
+    # The match takes its 1,000 kW stream from 500 kW on. With the kink at or
+    # before that, it had to keep 50 kW (Codex review of #875): the rounded
+    # share of its heat before the kink is a hair below 0, its bound.
+    from OpenPinch.analysis.heat_exchanger_networks.models._base import (
+        interior_approach,
+    )
+    from OpenPinch.analysis.heat_exchanger_networks.solver.pyomo_model import PyomoModel
+
+    backend.require_solver_backend("ipopt-pyomo")
+    model = PyomoModel()
+    leaves = model.Var(value=800.0, lb=500.0, ub=1000.0)
+    curve = SimpleNamespace(total_duty=1000.0, heat_at_temperature=lambda _t: kink)
+    straight = SimpleNamespace(_cold_parent_segmented=lambda *_args: False)
+    for name, stub in {
+        "_modelled_curve": lambda *_args: curve,
+        "_branch_heats": lambda *_args: (500.0, leaves),
+        "_branch_ends": lambda *_args: (180.0, 120.0, 40.0, 100.0),
+        "_piecewise": straight,
+    }.items():
+        monkeypatch.setattr(interior_approach, name, stub)
+    interior_approach._partner_beside(
+        SimpleNamespace(m=model), 0, 0, 0, 0, "hot", 120.0
+    )
+    model.Minimize(leaves)
+
+    run = backend.solve_pyomo_model(model, solver_name="ipopt-pyomo")
+
+    assert run.failure_reason is None
+    assert leaves.value == pytest.approx(500.0, abs=1e-3)
+
+
 def _latent_case(boils: bool) -> PinchProblem:
     """A hot stream that gives 1,000 kW between 120 and 119 degC beside a cold
     stream of one line; or the same case in a mirror at 120 degC, whose cold

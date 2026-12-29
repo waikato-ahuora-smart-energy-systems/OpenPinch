@@ -22,7 +22,7 @@ import numpy as np
 from ...solver import piecewise as _curves
 from ...solver.arrays import pair_minimum_approach
 from .._stagewise import free_streams as _free
-from ..thermal_profiles import smooth_clip
+from ..thermal_profiles import smooth_clip, smooth_max0
 from . import piecewise as _piecewise
 from .values import _pyomo_value, _solver_value
 
@@ -292,7 +292,10 @@ def _partner_beside(owner, n: int, i: int, j: int, k: int, side: str, boundary: 
     rounding = _HEAT_ROUNDING * float(curve.total_duty)
     enters, leaves = _branch_heats(owner, side, n, i, j, k)
     kink = smooth_clip(curve.heat_at_temperature(boundary), enters, leaves, rounding)
-    passed, whole = kink - enters, leaves - enters + rounding
+    # The clip ends a hair below ``enters`` for a kink before the branch. Taken
+    # as it is, that share is below 0, and the match could not go idle.
+    passed = smooth_max0(kink - enters, rounding)
+    whole = leaves - enters + rounding
     share = owner.m.Var(
         value=_pyomo_value(passed) / _pyomo_value(whole), lb=0.0, ub=1.0
     )
