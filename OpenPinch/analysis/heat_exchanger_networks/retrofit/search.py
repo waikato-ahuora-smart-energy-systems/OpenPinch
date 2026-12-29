@@ -439,8 +439,9 @@ def run_retrofit_search(
         raise ValueError(
             "the solver found no solution for the existing network at its "
             "installed areas. That alone does not show that an exchanger is too "
-            "small: compare them with the areas that optimise_duties(network, "
-            "objective='area') gives, or raise the area tolerance."
+            "small: raise the area tolerance, or compare them with the areas "
+            "that optimise_duties(network, objective='area') gives with "
+            "max_hot_utility or max_cold_utility at the plant's own duty."
         )
     frontier = [base.design]
     beam = [base]

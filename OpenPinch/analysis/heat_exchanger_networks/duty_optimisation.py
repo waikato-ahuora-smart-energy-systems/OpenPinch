@@ -791,6 +791,12 @@ class FixedStructureDutyExecutor:
                     )
                     if missing:
                         reason += f"; the network would run with {missing}"
+                    elif missing == "" and not over:
+                        reason += (
+                            "; no exchanger is shown to lack more than 1 % of "
+                            "its area: a small area_tolerance, such as 0.01, "
+                            "may let the network run"
+                        )
                     if removed:
                         reason += (
                             " (after removing zero-duty exchangers: "
@@ -1642,7 +1648,7 @@ def recorded_draws(network: HeatExchangerNetwork, arrays) -> dict:
 
 def missing_areas(structure: FixedNetworkStructure, exchangers, build) -> str:
     """The exchangers that are too small for the network to run, with the m2
-    each lacks; empty when none is found.
+    each lacks; empty when none lacks more than 1 % of its area.
 
     ``build`` makes the "retrofit" model of a spec. Every unit may grow, and
     the solve adds as little area as lets the network run.
@@ -1669,11 +1675,12 @@ def missing_areas(structure: FixedNetworkStructure, exchangers, build) -> str:
     finally:
         model.cleanup()
     installed = [exchangers[position] for position in structure.positions]
-    # What a unit adds comes on top of its area with the tolerance on it.
+    # What a unit adds comes on top of its area with the tolerance on it. A
+    # solve can miss a network that runs by less than 1 % of a unit's area.
     missing = [
         (unit, result.added_area + float(spec.area_tolerance) * unit.area)
         for unit, result in zip(installed, results, strict=True)
-        if result.added_area > 1e-3 * unit.area
+        if result.added_area > max(0.01 * unit.area, 0.005)
     ]
     return ", ".join(
         f"{area:.2f} m2 more on {_display_id(unit)} ({unit.area:.2f} m2 installed)"

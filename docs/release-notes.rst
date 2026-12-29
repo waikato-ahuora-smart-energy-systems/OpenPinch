@@ -175,7 +175,9 @@ Heat exchanger networks
   form that it can prove, where it could run on without end or call the
   problem infeasible.
 - A rating, or a retrofit of a network, that cannot run at its installed areas
-  names each exchanger that is too small and the area it lacks.
+  names each exchanger that lacks more than 1 % of its area, and what it lacks.
+  Where none does the solver may have missed a network that just runs, and the
+  error suggests a small ``area_tolerance``.
 - One process is placed by price however its zone is written. A process one
   zone deeper (``Site > Works > Plant``) was placed by temperature, and two
   unit operations directly under a site, which are two processes, by price.

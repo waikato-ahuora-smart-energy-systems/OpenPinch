@@ -124,11 +124,13 @@ Tube inserts
    0.1 % of the exact LMTD at the guide's network's rated point where
    Chen's was up to 6 % under. Overdesign rates networks this way.
    A rating that finds no solution, after several tries, names each exchanger
-   that is too small and the area it lacks: "the network would run with
-   2.36 m2 more on E2 (5.50 m2 installed)". An error without such a list does
-   not by itself show that an exchanger is too small: compare the installed
-   areas with those ``objective="area"`` gives, or give an
-   ``area_tolerance``.
+   that lacks more than 1 % of its area, and what it lacks: "the network would
+   run with 2.36 m2 more on E2 (5.50 m2 installed)". An error without such a
+   list does not by itself show that an exchanger is too small, since the
+   solver can miss a network that just runs at its own areas: give a small
+   ``area_tolerance`` (0.01 is enough for most), or compare the installed areas
+   with those ``objective="area"`` gives at the network's own hot or cold
+   utility (``max_hot_utility`` or ``max_cold_utility``).
    The film coefficients are the case's own, so a stream that has fouled
    since the design (a lower ``htc``) lowers what the network recovers, also
    where the stream is given in segments. A segmented unit can need a little

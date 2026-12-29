@@ -356,6 +356,9 @@ def test_an_existing_network_that_does_not_solve_is_an_error(fake_solver, monkey
     # No exchanger is shown to be too small, so the areas are not blamed.
     assert "check the areas" not in str(raised.value)
     assert "does not show that an exchanger is too small" in str(raised.value)
+    # The advice names what the 'area' objective cannot do without (review
+    # finding rating-3).
+    assert "max_hot_utility" in str(raised.value)
 
 
 def _existing_network_idling_one_period() -> HeatExchangerNetwork:

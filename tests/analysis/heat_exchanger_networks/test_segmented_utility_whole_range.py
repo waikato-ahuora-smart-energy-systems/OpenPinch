@@ -123,6 +123,19 @@ def test_a_rating_names_the_heater_that_is_too_small(oil) -> None:
         _problem(oil).design.optimise_duties(_plant(5.5), objective="rating")
 
 
+def test_a_rating_does_not_name_a_heater_half_a_percent_short() -> None:
+    # The heater needs 7.858 m2 and has 7.82. The error read "would run with
+    # 0.04 m2 more on E2", and "0.00 m2 more" on small units whose network a
+    # solve just missed (review finding synthesis-3).
+    with pytest.raises(RuntimeError, match="found no solution") as raised:
+        _problem(OIL_IN_A_LINE).design.optimise_duties(
+            _plant(7.82), objective="rating", area_tolerance=0.0
+        )
+
+    assert "more on E2" not in str(raised.value)
+    assert "area_tolerance" in str(raised.value)
+
+
 @pytest.mark.parametrize("oil", [OIL_IN_A_LINE, _in_segments(20.0, 20.0)])
 def test_a_retrofit_names_the_heater_that_is_too_small(oil, monkeypatch) -> None:
     from OpenPinch.analysis.heat_exchanger_networks.models import fixed_structure
