@@ -55,13 +55,6 @@
       "t_target": 150.0,
       "heat_flow": 3.0,
       "price": 20.0
-    },
-    "unmatched_cold": {
-      "name": "Different level cold utility",
-      "t_supply": 60.0,
-      "t_target": 90.0,
-      "heat_flow": 2.0,
-      "price": 20.0
     }
   }
 }

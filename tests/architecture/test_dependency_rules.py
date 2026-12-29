@@ -185,6 +185,7 @@ APPLICATION_WORKFLOWS = (
     "hpr_load_kinks",
     "hpr_refrigerant_screen",
     "hpr_selection",
+    "level_prices",
     "residual_utility",
     "site_level_moves",
     "site_levels",

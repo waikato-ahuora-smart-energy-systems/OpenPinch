@@ -209,7 +209,12 @@ def coordinate_bounds(
     *,
     hot_profile: tuple[float, ...] | None = None,
     cold_profile: tuple[float, ...] | None = None,
+    approach: float = 0.0,
 ) -> tuple[PhysicalCoordinateBound, ...]:
+    """The range of each level's supply temperature, and of a sensible one's
+    span. A level carries ``approach`` (K), so it may sit that much further
+    out than the hottest or coldest profile temperature it is to serve."""
+
     def support(profile: tuple[float, ...] | None) -> tuple[float, ...]:
         if profile is None:
             return temperatures
@@ -236,12 +241,13 @@ def coordinate_bounds(
     outward_margin = request.options.default_isothermal_span.value + separation * max(
         level_count - 1, 0
     )
+    supply_margin = outward_margin + approach
     hot_support = support(hot_profile)
     cold_support = support(cold_profile)
     hot_lower = min(hot_support)
-    hot_upper = max(hot_support) + outward_margin
+    hot_upper = max(hot_support) + supply_margin
     # Keep cold supply bounds 0.01 K above absolute zero.
-    cold_lower = max(-(C_to_K - 0.01), min(cold_support) - outward_margin)
+    cold_lower = max(-(C_to_K - 0.01), min(cold_support) - supply_margin)
     cold_upper = max(cold_support)
     paired_lower = min(hot_lower, cold_lower)
     paired_upper = max(hot_upper, cold_upper)
