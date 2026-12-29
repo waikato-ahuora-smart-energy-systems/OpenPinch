@@ -176,9 +176,12 @@ not tried. Heaters and coolers between stages are not taken out.
 
 On a case with a segmented stream, the stage-wise model evolution works
 on cannot always keep a pinch design's splits on a segment, so an evolved
-network can end dearer than the seed it started from (184,856 against
-124,652 on a three-segment condenser case). The seeds rank with the
-evolved networks, so the cheaper pinch design network is the one selected.
+network can end dearer than the seed it started from. The seeds rank with
+the evolved networks, so the cheaper pinch design network is the one
+selected. An evolution whose starting network finds no solution is tried
+again from that network's own heat positions, and then from an even spread;
+one still lost gives a warning with the solver's reason, and its seed stays in
+the ranking.
 
 ``HENS_MIN_EXCHANGER_APPROACH_SHARE`` is the share. It defaults to 0.25, so
 a match of two 5 K streams, held to 10 K in pinch design at a multiplier of
@@ -229,12 +232,14 @@ finished by the cheapest utility that reaches its target. In
 
 - A utility whose inlet cannot meet its approach at a stream's target in some
   period is never matched with that stream.
-- Heaters and coolers at a stream's end run in parallel between the same
-  stream temperatures, each with its share of the duty (reported as a split
-  of the stream). With several hot or cold utilities, synthesis can also
-  place a heater or cooler between two stages, so one utility follows
-  another along a stream, and a sliding utility such as hot water is cut
-  into slices that run in series.
+- Several heaters or coolers at a stream's end stand one after the other:
+  the stream meets the coolest heater first and the warmest cooler first,
+  and each is sized over its own part of the end. A utility stands at the
+  end only when it could finish the stream alone. With several hot or cold
+  utilities, synthesis can also place a heater or cooler between two stages,
+  so a utility that cannot reach the target still serves the stream before
+  it, and a sliding utility such as hot water is cut into slices that run in
+  series.
 - The pinch design method solves each side of the pinch at its utility
   target. With ``HENS_UTILITY_PLACEMENT: "price"`` a side with a choice of
   utilities prefers the cheaper ones, in series on a stream where that is
@@ -283,11 +288,17 @@ finished by the cheapest utility that reaches its target. In
   do not hold their duty. Beside a given utility whose ``maximum_heat_flow`` is
   below all the heat of the streams it could serve, the default has no limit
   either, and may take more than the capped utility has to leave it.
-- A utility in segments that the target puts no duty on in any period is left
-  out of a design, unless the network worked on uses it. A design may take a
-  part of the range of a utility in segments, returning it warmer than its
-  outlet (a cold one colder), which its target does not; one that the target
-  uses can therefore still cost a design less than its target.
+- A utility in segments runs through its whole range in every heater or
+  cooler, as one given in a line does: it leaves at the end of its profile and
+  each kWh costs the mean of its segments' prices, weighted by their duties.
+  It stands only at the end of a stream: a design gives it no slices in series
+  between the stages, as it does a sloping utility given in one line. The
+  network with it can then cost up to twice as much, and the oil or water can
+  be left unused beside a dearer steam. ``heat_exchanger_network`` warns when it
+  takes duty from a dearer utility, the carbon in both prices, while one in
+  segments that may serve the stream has more to give;
+  compare such a design with the utility given in one line from its supply to
+  its return.
 - A stream that its only utility cannot finish, steam at 205 degC and a target
   of 200 at a 10 K approach, say, takes the utility before its last match and
   ends on a hotter stream. A pinch design tries that where it finds no network

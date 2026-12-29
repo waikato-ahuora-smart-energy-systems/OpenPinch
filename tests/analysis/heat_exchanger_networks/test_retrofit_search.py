@@ -339,7 +339,8 @@ def test_an_existing_unit_reports_its_installed_area_and_what_was_added(fake_sol
 
 
 def test_an_existing_network_that_does_not_solve_is_an_error(fake_solver, monkeypatch):
-    # Two solves, the second Ipopt's one more try from a warm start.
+    # Two solves, the second Ipopt's one more try from a warm start, and one
+    # with every unit free to grow, which finds no unit that is too small.
     from OpenPinch.analysis.heat_exchanger_networks.retrofit.search import (
         RetrofitSettings,
         run_retrofit_search,
@@ -349,9 +350,15 @@ def test_an_existing_network_that_does_not_solve_is_an_error(fake_solver, monkey
     monkeypatch.setattr(backend, "require_solver_backend", lambda _name: None)
     fake_solver.fail = lambda spec: True
 
-    with pytest.raises(ValueError, match="does not meet its targets"):
+    with pytest.raises(ValueError, match="the solver found no solution") as raised:
         run_retrofit_search(_problem(), _existing_network(), RetrofitSettings())
-    assert fake_solver.cleaned == fake_solver.solved == 2
+    assert fake_solver.cleaned == fake_solver.solved == 3
+    # No exchanger is shown to be too small, so the areas are not blamed.
+    assert "check the areas" not in str(raised.value)
+    assert "does not show that an exchanger is too small" in str(raised.value)
+    # The advice names what the 'area' objective cannot do without (review
+    # finding rating-3).
+    assert "max_hot_utility" in str(raised.value)
 
 
 def _existing_network_idling_one_period() -> HeatExchangerNetwork:

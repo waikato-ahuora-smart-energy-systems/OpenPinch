@@ -6,6 +6,7 @@ import numpy as np
 
 from OpenPinch.analysis.heat_transfer import log_mean_temperature_difference
 
+from . import end_utilities as _ends
 from . import piecewise as _piecewise
 from . import utility_axis as _utility_axis
 from . import values as _values
@@ -87,7 +88,11 @@ def _apply_segment_recovery_areas(model, q_r) -> None:
             hot_profile = _free.profile(model, "hot", n, i)
             for j in range(model.J):
                 cold_profile = _free.profile(model, "cold", n, j)
-                if len(hot_profile.duties) == len(cold_profile.duties) == 1:
+                if (
+                    arrays["hot_segment_count"][i]
+                    == arrays["cold_segment_count"][j]
+                    == 1
+                ):
                     for k in range(model.S):
                         area_grid[n][i][j][k] = model.area_r_by_period[n][i][j][k]
                     continue
@@ -222,12 +227,26 @@ def set_utility_lmtd_and_areas(model, q_h, q_c) -> None:
     each (stream, utility) pair is its own unit, and its design area is the
     largest over the periods.
     """
+    model.heater_ends_by_period = [
+        [
+            _ends.solved_ends(model, "hot", n, j, [float(q) for q in q_h[n][j]])
+            for j in range(model.J)
+        ]
+        for n in range(model.N_periods)
+    ]
+    model.cooler_ends_by_period = [
+        [
+            _ends.solved_ends(model, "cold", n, i, [float(q) for q in q_c[n][i]])
+            for i in range(model.I)
+        ]
+        for n in range(model.N_periods)
+    ]
     model.LMTD_hu_by_period = [
         [
             [
                 _post_process_lmtd(
                     model,
-                    *_heater_terminal_differences(model, n, j, u, q_h[n][j][u]),
+                    *_heater_terminal_differences(model, n, j, u),
                     _values._value(model.z_hu[j][u]),
                     formula_allowed=False,
                 )
@@ -252,7 +271,7 @@ def set_utility_lmtd_and_areas(model, q_h, q_c) -> None:
             [
                 _post_process_lmtd(
                     model,
-                    *_cooler_terminal_differences(model, n, i, u, q_c[n][i][u]),
+                    *_cooler_terminal_differences(model, n, i, u),
                     _values._value(model.z_cu[i][u]),
                     formula_allowed=False,
                 )
@@ -291,19 +310,19 @@ def set_utility_lmtd_and_areas(model, q_h, q_c) -> None:
     ]
 
 
-def _heater_terminal_differences(model, n: int, j: int, u: int, duty: float):
+def _heater_terminal_differences(model, n: int, j: int, u: int):
+    enters, leaves = model.heater_ends_by_period[n][j][u]
     return (
-        model.T_hu_in_period[n][u] - model.T_c_out_period[n][j],
-        model._utility_solved_outlet_temperature("hot", n, j, u, duty)
-        - model._active_binary_value(model.T_c_by_period[n][j][0]),
+        model.T_hu_in_period[n][u] - leaves,
+        model.T_hu_out_period[n][u] - enters,
     )
 
 
-def _cooler_terminal_differences(model, n: int, i: int, u: int, duty: float):
+def _cooler_terminal_differences(model, n: int, i: int, u: int):
+    enters, leaves = model.cooler_ends_by_period[n][i][u]
     return (
-        model._active_binary_value(model.T_h_by_period[n][i][model.S])
-        - model._utility_solved_outlet_temperature("cold", n, i, u, duty),
-        model.T_h_out_period[n][i] - model.T_cu_in_period[n][u],
+        enters - model.T_cu_out_period[n][u],
+        leaves - model.T_cu_in_period[n][u],
     )
 
 
@@ -332,6 +351,7 @@ def _apply_segment_utility_areas(model, q_h, q_c) -> None:
         return
     from ...solver.piecewise import (
         duty_aligned_area_contributions,
+        profile_carrying,
         profile_from_solver_arrays,
         utility_thermal_profile,
     )
@@ -357,11 +377,14 @@ def _apply_segment_utility_areas(model, q_h, q_c) -> None:
                 ):
                     continue
                 hot_utility_profile = (
-                    profile_from_solver_arrays(
-                        model.solver_arrays,
-                        side="hot_utility",
-                        parent_index=u,
-                        period_index=n,
+                    profile_carrying(
+                        profile_from_solver_arrays(
+                            model.solver_arrays,
+                            side="hot_utility",
+                            parent_index=u,
+                            period_index=n,
+                        ),
+                        duty,
                     )
                     if segmented_utility
                     else utility_thermal_profile(
@@ -382,9 +405,7 @@ def _apply_segment_utility_areas(model, q_h, q_c) -> None:
                     ),
                     duty=duty,
                     hot_inlet_temperature=model.T_hu_in_period[n][u],
-                    cold_inlet_temperature=model._active_binary_value(
-                        model.T_c_by_period[n][j][0]
-                    ),
+                    cold_inlet_temperature=model.heater_ends_by_period[n][j][u][0],
                     period=period,
                     tolerance=model.tol,
                 )
@@ -405,11 +426,14 @@ def _apply_segment_utility_areas(model, q_h, q_c) -> None:
                 ):
                     continue
                 cold_utility_profile = (
-                    profile_from_solver_arrays(
-                        model.solver_arrays,
-                        side="cold_utility",
-                        parent_index=u,
-                        period_index=n,
+                    profile_carrying(
+                        profile_from_solver_arrays(
+                            model.solver_arrays,
+                            side="cold_utility",
+                            parent_index=u,
+                            period_index=n,
+                        ),
+                        duty,
                     )
                     if segmented_utility
                     else utility_thermal_profile(
@@ -429,9 +453,7 @@ def _apply_segment_utility_areas(model, q_h, q_c) -> None:
                     ),
                     cold_utility_profile,
                     duty=duty,
-                    hot_inlet_temperature=model._active_binary_value(
-                        model.T_h_by_period[n][i][model.S]
-                    ),
+                    hot_inlet_temperature=model.cooler_ends_by_period[n][i][u][0],
                     cold_inlet_temperature=model.T_cu_in_period[n][u],
                     period=period,
                     tolerance=model.tol,

@@ -701,12 +701,6 @@ def _at_duty(stream, duty: float):
     )
 
 
-_OFF_SEGMENTED_DUTY = 0.1
-"""The duty (kW) of a segmented heat pump stream in a period it is off in: an
-input segment needs a duty, and under about 0.1 kW a stream, whatever the
-machine's size, the network solvers' tolerances leave the case no network."""
-
-
 def _aligned_segments(streams) -> list[dict]:
     """A segmented stream's segments in every period, cut alike.
 
@@ -717,10 +711,9 @@ def _aligned_segments(streams) -> list[dict]:
     union of their cumulative duty fractions
     (``align_temperature_heat_profiles``), so every period has the same
     number of segments and each period's chain end to end. A period the
-    stream is off in (``None``, or no duty) has ``_OFF_SEGMENTED_DUTY`` there,
-    shared equally by its segments, at the temperatures of the first period
-    it runs in. A segment's film coefficient is that of the first running
-    period's segment it lies in.
+    stream is off in (``None``, or no duty) has no heat there, at the
+    temperatures of the first period it runs in. A segment's film coefficient
+    is that of the first running period's segment it lies in.
     """
 
     def carrying(stream) -> list:
@@ -774,7 +767,7 @@ def _aligned_segments(streams) -> list[dict]:
                     "values": [
                         float(aligned[n][k, 0] - aligned[n][k - 1, 0])
                         if n in aligned
-                        else _OFF_SEGMENTED_DUTY / (len(fractions) - 1)
+                        else 0.0
                         for n in range(len(streams))
                     ],
                     "unit": q_unit,
@@ -790,8 +783,7 @@ def _period_thermal_record(streams) -> dict:
 
     Where the stream is off in a period (``None``) it has no duty there,
     at the temperatures of the first period it runs in: a stream needs a
-    value in every period, and one with no heat flow takes no part. A
-    segmented one has a token duty instead (``_aligned_segments``).
+    value in every period, and one with no heat flow takes no part.
     """
     running = next(stream for stream in streams if stream is not None)
     if running.has_segments:
@@ -1076,11 +1068,17 @@ def single_period_case(problem, period_id, *, project_name=None):
             "a single-period case cannot be derived from a problem with "
             "process components."
         )
-    from ...analysis.heat_exchanger_networks.basis.synthetic_case import period_source
+    from ...analysis.heat_exchanger_networks.basis.synthetic_case import (
+        period_source,
+        without_segments_at_rest,
+    )
 
     source = period_source(
         problem.to_problem_json(), period_ids.index(period_id), period_id
     )
+    source["streams"] = [
+        without_segments_at_rest(record) for record in source["streams"]
+    ]
     source["options"] |= {
         "PROBLEM_PERIOD_IDS": [period_id],
         "PROBLEM_PERIOD_WEIGHTS": [1.0],

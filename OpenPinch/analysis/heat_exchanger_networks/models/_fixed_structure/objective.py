@@ -7,9 +7,6 @@ from typing import Any
 from .common import (
     _sum,
 )
-from .preprocessing import (
-    utility_profile,
-)
 from .spec import (
     HEATER,
 )
@@ -25,6 +22,8 @@ def set_fixed_structure_objective(owner) -> None:
         owner.objective_expression = _sum(list(owner.area_r) + list(owner.area_u))
     elif goal in {"rating", "utility cost"}:
         owner.objective_expression = operating_cost_expression(owner)
+    elif goal == "retrofit" and owner.spec.least_added_area:
+        owner.objective_expression = _sum(owner.added_area_r + owner.added_area_u)
     elif goal == "retrofit":
         owner.objective_expression = operating_cost_expression(
             owner
@@ -37,28 +36,21 @@ def set_fixed_structure_objective(owner) -> None:
 
 
 def operating_cost_expression(owner):
-    """Weighted utility cost; segmented utilities pay their segment prices."""
+    """Weighted utility cost; a segmented utility pays its segments' mean
+    price, for it runs through its whole range."""
 
     return _weighted(
         owner,
         [
             _sum(
                 [
-                    _utility_cost_term(owner, n, e)
+                    _utility_price(owner, n, e) * owner.q_u[n][e]
                     for e in range(len(owner.spec.utilities))
                 ]
             )
             for n in range(owner.N_periods)
         ],
     )
-
-
-def _utility_cost_term(owner, n: int, e: int):
-    match = owner.spec.utilities[e]
-    own = utility_profile(owner, n, match)
-    if own is None:
-        return _utility_price(owner, n, e) * owner.q_u[n][e]
-    return owner.utility_fraction[n][e] * own.cost(owner.utility_outlet[n][e])
 
 
 def capital_cost_expression(owner):

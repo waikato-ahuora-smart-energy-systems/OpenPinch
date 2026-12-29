@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from typing import NamedTuple
 
 FIXED_STRUCTURE_GOALS = frozenset(
     {"total utility", "utility cost", "total area", "total cost", "rating", "retrofit"}
@@ -40,6 +41,23 @@ class UtilityMatch:
     after_stage: int
 
 
+class SolveTry(NamedTuple):
+    """How one try of a solve on segmented streams is set up.
+
+    ``margin`` (K) widens the limits of the temperatures at the boundaries
+    inside an exchanger beyond their stream's own range: Ipopt can stop at a
+    limit that the answer touches. ``positions_started`` starts each
+    boundary's place along the duty where the start temperatures put it, not
+    at 0 kW. ``area_slack`` widens an installed area by that share: a unit
+    rated at its design area has no room at its cap, which Ipopt can find
+    infeasible; verification accepts areas 1e-4 short.
+    """
+
+    margin: float = 0.0
+    positions_started: bool = False
+    area_slack: float = 1e-6
+
+
 @dataclass(frozen=True)
 class FixedStructureSpec:
     """Solver-index structure and per-exchanger settings."""
@@ -71,12 +89,18 @@ class FixedStructureSpec:
     # The solver periods each recovery match is held idle in, by match
     # index: the network being solved carries no duty on it there.
     recovery_idle: Mapping[int, frozenset[int]] = field(default_factory=dict)
+    # The solver periods each heater or cooler of a plant at hand runs in, by
+    # utility index: one out of its utility's reach there raises, not rests.
+    utility_runs: Mapping[int, frozenset[int]] = field(default_factory=dict)
     # The "retrofit" goal widens each installed area by this fraction, to
     # cover the approximate mean's error and rounded plant areas.
     area_tolerance: float = 0.0
     # Existing units the "retrofit" goal may enlarge, by solver index.
     enlargeable_recovery: frozenset[int] = frozenset()
     enlargeable_utilities: frozenset[int] = frozenset()
+    # The "retrofit" goal adds as little area as lets the network run,
+    # whatever the utilities cost: which units are too small, and by how much.
+    least_added_area: bool = False
     # Caps an enlargeable unit's added area at this fraction of its installed
     # area; None leaves it uncapped.
     max_added_area_fraction: float | None = None
@@ -93,6 +117,9 @@ class FixedStructureSpec:
     # duties): the duties of those utility exchangers, by index in
     # ``utilities``, sum to the level's target in every period.
     level_holds: tuple[tuple[tuple[int, ...], tuple[float, ...]], ...] = ()
+    # What the network at hand draws of a utility over its limit, by (side,
+    # utility, period): the limit there is the draw.
+    utility_draws: Mapping[tuple[str, int, int], float] = field(default_factory=dict)
     # Utility exchangers of the network that this solve leaves out, idle in an
     # earlier one: a default utility stays held on their streams.
     removed_utilities: tuple[UtilityMatch, ...] = ()

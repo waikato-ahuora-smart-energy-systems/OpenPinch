@@ -8,7 +8,8 @@ from typing import Any
 
 import numpy as np
 
-from ...solver.arrays import MINIMUM_PAIR_APPROACH, pair_minimum_approach
+from ...solver.arrays import pair_minimum_approach
+from . import end_utilities as _ends
 from . import utility_axis as _utility_axis
 from . import values as _values
 
@@ -93,12 +94,10 @@ def _hot_utility_inlet_approach_temperature(
     u: int,
     period_idx: int,
 ) -> float:
-    contribution = (
-        model.T_hu_in_cont_by_period[period_idx][u]
-        if hasattr(model, "T_hu_in_cont_by_period")
-        else model.T_hu_cont_period[period_idx][u]
+    return pair_minimum_approach(
+        _utility_end_contribution(model, "hot", period_idx, u, 0),
+        model.T_c_cont_period[period_idx][j],
     )
-    return pair_minimum_approach(contribution, model.T_c_cont_period[period_idx][j])
 
 
 def _hot_utility_outlet_approach_temperature(
@@ -106,17 +105,11 @@ def _hot_utility_outlet_approach_temperature(
     j: int,
     u: int,
     period_idx: int,
-    heat_duty: float | None = None,
-):
-    contribution = _utility_outlet_temperature_contribution(
-        model,
-        "hot",
-        period_idx,
-        match_index=j,
-        utility=u,
-        heat_duty=heat_duty,
+) -> float:
+    return pair_minimum_approach(
+        _utility_end_contribution(model, "hot", period_idx, u, -1),
+        model.T_c_cont_period[period_idx][j],
     )
-    return _floored_pair(contribution, model.T_c_cont_period[period_idx][j])
 
 
 def _cold_utility_inlet_approach_temperature(
@@ -125,12 +118,10 @@ def _cold_utility_inlet_approach_temperature(
     u: int,
     period_idx: int,
 ) -> float:
-    contribution = (
-        model.T_cu_in_cont_by_period[period_idx][u]
-        if hasattr(model, "T_cu_in_cont_by_period")
-        else model.T_cu_cont_period[period_idx][u]
+    return pair_minimum_approach(
+        model.T_h_cont_period[period_idx][i],
+        _utility_end_contribution(model, "cold", period_idx, u, 0),
     )
-    return pair_minimum_approach(model.T_h_cont_period[period_idx][i], contribution)
 
 
 def _cold_utility_outlet_approach_temperature(
@@ -138,120 +129,29 @@ def _cold_utility_outlet_approach_temperature(
     i: int,
     u: int,
     period_idx: int,
-    heat_duty: float | None = None,
-):
-    contribution = _utility_outlet_temperature_contribution(
-        model,
-        "cold",
-        period_idx,
-        match_index=i,
-        utility=u,
-        heat_duty=heat_duty,
+) -> float:
+    return pair_minimum_approach(
+        model.T_h_cont_period[period_idx][i],
+        _utility_end_contribution(model, "cold", period_idx, u, -1),
     )
-    return _floored_pair(model.T_h_cont_period[period_idx][i], contribution)
 
 
-def _floored_pair(first, second):
-    """The pair's minimum approach, floored when both sides are numbers.
-
-    A segmented utility's outlet contribution at a duty the solver chooses is
-    an expression of the model; its sum is returned as it is.
-    """
-    if _is_number(first) and _is_number(second):
-        return pair_minimum_approach(first, second)
-    return first + second
-
-
-def _is_number(value) -> bool:
-    return isinstance(value, (int, float, np.floating))
-
-
-def _outlet_floor(model, side: str, period_idx: int, utility: int, partner, approach):
-    """The pair floor a utility outlet needs as a constraint of its own.
-
-    ``_floored_pair`` leaves an expression as its plain sum. That sum can
-    fall below the floor only where the ``partner`` stream's contribution and
-    the utility's least segment contribution do; there the floor is returned,
-    to hold beside the sum. Elsewhere, and for a number, ``None``.
-    """
-    if _is_number(approach):
-        return None
-    least = float(
-        np.min(_utility_segment_contributions(model, side, period_idx, utility))
-    )
-    if float(partner) + least >= MINIMUM_PAIR_APPROACH:
-        return None
-    return MINIMUM_PAIR_APPROACH
-
-
-def _utility_outlet_temperature_contribution(
-    model,
-    side: str,
-    period_idx: int,
-    match_index: int,
-    utility: int,
-    heat_duty: float | None = None,
-):
-    if heat_duty is None and hasattr(
-        model,
-        f"T_{side[0]}u_out_cont_by_period",
-    ):
-        return getattr(model, f"T_{side[0]}u_out_cont_by_period")[period_idx][utility][
-            match_index
-        ]
-    scalar = (
-        model.T_hu_cont_period[period_idx][utility]
-        if side == "hot"
-        else model.T_cu_cont_period[period_idx][utility]
-    )
-    if heat_duty is None or not _utility_axis._utility_is_segmented(
-        model, side, utility
-    ):
-        return float(scalar)
-
-    from ...solver.piecewise import profile_from_solver_arrays
-
-    profile = profile_from_solver_arrays(
-        model.solver_arrays,
-        side=f"{side}_utility",
-        parent_index=utility,
-        period_index=period_idx,
-    )
-    return profile.temperature_contribution_at_heat(heat_duty)
-
-
-def _utility_solved_outlet_temperature(
-    model,
-    side: str,
-    period_idx: int,
-    match_index: int,
-    utility: int,
-    heat_duty: float | None = None,
-):
-    if heat_duty is None and hasattr(
-        model,
-        f"T_{side[0]}u_solved_out_by_period",
-    ):
-        return getattr(model, f"T_{side[0]}u_solved_out_by_period")[period_idx][
-            utility
-        ][match_index]
-    if heat_duty is None or not _utility_axis._utility_is_segmented(
-        model, side, utility
-    ):
-        return (
-            model.T_hu_out_period[period_idx][utility]
-            if side == "hot"
-            else model.T_cu_out_period[period_idx][utility]
+def _utility_end_contribution(
+    model, side: str, period_idx: int, u: int, segment: int
+) -> float:
+    """A utility's contribution at its inlet (``segment`` 0) or its outlet
+    (-1): that end segment's, or the utility's own when it has one segment.
+    Every unit takes a segmented utility over its whole range, so the
+    contributions at its two ends are numbers (V-33)."""
+    if _utility_axis._utility_is_segmented(model, side, u):
+        return float(
+            _utility_segment_contributions(model, side, period_idx, u)[segment]
         )
-
-    from ...solver.piecewise import profile_from_solver_arrays
-
-    return profile_from_solver_arrays(
-        model.solver_arrays,
-        side=f"{side}_utility",
-        parent_index=utility,
-        period_index=period_idx,
-    ).temperature_at_heat(heat_duty)
+    return float(
+        model.T_hu_cont_period[period_idx][u]
+        if side == "hot"
+        else model.T_cu_cont_period[period_idx][u]
+    )
 
 
 def _utility_segment_contributions(model, side: str, period_idx: int, u: int):
@@ -407,13 +307,12 @@ def _set_multiperiod_utility_approach_equations(model) -> None:
 
 def _set_hot_utility_approach_equations(model, n: int, j: int, u: int) -> None:
     outlet_approach = _hot_utility_outlet_approach_temperature(model, j, u, n)
-    outlet_difference = (
-        model._utility_solved_outlet_temperature("hot", n, j, u)
-        - model.T_c_by_period[n][j][0]
-    )
-    floor = _outlet_floor(
-        model, "hot", n, u, model.T_c_cont_period[n][j], outlet_approach
-    )
+    enters = model.T_c_by_period[n][j][0]
+    if model.T_hu_out_period[n][u] - model.T_c_out_period[n][j] < outlet_approach:
+        # A utility that clears the stream's outlet clears it anywhere on
+        # the way; this one faces the stream as the heater before it left it.
+        enters, _leaves = _ends.modelled_ends(model, "hot", n, j, u)
+    outlet_difference = model.T_hu_out_period[n][u] - enters
     maximum_approach = (
         _utility_max_temperature_contribution(model, "hot", n, u)
         + model.T_c_cont_period[n][j]
@@ -431,19 +330,16 @@ def _set_hot_utility_approach_equations(model, n: int, j: int, u: int) -> None:
         inlet_shortfall=_hot_utility_inlet_approach_temperature(model, j, u, n)
         - (model.T_hu_in_period[n][u] - model.T_c_out_period[n][j]),
         outlet_margin=outlet_difference - outlet_approach,
-        outlet_floor_margin=None if floor is None else outlet_difference - floor,
         big_m=big_m,
     )
 
 
 def _set_cold_utility_approach_equations(model, n: int, i: int, u: int) -> None:
     outlet_approach = _cold_utility_outlet_approach_temperature(model, i, u, n)
-    outlet_difference = model.T_h_by_period[n][i][
-        model.S
-    ] - model._utility_solved_outlet_temperature("cold", n, i, u)
-    floor = _outlet_floor(
-        model, "cold", n, u, model.T_h_cont_period[n][i], outlet_approach
-    )
+    enters = model.T_h_by_period[n][i][model.S]
+    if model.T_h_out_period[n][i] - model.T_cu_out_period[n][u] < outlet_approach:
+        enters, _leaves = _ends.modelled_ends(model, "cold", n, i, u)
+    outlet_difference = enters - model.T_cu_out_period[n][u]
     maximum_approach = model.T_h_cont_period[n][
         i
     ] + _utility_max_temperature_contribution(model, "cold", n, u)
@@ -460,7 +356,6 @@ def _set_cold_utility_approach_equations(model, n: int, i: int, u: int) -> None:
         inlet_shortfall=_cold_utility_inlet_approach_temperature(model, i, u, n)
         - (model.T_h_out_period[n][i] - model.T_cu_in_period[n][u]),
         outlet_margin=outlet_difference - outlet_approach,
-        outlet_floor_margin=None if floor is None else outlet_difference - floor,
         big_m=big_m,
     )
 
@@ -473,7 +368,6 @@ def _set_terminal_approach_equations(
     inlet_shortfall: float,
     outlet_margin,
     big_m: float,
-    outlet_floor_margin=None,
 ) -> None:
     """Keep a heater's or cooler's two ends at their approach.
 
@@ -484,10 +378,7 @@ def _set_terminal_approach_equations(
     ``match`` can change after the model is built (a warm start sets it to
     the parent's flag), and the relaxed model has no other link from duty to
     ``match``, so the duty is also bounded by ``match``: a unit switched off
-    carries no duty instead of duty at any temperature. ``outlet_floor_margin``
-    is the moving end's margin over the pair floor, given where its approach
-    is an expression that could fall below the floor (``_outlet_floor``); it
-    is held like ``outlet_margin``.
+    carries no duty instead of duty at any temperature.
     """
     if not _is_parameter(match):
         model.m.Equation(-inlet_shortfall >= -big_m * (1 - match))
@@ -497,8 +388,6 @@ def _set_terminal_approach_equations(
     else:
         model.m.Equation(duty <= duty.ub * match)
     model.m.Equation(outlet_margin >= -big_m * (1 - match))
-    if outlet_floor_margin is not None:
-        model.m.Equation(outlet_floor_margin >= -big_m * (1 - match))
 
 
 def switch_on_idle_safe_utilities(model) -> None:
@@ -518,7 +407,7 @@ def switch_on_idle_safe_utilities(model) -> None:
         for u, flag in enumerate(row):
             if _switchable(flag, model.z_hu_allowed[j][u]) and all(
                 _idle_margin(
-                    model._utility_solved_outlet_temperature("hot", n, j, u),
+                    model.T_hu_out_period[n][u],
                     model.T_c_out_period[n][j],
                     _hot_utility_outlet_approach_temperature(model, j, u, n),
                 )
@@ -532,7 +421,7 @@ def switch_on_idle_safe_utilities(model) -> None:
             if _switchable(flag, model.z_cu_allowed[i][u]) and all(
                 _idle_margin(
                     model.T_h_out_period[n][i],
-                    model._utility_solved_outlet_temperature("cold", n, i, u),
+                    model.T_cu_out_period[n][u],
                     _cold_utility_outlet_approach_temperature(model, i, u, n),
                 )
                 >= -model.tol

@@ -258,7 +258,7 @@ def warn_on_default_utility_duty(targets, *, zones=None) -> None:
                 besides = " besides outside air" if duty < _duty(utility, idx) else ""
                 warnings.warn(
                     f"{where}: the default {side} utility {utility.name} carries "
-                    f"{duty:.6g} kW{besides} at {_price_at(utility, idx):g} "
+                    f"{duty:.6g} kW{besides} at {price_at(utility, idx):g} "
                     f"$/MWh that no given {side} utility serves ({reasons}).",
                     UserWarning,
                     stacklevel=3,
@@ -297,7 +297,7 @@ def warn_on_cooling_water_without_duty(targets) -> None:
         idx = target.period_idx or 0
         carbon_price = target.config.costing.carbon_price
         given = [u for u in target.cold_utilities if not is_default_utility(u)]
-        price = {id(u): _price_at(u, idx, carbon_price) for u in given}
+        price = {id(u): price_at(u, idx, carbon_price) for u in given}
         for water in given:
             if idx not in (getattr(water, AMBIENT_ORDER, None) or {}):
                 continue
@@ -345,9 +345,8 @@ def _why_not_more(utility, idx: int, given) -> str:
         return f"{utility.name} is at its maximum_heat_flow, {limit:.6g} kW"
     if idx in getattr(utility, CHILLER, ()) and any(map(at_limit, given)):
         return (
-            f"{utility.name} is refrigeration at {_price_at(utility, idx):g} $/MWh, "
-            "which does not take over from a cooler at its limit in a target "
-            "(a network design may)"
+            f"{utility.name} is refrigeration at {price_at(utility, idx):g} $/MWh, "
+            "which does not take over from a cooler at its limit"
         )
     return f"{utility.name}'s temperatures do not fit the rest of the demand"
 
@@ -523,7 +522,7 @@ def utility_side(
     levels, pieces = _levels(utilities, idx, is_hot, is_real_temperatures)
     # By temperature alone (DIRECT_UTILITY_ORDER "temperature"), every
     # utility ranks at one price.
-    prices = [_price_at(u, idx, carbon_price) if by_price else 0.0 for u in utilities]
+    prices = [price_at(u, idx, carbon_price) if by_price else 0.0 for u in utilities]
     order = _serving_order(utilities, levels, prices, is_hot)
     chillers = [not is_hot and (idx or 0) in getattr(u, CHILLER, ()) for u in utilities]
     return Side(
@@ -672,7 +671,7 @@ def site_mains(
     for u in utilities:
         ends = (float(u.maximum_temperature[idx]), float(u.minimum_temperature[idx]))
         levels.append(ends if is_hot else ends[::-1])
-        prices.append(_price_at(u, idx, carbon_price))
+        prices.append(price_at(u, idx, carbon_price))
     order = _serving_order(utilities, levels, prices, is_hot)
     costs = _ranked_costs(utilities, prices, order, default_beyond=default_beyond)
     last = max(costs) + 1e-7 * max(1.0, *map(abs, prices))
@@ -842,7 +841,7 @@ def net_assisted_duties(
     )
 
 
-def _price_at(utility, idx: int | None, carbon_price: float = 0.0) -> float:
+def price_at(utility, idx: int | None, carbon_price: float = 0.0) -> float:
     """``utility``'s price ($/MWh) in one period with its carbon priced in,
     as ``compute_utility_cost`` charges it; a utility with none ranks as
     free, so temperature alone orders it. A segmented utility with no duty
@@ -855,7 +854,7 @@ def _price_at(utility, idx: int | None, carbon_price: float = 0.0) -> float:
     if utility.has_segments and _duty(utility, idx or 0) <= tol:
         shares = [share for *_ends, share in _pieces(utility, idx, True, default=None)]
         price = sum(
-            share * _price_at(segment, idx)
+            share * price_at(segment, idx)
             for share, segment in zip(shares, utility.segments, strict=True)
         )
     return price + float(carbon_price) * accounted_emission_factor(utility, idx or 0)
@@ -1070,7 +1069,7 @@ def _plain_default(utilities, config: Configuration, period_idx: int):
     refrigeration."""
     price = float(config.costing.utility_price)
     for utility in filter(is_default_utility, utilities):
-        if np.isclose(_price_at(utility, period_idx), price):
+        if np.isclose(price_at(utility, period_idx), price):
             return utility
     return None
 

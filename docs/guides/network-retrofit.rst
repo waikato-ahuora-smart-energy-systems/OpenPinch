@@ -79,6 +79,11 @@ solve:
    target does not price exchanger area and at the guard a longer search
    stood an evaporator 0.11 K under the air. A designed network keeps the
    approach it records.
+   A plant that cannot run within a utility's ``maximum_heat_flow`` is shown
+   as it runs, with a warning that names the utility, its limit and the heat
+   it carries; each step then keeps to the limit or draws no more than the
+   plant does.
+
 2. Each step proposes, from every design kept so far, structural changes:
    new matches, joining a stage (which may split a stream) or in a new stage
    between two existing ones, and, with ``relocation_cost`` set, an existing

@@ -4,6 +4,8 @@ streams.
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from ....heat_transfer import chen_lmtd
 from ..thermal_profiles import ThermalProfile, smooth_clip
 from .common import (
@@ -38,7 +40,9 @@ def _interior_approaches(owner, tag: str, hot_side, cold_side, q, dt: float):
     balance and must stay ``dt`` away.
 
     When the goal sizes areas by slices, returns each side's boundaries as
-    ``(position, approach)`` for ``_slice_area``; otherwise ``None``.
+    ``(position, approach, start of the position)`` for ``_slice_area``;
+    otherwise ``None``, and a boundary that is ``dt`` or more off the other
+    side's whole range, which can never be too near it, is left out.
     """
 
     hot, a, h_in, h_out = hot_side
@@ -46,13 +50,17 @@ def _interior_approaches(owner, tag: str, hot_side, cold_side, q, dt: float):
     sized = owner.minimisation_goal in _SIZED_GOALS and (
         hot.segmented or cold.segmented
     )
+    margin = owner.solve_try.margin
     hot_bounds, cold_bounds = [], []
     for index, boundary in enumerate(hot.breakpoints):
+        if not sized and boundary - cold.highest >= dt:
+            continue
         point = smooth_clip(boundary, h_out, h_in, hot.rounding_widths[index])
         given = a * (hot.heat(point) - hot.heat(h_in))
         at = _start_clip(boundary, h_out, h_in)
         start = _midpoint(cold)
-        partner = owner._var(f"bh{index}{tag}", start, cold.lowest, cold.highest)
+        limits = cold.lowest - margin, cold.highest + margin
+        partner = owner._var(f"bh{index}{tag}", start, *limits)
         owner._equal(b * (cold.heat(partner) - cold.heat(c_in)), q - given)
         owner._at_least(point - partner, dt)
         if sized:
@@ -60,13 +68,16 @@ def _interior_approaches(owner, tag: str, hot_side, cold_side, q, dt: float):
                 owner, f"dh{index}{tag}", dt, None if at is None else at - start
             )
             owner._equal(approach, point - partner)
-            hot_bounds.append((given, approach))
+            hot_bounds.append((given, approach, _start_heat(hot, a, h_in, at)))
     for index, boundary in enumerate(cold.breakpoints):
+        if not sized and hot.lowest - boundary >= dt:
+            continue
         point = smooth_clip(boundary, c_in, c_out, cold.rounding_widths[index])
         received = b * (cold.heat(point) - cold.heat(c_in))
         at = _start_clip(boundary, c_in, c_out)
         start = _midpoint(hot)
-        partner = owner._var(f"bc{index}{tag}", start, hot.lowest, hot.highest)
+        limits = hot.lowest - margin, hot.highest + margin
+        partner = owner._var(f"bc{index}{tag}", start, *limits)
         owner._equal(a * (hot.heat(partner) - hot.heat(h_in)), q - received)
         owner._at_least(partner - point, dt)
         if sized:
@@ -74,10 +85,28 @@ def _interior_approaches(owner, tag: str, hot_side, cold_side, q, dt: float):
                 owner, f"dc{index}{tag}", dt, None if at is None else start - at
             )
             owner._equal(approach, partner - point)
-            cold_bounds.append((q - received, approach))
+            begin = _start_rest(q, _start_heat(cold, b, c_in, at))
+            cold_bounds.append((q - received, approach, begin))
     if not sized:
         return None
     return hot_bounds, cold_bounds
+
+
+def _start_heat(profile, share, inlet, at: float | None) -> float | None:
+    """The start value of the heat a ``share`` of ``profile`` exchanges from
+    ``inlet`` to the temperature ``at``; ``None`` when a value is missing."""
+
+    share, inlet = _start_of(share), _start_of(inlet)
+    if share is None or inlet is None or at is None:
+        return None
+    return share * (profile.heat(at, smooth=False) - profile.heat(inlet, smooth=False))
+
+
+def _start_rest(duty, heat: float | None) -> float | None:
+    """The start value of ``duty`` less ``heat``."""
+
+    duty = _start_of(duty)
+    return None if duty is None or heat is None else duty - heat
 
 
 def _approach_var(owner, name: str, dt: float, start: float | None = None):
@@ -128,7 +157,7 @@ def _slice_area(owner, hot_segments, cold_segments, q, ends, hot_bounds, cold_bo
 
     Positions run along the duty from the hot inlet end (0) to the hot outlet
     end (``q``). Each side's segments lie between its boundaries there, given
-    as ``(position, approach)``: ``hot_bounds`` from the hot inlet end,
+    as ``(position, approach, start)``: ``hot_bounds`` from the hot inlet end,
     ``cold_bounds`` in profile order, so from the other end. A slice is where
     a hot segment overlaps a cold one: both sides run linearly and the overall
     film coefficient is constant, so its area is its duty over that
@@ -145,8 +174,8 @@ def _slice_area(owner, hot_segments, cold_segments, q, ends, hot_bounds, cold_bo
     # Each boundary's position is a variable: every cell it bounds reads it,
     # and repeating its heat expression there made each solver iteration
     # many times dearer (a Hallberg retrofit step took 257 s, not 6 s).
-    hot_bounds = [(_position_var(owner, p), d) for p, d in hot_bounds]
-    cold_bounds = [(_position_var(owner, p), d) for p, d in cold_bounds]
+    hot_bounds = [(_position_var(owner, p, at), d) for p, d, at in hot_bounds]
+    cold_bounds = [(_position_var(owner, p, at), d) for p, d, at in cold_bounds]
     return _slice_cells(
         float(owner.duty_tolerance),
         hot_segments,
@@ -212,7 +241,8 @@ def _design_slice_area(owner, unit, n: int, point) -> float | None:
     if side != "recovery":
         return _design_utility_slice_area(owner, index, n, point)
     match = owner.spec.recovery[index]
-    hot, cold = owner.hot_profiles[n][match.hot], owner.cold_profiles[n][match.cold]
+    hot = _as_designed(owner.hot_profiles[n][match.hot], point)
+    cold = _as_designed(owner.cold_profiles[n][match.cold], point)
     duty = float(point[0])
 
     def fraction(profile, inlet, outlet, recorded) -> float:
@@ -226,6 +256,30 @@ def _design_slice_area(owner, unit, n: int, point) -> float | None:
     a = fraction(hot, h_in, h_out, point[8])
     b = fraction(cold, c_in, c_out, point[9])
     return _design_pair_slice_area(owner, (hot, a, h_in), (cold, b, c_in), duty)
+
+
+def _as_designed(profile: ThermalProfile, point) -> ThermalProfile:
+    """``profile`` with the film coefficients that a design point recorded
+    (its twelfth field, by side and segment identity), and today's for a
+    segment without one. The factor of a slice cap then holds only what the
+    solver's slices and the exact ones differ by, not what fouled since."""
+
+    films = _recorded_films(point, profile.side)
+    if len(films) == 1 and not profile.segmented:
+        return replace(profile, htc=tuple(films.values()))
+    return replace(
+        profile,
+        htc=tuple(
+            films.get(identity, today)
+            for identity, today in zip(profile.identities, profile.htc)
+        ),
+    )
+
+
+def _recorded_films(point, side: str) -> dict[str, float]:
+    """A design point's film coefficients on ``side``, by segment identity."""
+
+    return point[11].get(side, {}) if len(point) > 11 else {}
 
 
 def _solver_endpoints(point, profiles) -> list[float]:
@@ -245,9 +299,13 @@ def _solver_endpoints(point, profiles) -> list[float]:
     return endpoints
 
 
-def _design_pair_slice_area(owner, hot_side, cold_side, duty: float) -> float:
+def _design_pair_slice_area(
+    owner, hot_side, cold_side, duty: float, *, utility: str = ""
+) -> float:
     """``_design_slice_area`` between two profiles, each side given as
-    ``(profile, flow fraction, inlet)``."""
+    ``(profile, flow fraction, inlet)``. The side (``"hot"`` or ``"cold"``)
+    of a ``utility`` runs from end to end of its profile, so the solve takes
+    its boundaries, numbers there, without rounding."""
 
     import numpy as np
 
@@ -255,16 +313,25 @@ def _design_pair_slice_area(owner, hot_side, cold_side, duty: float) -> float:
     cold, b, c_in = cold_side
     h_out = _rounded_temperature(hot, _rounded_heat(hot, h_in) + duty / a)
     c_out = _rounded_temperature(cold, _rounded_heat(cold, c_in) + duty / b)
+
+    def at_boundary(profile, k: int, inlet: float, outlet: float):
+        boundary = profile.breakpoints[k]
+        if profile.side == utility:
+            return np.array([boundary]), np.array([profile.heat(float(boundary))])
+        ends = sorted((inlet, outlet))
+        at = smooth_clip(np.array([boundary]), *ends, profile.rounding_widths[k])
+        return at, profile.heat(at) - _rounded_heat(profile, inlet)
+
     hot_bounds, cold_bounds = [], []
-    for k, boundary in enumerate(hot.breakpoints):
-        at = smooth_clip(np.array([boundary]), h_out, h_in, hot.rounding_widths[k])
-        given = a * (hot.heat(at) - _rounded_heat(hot, h_in))
+    for k in range(len(hot.breakpoints)):
+        at, heat = at_boundary(hot, k, h_in, h_out)
+        given = a * heat
         rest = (duty - given[0]) / b
         partner = _rounded_temperature(cold, _rounded_heat(cold, c_in) + rest)
         hot_bounds.append((given, at - partner))
-    for k, boundary in enumerate(cold.breakpoints):
-        at = smooth_clip(np.array([boundary]), c_in, c_out, cold.rounding_widths[k])
-        received = b * (cold.heat(at) - _rounded_heat(cold, c_in))
+    for k in range(len(cold.breakpoints)):
+        at, heat = at_boundary(cold, k, c_in, c_out)
+        received = b * heat
         rest = (duty - received[0]) / a
         partner = _rounded_temperature(hot, _rounded_heat(hot, h_in) + rest)
         cold_bounds.append((duty - received, partner - at))
@@ -314,8 +381,10 @@ def _design_utility_slice_area(owner, index: int, n: int, point) -> float | None
     import numpy as np
 
     match = owner.spec.utilities[index]
-    profile = stream_profile(owner, n, match)
+    profile = _as_designed(stream_profile(owner, n, match), point)
     own = utility_profile(owner, n, match)
+    if own is not None:
+        own = _as_designed(own, point)
     heater = match.side == HEATER
     # Source then sink, each inlet and outlet: a heater's source is its
     # utility, a cooler's its stream.
@@ -327,7 +396,9 @@ def _design_utility_slice_area(owner, index: int, n: int, point) -> float | None
         utility = (own, scale, own.supply)
         stream = (profile, 1.0, sink_in if heater else source_in)
         hot_side, cold_side = (utility, stream) if heater else (stream, utility)
-        return _design_pair_slice_area(owner, hot_side, cold_side, float(point[0]))
+        return _design_pair_slice_area(
+            owner, hot_side, cold_side, float(point[0]), utility=own.side
+        )
     util_in, util_out = utility_side_temperatures(owner, n, index)
     duty = float(point[0])
     stream_in = sink_in if heater else source_in
@@ -343,8 +414,9 @@ def _design_utility_slice_area(owner, index: int, n: int, point) -> float | None
         else:
             gap = duty * (at - util_in) - (util_out - util_in) * (duty - d)
             bounds.append((d, gap / duty))
-    utility = [(min(util_in, util_out), max(util_in, util_out))]
-    utility = [(*utility[0], _utility_htc(owner, n, match))]
+    films = _recorded_films(point, "hot" if heater else "cold")
+    film = next(iter(films.values()), _utility_htc(owner, n, match))
+    utility = [(min(util_in, util_out), max(util_in, util_out), film)]
     stream = _segments(profile)
     if heater:
         ends = (util_in - stream_out, util_out - stream_in)
@@ -364,12 +436,14 @@ def _design_utility_slice_area(owner, index: int, n: int, point) -> float | None
     return float(np.asarray(sized).ravel()[0])
 
 
-def _position_var(owner, position):
-    """``position`` held by a variable of its own; a number stays as it is."""
+def _position_var(owner, position, start: float | None):
+    """``position`` held by a variable of its own, which begins at ``start``
+    in a try that asks for it and at 0 otherwise; a number stays as it is."""
 
     if isinstance(position, int | float):
         return position
-    held = owner._var("slice_position", 0.0, None, None)
+    begin = start if owner.solve_try.positions_started and start is not None else 0.0
+    held = owner._var("slice_position", begin, None, None)
     owner._equal(held, position)
     return held
 

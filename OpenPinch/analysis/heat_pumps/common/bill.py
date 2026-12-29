@@ -19,11 +19,11 @@ from ...settlement import Side, over_their_ranges
 from ...targeting.context import wanted_of_the_mains
 from ...targeting.utilities import (
     AMBIENT_ORDER,
-    _price_at,
     ambient_sink,
     chillers_at_their_duty,
     cooling_margin,
     is_default_utility,
+    price_at,
     priced_at_need,
     settled_uses,
     utility_side,
@@ -194,7 +194,7 @@ def case_bill(
         return np.array(
             [
                 (
-                    _price_at(utility, period_idx, carbon_price),
+                    price_at(utility, period_idx, carbon_price),
                     accounted_emission_factor(utility, period_idx),
                 )
                 for utility in utilities

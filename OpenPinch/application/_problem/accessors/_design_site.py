@@ -438,9 +438,10 @@ class _SiteDesign:
         options (``configuration``), as outcomes. Each network takes
         ``run_id`` (the enclosing result's, when given) and the task of the
         outcome it is recorded under, so a result that selects it verifies.
-        With ``skip_unbalanced``, a network the site balance cannot close
-        (``ValueError``: a level beyond its import capacity) is left out
-        rather than raised, as an evolved result stands without it."""
+        A network the site balance cannot close (``ValueError``: a level
+        beyond its import or dump capacity) is left out. When none closes,
+        the first failure is raised, or with ``skip_unbalanced`` nothing is
+        returned, as an evolved result stands without them."""
         from ....analysis.heat_exchanger_networks.execution.executor import (
             _site_letdown_price,
         )
@@ -458,7 +459,7 @@ class _SiteDesign:
 
         # The problem's own zones, not a copy: the arrays are read off them.
         root = self._problem._require_prepared_root_zone()
-        outcomes = []
+        outcomes, unbalanced = [], []
         for network in joined_process_networks(priced, level_held=held):
             with temporary_zone_configuration(root, configuration):
                 config = root.config
@@ -478,10 +479,9 @@ class _SiteDesign:
                 )
             try:
                 priced_network = priced_by_site_balance(network, system)
-            except ValueError:
-                if skip_unbalanced:
-                    continue
-                raise
+            except ValueError as failure:
+                unbalanced.append(failure)
+                continue
             # A task of its own: an export writes each outcome to
             # results/<task_id>.json.
             task = templates[0].task.model_copy(
@@ -502,6 +502,8 @@ class _SiteDesign:
                     }
                 )
             )
+        if unbalanced and not outcomes and not skip_unbalanced:
+            raise unbalanced[0]
         return tuple(outcomes)
 
     def _joined_process_design(

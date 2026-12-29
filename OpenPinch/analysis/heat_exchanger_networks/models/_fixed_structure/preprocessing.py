@@ -121,7 +121,7 @@ def prepare_fixed_structure(owner) -> None:
         for k in range(owner.S)
     }
     owner.recovery_idle = _idle_recovery_periods(owner)
-    _check_utility_reach(owner)
+    owner.utility_idle = _idle_utility_periods(owner)
     owner.implied_cold_ends = utility_free_components(owner)
 
 
@@ -199,6 +199,15 @@ def stream_off(owner, n: int, match: UtilityMatch) -> bool:
     """Whether the process stream of a utility exchanger is off in period n."""
 
     return _off(stream_profile(owner, n, match))
+
+
+def utility_off(owner, n: int, e: int) -> bool:
+    """Whether utility exchanger ``e`` carries nothing in period n: its stream
+    is off, or its utility is out of reach of it."""
+
+    return owner.utility_idle[n][e] is not None or stream_off(
+        owner, n, owner.spec.utilities[e]
+    )
 
 
 def stream_profile(owner, n: int, match: UtilityMatch) -> ThermalProfile:
@@ -310,13 +319,14 @@ def _check_indices(owner) -> None:
             raise ValueError(f"utility match {match} is outside the problem axes.")
 
 
-def utility_free_components(owner) -> set[int]:
-    """Return one cold stream per utility-free group whose end is implied.
+def utility_free_components(owner) -> list[set[int]]:
+    """Per period, one cold stream per utility-free group whose end is implied.
 
     Streams linked only by recovery (no heater or cooler anywhere in the
-    group) must balance exactly. Their target equations are then dependent,
-    so one cold stream's end condition is dropped (energy balance implies it)
-    to keep the system square for the NLP solver.
+    group, or none in reach in the period) must balance exactly. Their target
+    equations are then dependent, so one cold stream's end condition is
+    dropped (energy balance implies it) to keep the system square for the NLP
+    solver.
     """
 
     parent = {("hot", i): ("hot", i) for i in range(owner.I)}
@@ -330,24 +340,28 @@ def utility_free_components(owner) -> set[int]:
 
     for match in owner.spec.recovery:
         parent[find(("hot", match.hot))] = find(("cold", match.cold))
-    with_utility = {
-        find(("cold", m.stream) if m.side == HEATER else ("hot", m.stream))
-        for m in owner.spec.utilities
+    units = {
+        e: find(("cold", m.stream) if m.side == HEATER else ("hot", m.stream))
+        for e, m in enumerate(owner.spec.utilities)
     }
     groups: dict[Any, list[tuple[str, int]]] = {}
     for node in parent:
         groups.setdefault(find(node), []).append(node)
-    implied: set[int] = set()
+    implied: list[set[int]] = [set() for _n in range(owner.N_periods)]
     for root, members in groups.items():
         colds = sorted(index for side, index in members if side == "cold")
         hots = sorted(index for side, index in members if side == "hot")
-        if root in with_utility or not colds or not hots:
-            continue
+        own = [e for e, group in units.items() if group == root]
         for n in range(owner.N_periods):
+            missed = [owner.utility_idle[n][e] for e in own]
+            if None in missed or not (missed or (colds and hots)):
+                continue
             imbalance = sum(owner.hot_load[n][i] for i in hots) - sum(
                 owner.cold_load[n][j] for j in colds
             )
             if abs(imbalance) > max(owner.duty_tolerance, 1e-6):
+                if missed:
+                    raise ValueError(f"in period {n} the {missed[0]}")
                 names = [_name(owner, "hot", i) for i in hots] + [
                     _name(owner, "cold", j) for j in colds
                 ]
@@ -356,7 +370,8 @@ def utility_free_components(owner) -> set[int]:
                     f"and their heat loads differ by {imbalance:g} kW in period "
                     f"{n}; add a utility exchanger."
                 )
-        implied.add(colds[0])
+            if colds and hots:
+                implied[n].add(colds[0])
     return implied
 
 
@@ -393,48 +408,74 @@ def _idle_recovery_periods(owner) -> list[list[bool]]:
     return idle
 
 
-def _check_utility_reach(owner) -> None:
-    """Reject utility exchangers that cannot meet their approach at any duty.
+def _idle_utility_periods(owner) -> list[list[str | None]]:
+    """Per period, why each utility exchanger cannot run there, if so.
 
-    Every listed exchanger keeps its approach constraint even at zero duty, so
-    a utility that is too cold (or too hot) for its stream would make the
-    whole problem infeasible rather than idle.
+    An exchanger keeps its approach even at zero duty, so where its utility
+    is too cold (or too hot) for its stream it is held idle, with no approach
+    to keep, as the design models hold it. One that is out of reach in every
+    period that its stream runs in cannot run at all and raises, and so does
+    one in a period that a plant at hand runs it in (``utility_runs``).
     """
 
-    for n in range(owner.N_periods):
-        for (side, stream, k), members in owner.utility_chain.items():
-            for position, e in enumerate(members):
-                match = owner.spec.utilities[e]
-                dt = owner.utility_dt[n][e]
-                profile = stream_profile(owner, n, match)
-                own = utility_profile(owner, n, match)
-                if own is None:
-                    util_in, util_out = utility_side_temperatures(owner, n, e)
-                else:
-                    util_in = util_out = own.supply
-                last_at_end = position == len(members) - 1 and (
-                    (side == HEATER and k == 0) or (side == COOLER and k == owner.S - 1)
-                )
-                if side == HEATER:
-                    reach = util_out - profile.supply
-                    end_reach = util_in - profile.target
-                    what = f"cold stream {_name(owner, 'cold', stream)}"
-                else:
-                    reach = profile.supply - util_out
-                    end_reach = profile.target - util_in
-                    what = f"hot stream {_name(owner, 'hot', stream)}"
-                label = (
-                    f"{'heater' if side == HEATER else 'cooler'} using "
-                    f"{_utility_name(owner, side, match.utility)} on {what}"
-                )
-                if reach + owner.tol < dt:
+    periods = range(owner.N_periods)
+    count = len(owner.spec.utilities)
+    idle: list[list[str | None]] = [[None] * count for _n in periods]
+    for members in owner.utility_chain.values():
+        for position, e in enumerate(members):
+            match = owner.spec.utilities[e]
+            last = position == len(members) - 1
+            missed = [_reach_missed(owner, n, e, last) for n in periods]
+            runs = [n for n in periods if not stream_off(owner, n, match)] or periods
+            if all(missed[n] for n in runs):
+                raise ValueError(missed[runs[0]])
+            for n in sorted(owner.spec.utility_runs.get(e, ())):
+                if missed[n]:
                     raise ValueError(
-                        f"{label} cannot meet its {dt:g} K minimum approach at "
-                        "any duty; the utility is on the wrong side of the "
-                        "stream's temperature range."
+                        f"{missed[n]} The given network runs it in period {n}."
                     )
-                if last_at_end and end_reach + owner.tol < dt:
-                    raise ValueError(
-                        f"{label} is last at the stream end but cannot meet its "
-                        f"{dt:g} K minimum approach against the stream target."
-                    )
+            for n in periods:
+                idle[n][e] = missed[n]
+    return idle
+
+
+def _reach_missed(owner, n: int, e: int, last: bool) -> str | None:
+    """Why utility exchanger ``e``, ``last`` of its chain or not, can keep its
+    approach at no duty in period ``n``; ``None`` when it can."""
+
+    match = owner.spec.utilities[e]
+    side, stream, k = match.side, match.stream, match.after_stage
+    dt = owner.utility_dt[n][e]
+    profile = stream_profile(owner, n, match)
+    own = utility_profile(owner, n, match)
+    if own is None:
+        util_in, util_out = utility_side_temperatures(owner, n, e)
+    else:
+        util_in, util_out = own.supply, own.target
+    last_at_end = last and (
+        (side == HEATER and k == 0) or (side == COOLER and k == owner.S - 1)
+    )
+    if side == HEATER:
+        reach = util_out - profile.supply
+        end_reach = util_in - profile.target
+        what = f"cold stream {_name(owner, 'cold', stream)}"
+    else:
+        reach = profile.supply - util_out
+        end_reach = profile.target - util_in
+        what = f"hot stream {_name(owner, 'hot', stream)}"
+    label = (
+        f"{'heater' if side == HEATER else 'cooler'} using "
+        f"{_utility_name(owner, side, match.utility)} on {what}"
+    )
+    if reach + owner.tol < dt:
+        return (
+            f"{label} cannot meet its {dt:g} K minimum approach at "
+            "any duty; the utility is on the wrong side of the "
+            "stream's temperature range."
+        )
+    if last_at_end and end_reach + owner.tol < dt:
+        return (
+            f"{label} is last at the stream end but cannot meet its "
+            f"{dt:g} K minimum approach against the stream target."
+        )
+    return None

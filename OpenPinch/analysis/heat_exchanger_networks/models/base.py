@@ -143,18 +143,6 @@ class BaseHeatExchangerNetworkModel(ABC):
         "Populate model attributes from the OpenPinch private array adapter."
         return _parameters.get_model_parameters_from_solver_arrays(self)
 
-    def _utility_solved_outlet_temperature(
-        self,
-        side: str,
-        period_idx: int,
-        match_index: int,
-        utility: int,
-        heat_duty: float | None = None,
-    ):
-        return _approach._utility_solved_outlet_temperature(
-            self, side, period_idx, match_index, utility, heat_duty
-        )
-
     def set_match_restrictions(self, restrictions) -> None:
         "Apply inherited topology restrictions in the source array shape."
         return _approach.set_match_restrictions(self, restrictions)

@@ -50,13 +50,15 @@ class SiteBalancePeriod:
 
 def letdowns(levels: SiteUtilityLevels, n: int) -> list[tuple[int, int]]:
     """Each pair ``(h, l)`` where level h lies wholly above level l in
-    period ``n``."""
+    period ``n``, and l is not held there."""
     items = levels.levels
     return [
         (h, low)
         for h, upper in enumerate(items)
         for low, lower in enumerate(items)
-        if h != low and upper.t_low[n] >= lower.t_high[n]
+        if h != low
+        and upper.t_low[n] >= lower.t_high[n]
+        and n not in lower.held_periods
     ]
 
 
@@ -82,7 +84,9 @@ def add_site_balance(
             bound = None if capacity is None else capacity[n]
             imports[i] = m.Var(value=0.0, lb=0.0, ub=bound)
         if level.dumps:
-            dumps[i] = m.Var(value=0.0, lb=0.0)
+            capacity = level.dump_capacity
+            bound = None if capacity is None else capacity[n]
+            dumps[i] = m.Var(value=0.0, lb=0.0, ub=bound)
             # A dump credit (a negative price) pays for steam the processes
             # raise; dumping bought or let-down steam earns none, and
             # crediting it would let the site buy steam to sell it.
@@ -180,6 +184,8 @@ def balance_of_loads(
     levels: SiteUtilityLevels,
     use: Mapping[str, Sequence[float]],
     generation: Mapping[str, Sequence[float]],
+    *,
+    given: SiteUtilityLevels | None = None,
 ) -> UtilitySystemBalance:
     """The cheapest site balance of fixed loads.
 
@@ -188,7 +194,9 @@ def balance_of_loads(
     the linear programme ``add_site_balance`` writes into a site network's
     model, with every duty fixed, solved with SciPy: it needs no synthesis
     solver. Raises ``ValueError`` when a period's loads cannot be balanced
-    (an import capacity too small for them).
+    (an import capacity too small for them), and names the limits of the
+    levels: those of ``given`` where the limits of ``levels`` are wider than
+    the case gives them.
     """
 
     from scipy.optimize import linprog
@@ -218,11 +226,12 @@ def balance_of_loads(
                 # per level, user 2026-12-08). Bounded by the raised steam
                 # alone, a main bought steam to sell its own (Codex review
                 # of #708).
-                credit = level.dump_price[n] < 0.0
-                net = max(raised[i] - used[i], 0.0)
-                columns.append(
-                    ("dump", i, level.dump_price[n], net if credit else None)
-                )
+                capacity = level.dump_capacity
+                bound = None if capacity is None else capacity[n]
+                if level.dump_price[n] < 0.0:
+                    net = max(raised[i] - used[i], 0.0)
+                    bound = net if bound is None else min(net, bound)
+                columns.append(("dump", i, level.dump_price[n], bound))
         columns += [
             ("flow", pair, levels.letdown_price, None) for pair in letdowns(levels, n)
         ]
@@ -245,9 +254,18 @@ def balance_of_loads(
             method="highs",
         )
         if not solved.success:
+            limits = [
+                f"{level.name} {verb} at most {capacity[n]:.2f} kW"
+                for level in (given or levels).levels
+                for verb, capacity in (
+                    ("takes in", level.import_capacity),
+                    ("gives out", level.dump_capacity),
+                )
+                if capacity is not None and capacity[n] is not None
+            ]
             raise ValueError(
                 "the site utility balance of these loads has no solution in "
-                f"period {n} ({solved.message})."
+                f"period {n} ({'; '.join(limits) or solved.message})."
             )
         values = {
             (kind, key): float(x)

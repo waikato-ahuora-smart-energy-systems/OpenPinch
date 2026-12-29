@@ -21,9 +21,12 @@ class SiteUtilityLevel(BaseModel):
     ``import_price`` is the price of buying heat into the level (hot and
     both levels); ``dump_price`` that of rejecting a surplus from it (cold
     and both levels). ``import_capacity`` bounds the duty bought per period
-    (``None`` for no bound). ``t_high`` and ``t_low`` span the level's
+    (``None`` for no bound), ``dump_capacity`` that rejected; on a both level
+    each stands by itself. ``t_high`` and ``t_low`` span the level's
     temperatures per period; in a period heat is let down from one level to
-    another only when the first lies wholly above the second.
+    another only when the first lies wholly above the second, and to none in
+    its ``held_periods`` (indices): a chiller beside a cooler with a limit takes
+    only what the processes give it.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -35,6 +38,8 @@ class SiteUtilityLevel(BaseModel):
     import_price: tuple[float, ...] | None = None
     dump_price: tuple[float, ...] | None = None
     import_capacity: tuple[float | None, ...] | None = None
+    dump_capacity: tuple[float | None, ...] | None = None
+    held_periods: tuple[int, ...] = ()
 
     @model_validator(mode="after")
     def _check(self) -> SiteUtilityLevel:
@@ -57,6 +62,8 @@ class SiteUtilityLevel(BaseModel):
             )
         if self.import_capacity is not None and not imports:
             raise ValueError("only a hot or both level takes import_capacity")
+        if self.dump_capacity is not None and not dumps:
+            raise ValueError("only a cold or both level takes dump_capacity")
         for prices in (self.import_price, self.dump_price):
             if prices is not None and not all(math.isfinite(p) for p in prices):
                 raise ValueError("level prices must be finite")
@@ -96,6 +103,7 @@ class SiteUtilityLevels(BaseModel):
                 level.import_price,
                 level.dump_price,
                 level.import_capacity,
+                level.dump_capacity,
             ):
                 if values is not None and len(values) != periods:
                     raise ValueError(

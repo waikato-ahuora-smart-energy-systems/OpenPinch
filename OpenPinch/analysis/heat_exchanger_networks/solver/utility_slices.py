@@ -80,8 +80,9 @@ def with_utility_slices(
         _take(data, short, long, order, fractions)
         utilities[axis] = new_names
         axis_maps[axis] = {name: index for index, name in enumerate(new_names)}
-        segment_names = [f"{name}.S1" for name in new_names]
-        data[f"{long}_segment_identities"][:, 0] = segment_names
+        identities = data[f"{long}_segment_identities"]
+        identities[:, 0] = [f"{name}.S1" for name in new_names]
+        segment_names = [name for row in identities for name in row if name]
         axis_maps[f"{long}_segments"] = {
             name: index for index, name in enumerate(segment_names)
         }
@@ -366,11 +367,13 @@ def _take(data, short: str, long: str, order, fractions) -> None:
     new_out = inlet[:, index] + ends * (outlet[:, index] - inlet[:, index])
     data[f"T_{short}_in_period"] = new_in
     data[f"T_{short}_out_period"] = new_out
-    data[f"{long}_segment_t_in_period"][:, :, 0] = new_in
-    data[f"{long}_segment_t_out_period"][:, :, 0] = new_out
-    duty = data[f"{long}_segment_duty_period"][:, :, 0] * shares
-    data[f"{long}_segment_duty_period"][:, :, 0] = duty
-    data[f"{long}_segment_cumulative_duty_period"][:, :, 1] = duty
+    # A utility left whole keeps its own segments.
+    cut = np.flatnonzero(shares < 1.0)
+    data[f"{long}_segment_t_in_period"][:, cut, 0] = new_in[:, cut]
+    data[f"{long}_segment_t_out_period"][:, cut, 0] = new_out[:, cut]
+    duty = data[f"{long}_segment_duty_period"][:, cut, 0] * shares[cut]
+    data[f"{long}_segment_duty_period"][:, cut, 0] = duty
+    data[f"{long}_segment_cumulative_duty_period"][:, cut, 1:] = duty[..., None]
 
 
 __all__ = [

@@ -4,10 +4,13 @@ utility exchangers, utility caps.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 from typing import Any
 
+from .._base import chillers as _chillers
 from .._base import default_utilities as _defaults
+from .._base import utility_caps as _caps
 from ..thermal_profiles import smooth_clip
 from .areas import (
     _common_areas,
@@ -23,6 +26,7 @@ from .preprocessing import (
     _utility_htc,
     stream_off,
     stream_profile,
+    utility_off,
     utility_profile,
     utility_side_temperatures,
 )
@@ -32,6 +36,9 @@ from .slices import (
     _interior_approaches,
     _segments,
     _slice_area,
+    _start_clip,
+    _start_heat,
+    _start_rest,
 )
 from .spec import (
     COOLER,
@@ -66,8 +73,6 @@ def build_fixed_structure_equations(owner) -> None:
         "theta_u",
         "utility_in",
         "utility_out",
-        "utility_fraction",
-        "utility_outlet",
     ):
         setattr(owner, name, [])
     # Each segmented unit's slice area by (area name, period), for the goals
@@ -90,8 +95,10 @@ def build_fixed_structure_equations(owner) -> None:
             duty = sum(owner.q_u[n][e] for e in units)
             owner._at_least(duty, target - band)
             owner._at_least(target + band, duty)
+    _utility_limits(owner)
     if owner.minimisation_goal not in {"rating", "retrofit"}:
         _default_utility_limits(owner)
+        _chiller_limits(owner)
     if owner.minimisation_goal in {"total area", "total cost"}:
         _common_areas(owner)
     elif owner.minimisation_goal == "rating":
@@ -101,6 +108,25 @@ def build_fixed_structure_equations(owner) -> None:
     else:
         owner.area_r = None
         owner.area_u = None
+
+
+def _utility_limits(owner) -> None:
+    """Hold each utility, over all its exchangers and slices, to its
+    ``maximum_heat_flow`` in every period, as a new design is, or to what the
+    network at hand draws where that is more (``spec.utility_draws``)."""
+
+    draws = owner.spec.utility_draws
+    for side, utilities, n, most in _caps.utility_limits(owner):
+        duties = [
+            owner.q_u[n][e]
+            for e, m in enumerate(owner.spec.utilities)
+            if m.side == side
+            and m.utility in utilities
+            and not utility_off(owner, n, e)
+        ]
+        most = max(most, sum(draws.get((side, u, n), 0.0) for u in utilities))
+        if duties and math.isfinite(most):
+            owner._at_least(most, _sum(duties))
 
 
 def _default_utility_limits(owner) -> None:
@@ -129,10 +155,39 @@ def _default_utility_limits(owner) -> None:
                 for e, m in units
                 if m.stream in streams
                 and m.utility in defaults
-                and not stream_off(owner, n, m)
+                and not utility_off(owner, n, e)
             ]
             if duties:
                 owner._at_least(most + LEVEL_BAND * max(1.0, most), _sum(duties))
+
+
+def _chiller_limits(owner) -> None:
+    """Hold a chiller beside a cooler with a limit to the heat of its stream
+    that no other cooler reaches, or what the network already gives it.
+
+    The structure is fixed, so a stream with no cooler free of limits keeps
+    the chiller: it has no other way out.
+    """
+    units = [(e, m) for e, m in enumerate(owner.spec.utilities) if m.side == COOLER]
+    for streams, chillers, n, most in _chillers.limits_on_streams(
+        owner, sorted({m.stream for _e, m in units})
+    ):
+        ways_out = {
+            m.stream
+            for m in (*owner.spec.utilities, *owner.spec.removed_utilities)
+            if m.side == COOLER
+            and m.utility not in chillers
+            and not math.isfinite(owner.Q_cu_max_period[n][m.utility])
+        }
+        duties = [
+            owner.q_u[n][e]
+            for e, m in units
+            if m.stream in ways_out.intersection(streams)
+            and m.utility in chillers
+            and not utility_off(owner, n, e)
+        ]
+        if duties:
+            owner._at_least(most + LEVEL_BAND * max(1.0, most), _sum(duties))
 
 
 def _period_variables(owner, n: int, start: Mapping[str, Any]) -> None:
@@ -151,7 +206,7 @@ def _period_variables(owner, n: int, start: Mapping[str, Any]) -> None:
     owner.q_u.append(
         [
             owner._param(f"qu{e}p{n}", 0.0)
-            if stream_off(owner, n, m)
+            if utility_off(owner, n, e)
             else owner._var(
                 f"qu{e}p{n}",
                 start["q_u"][e],
@@ -275,7 +330,7 @@ def _stream_balances(owner, n: int) -> None:
                 owner.utility_chain.get((HEATER, j, k), []),
                 n,
                 owner.tc_in[n][j][k - 1] if k > 0 else profile.target,
-                implied=k == 0 and j in owner.implied_cold_ends,
+                implied=k == 0 and j in owner.implied_cold_ends[n],
             )
     del q_u
 
@@ -286,13 +341,14 @@ def _close_stream_link(
     """Utility exchangers in series between a stage and the next one (or end).
 
     A chain's last outlet already is ``downstream``; without a chain the
-    leaving temperature must equal it (unless the energy balance implies it).
+    leaving temperature must equal it. Where the energy balance implies the
+    end, the last equation is left out: a chain at rest has one too.
     """
 
     current = leaving
     for e in chain:
         outlet = owner.utility_out[n][e]
-        if not _off(profile):
+        if not _off(profile) and not (implied and e == chain[-1]):
             owner._equal(profile.heat(outlet) - profile.heat(current), owner.q_u[n][e])
         current = outlet
     if not chain and not implied:
@@ -400,8 +456,6 @@ def _recovery_equations(owner, n: int, start: Mapping[str, Any]) -> None:
 
 def _utility_equations(owner, n: int, start: Mapping[str, Any]) -> None:
     theta_row = []
-    fraction_row: list[Any] = []
-    outlet_row: list[Any] = []
     for e, match in enumerate(owner.spec.utilities):
         profile = stream_profile(owner, n, match)
         own = utility_profile(owner, n, match)
@@ -409,6 +463,13 @@ def _utility_equations(owner, n: int, start: Mapping[str, Any]) -> None:
         stream_out = owner.utility_out[n][e]
         q = owner.q_u[n][e]
         dt = owner.utility_dt[n][e]
+        if owner.utility_idle[n][e]:
+            # Its stream passes as it is, and the approaches are constants no
+            # equation holds, as an idle match's.
+            theta_row.append(
+                (owner._param(f"tu1{e}p{n}", dt), owner._param(f"tu2{e}p{n}", dt))
+            )
+            continue
         if own is None:
             util_in, util_out = utility_side_temperatures(owner, n, e)
             fraction = None
@@ -418,8 +479,10 @@ def _utility_equations(owner, n: int, start: Mapping[str, Any]) -> None:
                 f"w{e}p{n}", start["q_u"][e] / max(own.total, 1e-9), 0.0, None
             )
             util_in = own.supply
-            util_outlet = owner._var(f"tw{e}p{n}", own.target, own.lowest, own.highest)
-            owner._equal(q, fraction * own.heat(util_outlet))
+            # Its flow runs through the whole profile, as a utility given in
+            # one line does; only the share of flow is free.
+            util_outlet = own.target
+            owner._equal(q, fraction * own.total)
         if match.side == HEATER:
             hot_end = util_in - stream_out
             cold_end = util_outlet - stream_in
@@ -490,11 +553,7 @@ def _utility_equations(owner, n: int, start: Mapping[str, Any]) -> None:
                     owner, hot, cold, q, (theta_1, theta_2), *bounds
                 )
         theta_row.append((theta_1, theta_2))
-        fraction_row.append(fraction)
-        outlet_row.append(util_outlet)
     owner.theta_u.append(theta_row)
-    owner.utility_fraction.append(fraction_row)
-    owner.utility_outlet.append(outlet_row)
 
 
 def _start_stream_inlet(owner, n: int, e: int, start) -> float:
@@ -521,7 +580,7 @@ def _linear_utility_interior(
     keeps the constraint smooth and true at zero duty.
 
     When the goal sizes areas by slices, returns the stream's boundaries as
-    ``(position, approach)`` on its side, none on the utility's, for
+    ``(position, approach, start)`` on its side, none on the utility's, for
     ``_slice_area``; otherwise ``None``. Each approach is a variable bounded
     at zero that ``q`` plus a floor times holds the constraint's left side.
     The floor (a millionth of the duty tolerance, as the slices' smoothing
@@ -536,11 +595,14 @@ def _linear_utility_interior(
     for index, (boundary, width) in enumerate(
         zip(profile.breakpoints, profile.rounding_widths)
     ):
+        begin = _start_heat(
+            profile, 1.0, stream_in, _start_clip(boundary, stream_in, stream_out)
+        )
         if match.side == HEATER:
             point = smooth_clip(boundary, stream_in, stream_out, width)
             d = profile.heat(point) - profile.heat(stream_in)
             gap = q * (util_in - point) - (util_in - util_out) * (q - d)
-            position = q - d
+            position, begin = q - d, _start_rest(q, begin)
         else:
             point = smooth_clip(boundary, stream_out, stream_in, width)
             d = profile.heat(point) - profile.heat(stream_in)
@@ -550,7 +612,7 @@ def _linear_utility_interior(
         if sized:
             approach = _approach_var(owner, f"ds{index}{tag}", dt)
             owner._equal((q + floor) * approach, gap)
-            bounds.append((position, approach))
+            bounds.append((position, approach, begin))
     if not sized:
         return None
     return ([], bounds) if match.side == HEATER else (bounds, [])

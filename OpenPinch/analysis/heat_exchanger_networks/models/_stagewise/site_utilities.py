@@ -109,6 +109,7 @@ def priced_site_balance(model) -> UtilitySystemBalance | None:
         _within_tolerance(model.site_utilities.levels, use, generation),
         use,
         generation,
+        given=model.site_utilities.levels,
     )
 
 
@@ -117,29 +118,33 @@ def _within_tolerance(
     use: dict[str, list[float]],
     generation: dict[str, list[float]],
 ) -> SiteUtilityLevels:
-    """``levels`` with each import capacity widened by the tolerance a
-    solved balance may miss closing by (``BALANCE_TOLERANCE`` of the
-    level's largest flow, or of 1 kW): a load a solver tolerance over a
-    capped import passes ``balance_misses`` and must be priced too (Codex
+    """``levels`` with each import and dump capacity widened by the
+    tolerance a solved balance may miss closing by (``BALANCE_TOLERANCE``
+    of the level's largest flow, or of 1 kW): a load a solver tolerance over
+    a capped import passes ``balance_misses`` and must be priced too (Codex
     review of #708). A period without a cap (``None``) keeps none."""
-    widened = []
-    for level in levels.levels:
-        capacity = level.import_capacity
-        if capacity is not None:
-            capacity = tuple(
-                None
-                if cap is None
-                else cap
-                + BALANCE_TOLERANCE
-                * max(
-                    1.0,
-                    cap,
-                    use.get(level.name, [0.0] * len(capacity))[n]
-                    + generation.get(level.name, [0.0] * len(capacity))[n],
-                )
-                for n, cap in enumerate(capacity)
-            )
-        widened.append(level.model_copy(update={"import_capacity": capacity}))
+
+    def wider(level, capacity):
+        if capacity is None:
+            return None
+        none = [0.0] * len(capacity)
+        used, raised = use.get(level.name, none), generation.get(level.name, none)
+        return tuple(
+            None
+            if cap is None
+            else cap + BALANCE_TOLERANCE * max(1.0, cap, used[n] + raised[n])
+            for n, cap in enumerate(capacity)
+        )
+
+    widened = [
+        level.model_copy(
+            update={
+                "import_capacity": wider(level, level.import_capacity),
+                "dump_capacity": wider(level, level.dump_capacity),
+            }
+        )
+        for level in levels.levels
+    ]
     return levels.model_copy(update={"levels": tuple(widened)})
 
 

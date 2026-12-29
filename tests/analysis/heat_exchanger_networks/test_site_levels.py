@@ -133,6 +133,25 @@ def test_a_hot_utilitys_maximum_heat_flow_caps_its_imports():
     assert system.levels.level("CW").import_capacity is None
 
 
+def test_a_mains_limit_holds_for_what_the_site_sends_out_too():
+    problem = _problem(
+        [
+            _utility("LPS", "Both", 150.0, 149.9, 30.0, cap=12.5),
+            _utility("HPS", "Hot", 250.0, 249.9, 40.0),
+            _utility("CW", "Cold", 20.0, 25.0, 5.0, cap=80.0),
+        ]
+    )
+
+    system = site_utility_system(
+        problem_to_solver_arrays(problem, 10.0),
+        capacities=utility_capacities(problem.master_zone),
+    )
+
+    assert system.levels.level("LPS").import_capacity == pytest.approx((12.5,))
+    assert system.levels.level("LPS").dump_capacity == pytest.approx((12.5,))
+    assert system.levels.level("CW").dump_capacity == pytest.approx((80.0,))
+
+
 def test_a_limit_given_once_holds_in_every_period():
     source = _problem(
         [

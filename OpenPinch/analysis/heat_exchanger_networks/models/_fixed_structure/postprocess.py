@@ -6,7 +6,7 @@ import math
 from collections.abc import Mapping, Sequence
 
 from ....heat_transfer import chen_lmtd, log_mean_temperature_difference
-from ...costing import area_cost, traversal_cost, utility_cost
+from ...costing import area_cost, utility_cost
 from ...solver.piecewise import (
     duty_aligned_area_contributions,
     utility_thermal_profile,
@@ -62,6 +62,12 @@ def post_process_fixed_structure(owner) -> None:
     owner.recovery_results = []
     for r, match in enumerate(spec.recovery):
         periods = []
+        # Every period has slices where one has: the unit's area is read off
+        # them, and a stream may have one segment left in a period.
+        sliced = any(
+            hot[match.hot].segmented or cold[match.cold].segmented
+            for hot, cold in zip(owner.hot_profiles, owner.cold_profiles)
+        )
         for n in range(owner.N_periods):
             hot = owner.hot_profiles[n][match.hot]
             cold = owner.cold_profiles[n][match.cold]
@@ -78,7 +84,7 @@ def post_process_fixed_structure(owner) -> None:
                 # An idle match holds no approach: its streams pass at this.
                 theta_1 = theta_2 = th_in - tc_in
             slices: tuple = ()
-            if active and (hot.segmented or cold.segmented):
+            if active and sliced:
                 slices = _enhanced(
                     _slices(
                         hot.piecewise(max(x, 1e-9)),
@@ -129,6 +135,9 @@ def post_process_fixed_structure(owner) -> None:
     owner.utility_results = []
     for e, match in enumerate(spec.utilities):
         periods = []
+        sliced = any(
+            stream_profile(owner, n, match).segmented for n in range(owner.N_periods)
+        )
         for n in range(owner.N_periods):
             profile = stream_profile(owner, n, match)
             own = utility_profile(owner, n, match)
@@ -142,12 +151,19 @@ def post_process_fixed_structure(owner) -> None:
                 util_in, util_out = utility_side_temperatures(owner, n, e)
                 utility_curve = None
             else:
-                fraction = value(owner.utility_fraction[n][e])
-                util_in = own.supply
-                util_out = value(owner.utility_outlet[n][e])
-                utility_curve = own.piecewise(max(fraction, 1e-9))
+                fraction = duty / own.total if active else 0.0
+                util_in, util_out = own.supply, own.target
+                # An idle unit has no profile: its segments carry nothing.
+                utility_curve = own.piecewise(fraction) if active else None
+            if owner.utility_idle[n][e]:
+                # An idle unit holds no approach: its stream passes at this.
+                theta_1, theta_2 = (
+                    (util_in - stream_out, util_out - stream_in)
+                    if match.side == HEATER
+                    else (stream_in - util_out, stream_out - util_in)
+                )
             slices = ()
-            if active and (profile.segmented or own is not None):
+            if active and (sliced or own is not None):
                 if utility_curve is None:
                     utility_curve = utility_thermal_profile(
                         identity=_utility_name(owner, match.side, match.utility),
@@ -446,13 +462,7 @@ def _solved_utility_cost(owner, n: int, e: int, result: ExchangerResult) -> floa
     period = result.periods[n]
     if not period.active:
         return 0.0
-    match = owner.spec.utilities[e]
-    own = utility_profile(owner, n, match)
-    if own is None:
-        return utility_cost(period.duty, price=_utility_price(owner, n, e))
-    fraction = _numeric(owner.utility_fraction[n][e])
-    outlet = _numeric(owner.utility_outlet[n][e])
-    return traversal_cost(own, outlet, fraction=fraction)
+    return utility_cost(period.duty, price=_utility_price(owner, n, e))
 
 
 def _at_solver_heat(curve, side: str, temperature: float) -> float:

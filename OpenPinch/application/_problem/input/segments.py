@@ -163,12 +163,19 @@ def _segments_from_profile(
         )
         if key in common
     }
+    heats = np.array([magnitudes(value) for value in cumulative_heat])
+    # Of several periods, one in which no point adds heat is one the stream is
+    # off in: a running period's heats say where its corners lie there.
+    off = np.all(np.diff(heats, axis=0) == 0.0, axis=0) & (num_periods > 1)
+    if off.any():
+        shape = np.arange(len(heats)) if off.all() else heats[:, np.argmin(off)]
+        heats[:, off] = np.asarray(shape, dtype=float)[:, None]
     period_profiles = []
     thermal_direction: float | None = None
     for period_index in range(num_periods):
         raw_profile = np.column_stack(
             (
-                [magnitudes(value)[period_index] for value in cumulative_heat],
+                heats[:, period_index],
                 [magnitudes(value)[period_index] for value in temperatures],
             )
         )
@@ -229,7 +236,10 @@ def _segments_from_profile(
                 name=f"{stream.name}.S{index + 1}",
                 supply_temperature=Value(start_t, temperatures[0].unit),
                 target_temperature=Value(end_t, temperatures[0].unit),
-                heat_flow=Value(np.abs(end_h - start_h), cumulative_heat[0].unit),
+                heat_flow=Value(
+                    np.where(off, 0.0, np.abs(end_h - start_h)),
+                    cumulative_heat[0].unit,
+                ),
                 segment_index=index,
                 **segment_common,
             )

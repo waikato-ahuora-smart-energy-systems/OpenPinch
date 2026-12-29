@@ -135,11 +135,16 @@ def validate_segments(
     )
     all_positive = np.all(duty_profiles > tolerance, axis=0)
     targeting_nonnegative = np.all(duty_profiles >= -tolerance, axis=0)
-    valid_duties = targeting_nonnegative if allow_targeting_duties else all_positive
+    # Of several periods, a segment, or the whole stream, may rest in some.
+    valid_duties = (
+        targeting_nonnegative
+        if allow_targeting_duties or state_size > 1
+        else all_positive
+    )
     if not np.isfinite(duty_profiles).all() or not np.all(valid_duties):
         raise ValueError(
-            "Segment heat flows must be finite and positive within each operating "
-            "period."
+            "Segment heat flows must be finite and positive, or zero in some of "
+            "several operating periods."
         )
     direction: int | None = None
     for index, segment in enumerate(segments):
@@ -207,12 +212,21 @@ def aggregate_segments(
         [segment._value_array(segment._htc, size=state_size) for segment in segments]
     )
     duty = np.sum(duties, axis=0)
+    # Where no segment carries heat, their temperature spans weigh the films.
+    spans = np.abs(
+        [
+            segment._value_array(segment._t_target, size=state_size)
+            - segment._value_array(segment._t_supply, size=state_size)
+            for segment in segments
+        ]
+    )
+    weights = np.where(duty > 0.0, duties, spans)
     resistance = np.sum(
-        np.divide(duties, htcs, out=np.zeros_like(duties), where=htcs > 0.0),
+        np.divide(weights, htcs, out=np.zeros_like(duties), where=htcs > 0.0),
         axis=0,
     )
     effective_htc = np.divide(
-        duty,
+        np.sum(weights, axis=0),
         resistance,
         out=np.zeros_like(duty),
         where=resistance > 0.0,

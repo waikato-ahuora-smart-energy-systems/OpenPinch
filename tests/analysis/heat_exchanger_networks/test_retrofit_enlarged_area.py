@@ -61,6 +61,7 @@ def test_the_limit_on_an_enlargeable_unit_follows_the_exact_mean():
     # much added area and stopped short of what pays.
     limits = []
     owner = SimpleNamespace(
+        solve_try=SimpleNamespace(area_slack=1e-6),
         spec=SimpleNamespace(
             recovery=(object(),),
             utilities=(),

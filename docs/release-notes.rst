@@ -56,14 +56,13 @@ Changed results
   air. It goes to the other coolers, then to the default ``CU``, and the
   warning says what the chiller would cost: with 1,400 kW to cool, water
   limited to 700 kW and a brine beside it, 73.50 $/h for 14.98, in process
-  targets as well. This holds for targets; a network design may still use the
-  chiller there.
+  targets as well. Network designs keep to it too (below).
 - Beyond the limit of the cheapest cooler, the price of cooling at the margin
   is that of the next cooler without a limit, before the default ``CU``.
 - No steam is bought to be sold by a target. Where an outlet pays more than steam costs
   the site is served first, and a warning gives its bill and the one with
   steam bought and the heat sold (-22.50 against -27.50 $/h on one site, which
-  reported the second).
+  reported the second). A site design may still buy steam to sell its heat.
 - Hot oil, hot water, flue gas and other utilities that slope are bought at the
   least total cost, on a process and on a site, where each process takes them
   over their whole range and a site buys no more given heat than its processes
@@ -222,7 +221,7 @@ Utility placement
   ``CU_1``, beside ``CU``, which could end in "Final utility allocation differs
   from the winning placement.". With ``DIRECT_UTILITY_ORDER`` "temperature", which
   a placed case has, a chiller takes the heat beyond the limit of a warmer
-  cooler, as any colder utility does.
+  cooler, as any colder utility does, in targets and in network designs.
 - The residual case of a heat pump on a zone with a ``dt_cont`` multiplier gives
   its default utilities, and the levels placed on it, ``THERMAL_DT_CONT`` times
   that multiplier. They had the plain value and stood too near the process.
@@ -308,12 +307,34 @@ Heat exchanger networks
   cannot heat a stream to 200 at 10 K, gets a network: it takes the utility
   before its last match and ends on a hotter stream. Such a case raised.
 - A utility in segments that the target leaves unused no longer stops a design.
-  Every task failed with "Segment heat flows must be finite and positive". A
-  design now leaves out such a utility where its target puts no duty on it in
-  any period (149,614.9 $/y with steam at 40 $/MWh beside hot oil at 90, as
-  with the oil written in one line): it could take a part of the utility's
-  range where the utility may only return at its outlet. One that the target
-  does use can still be used in part.
+  Every task failed with "Segment heat flows must be finite and positive".
+  Steam at 40 $/MWh beside hot oil at 90 gives 149,614.9 $/y with the oil in
+  segments, as with the oil written in one line.
+- A utility in segments is used over its whole range, as one written in one
+  line is: it leaves every heater or cooler at the end of its profile, and
+  each kWh costs the mean of its segments' prices, weighted by their duties.
+  Hot oil from 200 to 120 degC in two segments could leave a heater at
+  199.6 degC, so the heater was sized, and its oil billed, for oil near its
+  supply. This holds for new designs, duty optimisation, fits, ratings and
+  retrofits, and a design's utility bill no longer drifts from its duties.
+  Changed results: areas and costs of heaters and coolers on such utilities.
+  A 250 kW heater on that oil needs 7.858 m2, for 4.755, and with prices of 30
+  and 10 $/MWh on the segments costs 40,000 $/y under every goal; two heaters
+  of a new design go from 1.56 to 2.02 and 2.07 m2. A few hand-written plants
+  are now refused as too small, as they are with the utility in one line.
+  Couenne closes the total cost model of one period and one stage with such a
+  utility: it is given the same cost in a form that it can prove, where it
+  could run on without end or call the problem infeasible. Such a utility
+  still stands only at the end of a stream, where one in one line may run in
+  slices between the stages too, so a design can miss a cheaper network with
+  it: of 45 random cases with hot oil given both ways, four cost more with the
+  oil in segments, by 12 to 107 %. A design now warns when it takes heat from
+  a dearer utility, the carbon in both prices, while one in segments that may
+  serve the stream has more to give.
+- A rating, or a retrofit of a network, that cannot run at its installed areas
+  names each exchanger that lacks more than 1 % of its area, and what it lacks.
+  Where none does the solver may have missed a network that just runs, and the
+  error suggests an ``area_tolerance`` a little above the one given.
 - One process is placed by price however its zone is written. A process one
   zone deeper (``Site > Works > Plant``) was placed by temperature, and two
   unit operations directly under a site, which are two processes, by price.
@@ -325,6 +346,117 @@ Heat exchanger networks
   brings the default utility into a design. Steam at 180 $/MWh with a limit of
   50 MW lost its 2,272.5 kW to the cheaper default; it now gives the design it
   gives without a limit.
+- A network on streams with a changing heat capacity is rated, retrofitted and
+  given an overdesign margin at the film coefficients of today's case. A side
+  that had fouled or been cleaned since the design cancelled out: an exchanger
+  on a stream written in two segments carried 1,450 kW at a film of 1, 0.5 and
+  0.25 kW/m2/K, where the same stream in one line gives 1,450, 1,385 and
+  1,271 kW, as both do now. Changed results: ratings and retrofits of
+  segmented networks whose film coefficients differ from their design's. A
+  rating also names each unit that needs more than its installed area and the
+  tolerance, with both areas.
+- A network that can run is no longer refused, or dropped from a design,
+  because the solver missed it. A rating, fit, duty optimisation or retrofit
+  whose solve fails is built and tried again with a little more room for the
+  solver: of 388 random networks on segmented streams rated at their own areas
+  94 were refused and 11 are now, and none is at an area tolerance of 5 %
+  (57 were). When every try fails the error says that the solver found no
+  solution, which alone does not show that an exchanger is too small, and the
+  warning about a network that a design drops names it and its cost. Changed
+  results: designs that lost their best network. With
+  ``overdesign_percentage=0`` two review cases go from 326,519 to 203,620 $/y
+  and from 866,144 to 809,215.
+- A network at hand keeps to a utility's ``maximum_heat_flow`` in every period,
+  as a new design of one period did. The limit was read by targets and by new
+  designs only: the fit of a design to every period, a rating, a duty
+  optimisation, an overdesign margin and a retrofit passed it, and so did a
+  site design for its cold utilities. A rating that needs more than the limit
+  now stops, and the error names the utility, its limit and the heat it would
+  carry. A retrofit shows such a plant as it runs, with a warning, and offers
+  only steps that keep to the limit or draw no more than the plant. A stream
+  whose utility may be held back in some period gets the next cheapest one too.
+  In a site design heat over a cold level's limit leaves through the next level
+  that takes it, and on a main the limit holds for what the site buys and,
+  separately, for what it sends out. Changed results, all for cases with a
+  limit: a two-period design with 300 kW of cheap steam costs 182,600 $/y in
+  utilities, as by hand (64,325 before, on up to 800 kW of that steam); a
+  rating of a plant with both steams 174,300 $/y (138,755 before, on 442.75 kW
+  of it); and a site of two processes on a river limited to 100 kW 13,280 $/y
+  (3,320 before, on 400 kW of the river). A site none of whose joined process
+  networks can keep to the limits, and that no evolution can cure, now raises
+  and names the levels' limits.
+
+- **Changed results: heaters and coolers on one stream stand in a row.** Two
+  or more heaters at the end of a stream, or two or more coolers, were sized
+  side by side by network synthesis, each over the stream's whole end, but one
+  after the other by duty optimisation, ratings, overdesign and retrofits. A
+  new network could then be refused at its own areas. They now stand one after
+  the other everywhere: the stream meets the coolest heater first and the
+  warmest cooler first. Areas move, and so may the network chosen. A stream
+  that takes 300 kW from 230 degC steam and 400 kW from 260 degC steam on its
+  way from 130 to 200 degC gets heaters of 4.28 and 6.13 m2 (6.20 and 5.30 m2
+  before, or 4.28 and 4.41 m2 with the stream given in two segments) and the
+  network costs 293,006 $/y both ways (293,332 and 292,504 $/y before); one
+  with two steam levels under a limit costs 187,749 $/y (188,578 $/y before).
+  A network with one heater and one cooler per stream keeps its figures.
+  Exchanger records give each unit its own part of the stream and no split
+  fraction.
+
+- **Changed results: network evolution works on streams that condense or
+  boil.** Evolution was lost on many designs with a bent stream ("its initial
+  model was not solved") and the design returned its unevolved pinch network. A
+  failed first solve is now tried again with each stream's heat where the
+  starting network has it, and then from an even spread; a new limit at a bend no longer counts as going
+  round in circles; and the approach at a bend is held against the other
+  stream's temperature beside the bend, not against its outlet, so one
+  exchanger can run along a condensing stream down to the least approach. A
+  hot stream that gives 1,000 kW between 120 and 119 degC beside one cold
+  stream costs 58,596 $/y (89,590 $/y before). Of 260 random cases with bent
+  streams the default design of 83 is cheaper, by up to 47 %, that of 5 is
+  dearer, by 0.2 to 8 %, as an evolution that starts elsewhere can end
+  elsewhere, and 35 still lose some of their evolutions (133 before). The
+  warning and the error now give the solver's reason. Streams without bends keep their figures.
+- **Changed results: a design does not use a chiller beyond the limit of a
+  cooler.** Where cooling water or air has a ``maximum_heat_flow``, the heat
+  beyond it goes to the other coolers and then to the default ``CU``, as in a
+  target, and the warning gives the chiller's price. The chiller keeps the heat
+  that no other cooler is cold enough for. With water limited to 300 kW, air
+  and a brine at hand, 900 kW from 45 to 31 degC cost 540,330 $/y of utilities,
+  as the target says, where the brine took 600 kW of them for 168,573. Down to
+  10 degC the brine still takes the 514 kW below the water's reach. Pinch
+  designs, evolution, the fit to every period, duty optimisation and sites keep
+  to it; a plant at hand may go on with the chiller duty it has, and a rating
+  or a retrofit leaves it as it is.
+- A heater or cooler whose utility is too close to its stream in some of the
+  periods, as air at 35 degC is to a stream that comes in at 45, rests in
+  those. Ratings, duty optimisation, overdesign margins, retrofits and the fit
+  of a design to every period refused it as "on the wrong side of the stream's
+  temperature range", so a design on the default basis with such a unit was
+  lost. A retrofit still refuses it for a unit that the existing network runs
+  in that period. A design over all periods (``HENS_DESIGN_BASIS: "all"``) still puts a
+  heater or cooler between two matches only where its utility reaches the
+  stream in every period.
+- A stream in ``segments``, or given as a ``profile``, may be off in a period
+  of several: give every segment no heat there. Such input was refused, and a
+  stream in one line that was off in a period stopped every design over all
+  periods when another stream was in segments ("Piecewise profile duties must
+  be positive"). Targets, designs on every basis, a site design, a rating and a
+  retrofit now take both. A design on the default basis or on one period, and
+  ``single_period_case``, also take a period in which some of the segments
+  rest: they leave those out.
+- A vapour compression heat pump keeps its network when it is off in a period
+  because the process it serves is off. Its streams held 0.1 kW there, which no
+  stream could take, so only the network without the machine came back. With
+  1,000 kW of waste heat at 60 degC and of heating at 90 degC, the heating off
+  in the second of two periods, the machine's network now stands beside the
+  plain one, at 228,600 against 345,300 $/y. The streams now carry no heat in a
+  period the machine is off in.
+- A heat pump whose streams are refused as input is left out with a warning,
+  and the design without it is returned. The error stopped the whole design.
+- One segment of a stream may carry no heat in a period, as the superheat of a
+  vapour that arrives saturated there; it was refused as input. A design takes
+  the stream in at its first segment with heat in that period, and out at its
+  last.
 
 0.13.1 (2026-12-28)
 -------------------

@@ -58,6 +58,9 @@ class PyomoModel:
         self._parameters_left = 0
         self.model.constraints = pyo.ConstraintList()
         self.objective = None
+        # What one of the objective stands for, where it is stated in another
+        # unit than the result's: solve_pyomo_model multiplies by it.
+        self.objective_unit = 1.0
         # Set to start a MIP solve from the variables' current values.
         self.warm_start = False
 

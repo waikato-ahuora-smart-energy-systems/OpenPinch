@@ -32,10 +32,11 @@ remaining exchanger carries duty. Removed exchangers are named in the result's
 
 from __future__ import annotations
 
+import logging
 import math
 import warnings
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Literal
 
 from ...contracts.synthesis.result import HeatExchangerNetworkSynthesisResult
@@ -66,6 +67,7 @@ from .models.fixed_structure import (
     FixedStructureSpec,
     RecoveryMatch,
     UtilityMatch,
+    utility_limits,
 )
 from .prepared_problem import SynthesisProblem
 from .reporting.verification import _TEMPERATURE_ABS_TOL, verify_network_feasibility
@@ -102,6 +104,9 @@ objectives when none is given, of a network that records no design rule, and
 of a fit that cannot hold the design approach. Areas, not an approach rule,
 then limit the network (decided 2026-12-01, review finding 43)."""
 
+# A solved network keeps a utility's limit within this share of it (at least
+# of 1 kW), the solver's rounding.
+LIMIT_TOLERANCE = 1e-4
 # A solve of an existing network ends dearer than the duties the network
 # records from this share on; its streams' duties agree to within the other.
 _DEARER_SHARE = 0.01
@@ -664,6 +669,7 @@ class FixedStructureDutyExecutor:
 
         from .models.fixed_structure import FixedStructureModel
         from .solver.arrays import (
+            chiller_duties_of,
             default_duties_of,
             named_streams,
             nominal_approach_temperature,
@@ -707,6 +713,7 @@ class FixedStructureDutyExecutor:
                     ),
                     keep=named_streams(request.network),
                     taken=default_duties_of(problem, request.network),
+                    chilled=chiller_duties_of(problem, request.network),
                 ),
                 slice_labels(user_exchangers),
             )
@@ -756,7 +763,41 @@ class FixedStructureDutyExecutor:
                     if retry is not None:
                         solver_options = {**retry, **own_options}
                         continue
-                    reason = _solver_failure(model)
+                    reason = f"the solver found no solution: {_solver_failure(model)}"
+
+                    def build(spec, goal=request.minimisation_goal):
+                        return factory(
+                            name="why-not",
+                            solver=solver,
+                            solver_arrays=arrays,
+                            spec=spec,
+                            minimisation_goal=goal,
+                            default_approach=request.min_approach_temperature,
+                            max_hot_utility=request.max_hot_utility,
+                            max_cold_utility=request.max_cold_utility,
+                            tol=float(hens.solve_tolerance),
+                            solver_options=stage_solver_options(hens, "evm", solver),
+                        )
+
+                    over = any(utility_limits(model)) and limits_exceeded(
+                        structure, arrays, build
+                    )
+                    if over:
+                        reason += f"; run without its utilities' limits, {over}"
+                    missing = request.objective == "rating" and missing_areas(
+                        structure,
+                        user_exchangers,
+                        lambda spec: build(spec, goal="retrofit"),
+                    )
+                    if missing:
+                        reason += f"; the network would run with {missing}"
+                    elif missing == "" and not over:
+                        wider = float(structure.spec.area_tolerance) + 0.01
+                        reason += (
+                            "; no exchanger is shown to lack more than 1 % of "
+                            "its area: a small area_tolerance, such as "
+                            f"{wider:g}, may let the network run"
+                        )
                     if removed:
                         reason += (
                             " (after removing zero-duty exchangers: "
@@ -1030,7 +1071,42 @@ def heat_exchanger_network_duty_optimisation_service(
             settings, _METHOD, run_method_stage
         )
     _warn_if_unconverged(workflow_result.outcomes)
+    if request.objective == "rating":
+        for outcome in workflow_result.outcomes:
+            if outcome.network is not None:
+                _warn_if_short_of_area(
+                    outcome.network, network, float(request.area_tolerance)
+                )
     return finalise_design_result(problem, target_output, workflow_result)
+
+
+def _warn_if_short_of_area(
+    rated: HeatExchangerNetwork, installed: HeatExchangerNetwork, tolerance: float
+) -> None:
+    """Name each unit whose rated duty needs more than its installed area.
+
+    A rating holds a segmented exchanger's slices at Chen's mean, calibrated
+    at its design point; at other temperatures or films the exact mean can
+    ask for a little more, which the unit then reports. Within ``tolerance``
+    (a share of the installed area) and a rounding of 0.1 % nothing is said.
+    """
+    areas = {unit.exchanger_id: unit.area for unit in installed.exchangers}
+    short = [
+        f"{unit.exchanger_id} needs {unit.area:.2f} m2 at its rated duty and has "
+        f"{areas[unit.exchanger_id]:.2f} m2"
+        for unit in rated.exchangers
+        if unit.area is not None
+        and areas.get(unit.exchanger_id) is not None
+        and unit.area > areas[unit.exchanger_id] * (1.0 + tolerance) * (1.0 + 1e-3)
+    ]
+    if short:
+        warnings.warn(
+            "the rating is a little beyond the installed area: "
+            + "; ".join(short)
+            + ".",
+            UserWarning,
+            stacklevel=2,
+        )
 
 
 def _warn_if_unconverged(
@@ -1070,7 +1146,8 @@ def _design_points(exchanger: HeatExchanger, periods) -> dict[int, tuple]:
     unit's recorded area times its factor), and the point then adds the source and
     sink inlet and outlet temperatures (the slices' extremes when the state
     records none; the source is the hot side) and split fractions, from which
-    the model rebuilds its own slices there to calibrate its slice cap.
+    the model rebuilds its own slices there to calibrate its slice cap, at the
+    film coefficients the slices record, by side and segment.
     Periods the solver arrays lack are left out, as are periods with no
     approaches.
     """
@@ -1130,6 +1207,11 @@ def _design_points(exchanger: HeatExchanger, periods) -> dict[int, tuple]:
                 state.source_split_fraction,
                 state.sink_split_fraction,
                 tuple(recorded is None for recorded in temperatures),
+                # The films it was designed with: today's may be fouled.
+                {
+                    "hot": {p.hot_segment_identity: p.hot_htc for p in pieces},
+                    "cold": {p.cold_segment_identity: p.cold_htc for p in pieces},
+                },
             )
         points[int(index)] = point
     return points
@@ -1467,6 +1549,145 @@ def _objective_value(objective: str, network: HeatExchangerNetwork) -> float | N
             network.summary_metrics["cold_utility_load"]
         )
     return network.total_annual_cost
+
+
+def drawn_over_limits(structure: FixedNetworkStructure, model) -> list[tuple]:
+    """What ``model``'s solution draws of each utility over its limit: the
+    side, the utility's solver indices, the period, the draw and the limit."""
+    drawn: dict[tuple[str, int, int], float] = {}
+    utilities = structure.spec.utilities
+    for (kind, index), result in zip(
+        structure.slots, structure.results(model), strict=True
+    ):
+        if kind == "utility":
+            for n, period in enumerate(result.periods):
+                key = (utilities[index].side, utilities[index].utility, n)
+                drawn[key] = drawn.get(key, 0.0) + period.duty
+    over = []
+    for side, indices, n, most in utility_limits(model):
+        draw = sum(drawn.get((side, u, n), 0.0) for u in indices)
+        if draw > most + LIMIT_TOLERANCE * max(1.0, most):
+            over.append((side, indices, n, draw, most))
+    return over
+
+
+def without_limits(structure: FixedNetworkStructure, periods: int):
+    """``structure`` with no utility held to its limit."""
+    draws = {
+        (match.side, match.utility, n): math.inf
+        for match in structure.spec.utilities
+        for n in range(periods)
+    }
+    return replace(structure, spec=replace(structure.spec, utility_draws=draws))
+
+
+def limits_exceeded(structure: FixedNetworkStructure, arrays, build) -> str:
+    """The utilities that the network needs more of than their limits allow,
+    with both figures; empty when none is found. ``build`` makes the model of
+    a spec, solved here with no limit held."""
+    released = without_limits(structure, len(arrays.axis_maps["periods"]))
+    model = build(released.spec)
+    model.failure_log_level = logging.DEBUG
+    try:
+        model.optimise(print_output=False)
+        if getattr(model, "mSuccess", 0) != 1:
+            return ""
+        over = drawn_over_limits(released, model)
+    except ValueError:
+        # Reading the solution found a duty past a profile's end.
+        return ""
+    finally:
+        model.cleanup()
+    return describe_draws(over, arrays)
+
+
+def describe_draws(over: list[tuple], arrays) -> str:
+    """``drawn_over_limits``'s draws in words."""
+    periods = list(arrays.axis_maps["periods"])
+    slices = utility_slices(arrays)
+
+    def name(side: str, utility: int) -> str:
+        axis = f"{side}_utilities"
+        own = arrays.utility_identities[axis][utility]
+        parent = slices.get(axis, {}).get(own, [own])[0]
+        return parent.split(".", 1)[-1]
+
+    return ", ".join(
+        f"{name(side, indices[0])} carries {draw:.2f} kW, over "
+        f"its limit of {most:.2f} kW"
+        + (f" in period {periods[n]!r}" if len(periods) > 1 else "")
+        for side, indices, n, draw, most in over
+    )
+
+
+def recorded_draws(network: HeatExchangerNetwork, arrays) -> dict:
+    """What ``network`` records its utilities to carry, by side, solver index
+    and period; empty when one of its units records no duty in some period."""
+    axes = arrays.axis_maps
+    drawn: dict[tuple[str, int, int], float] = {}
+    for exchanger in _structural_exchangers(network):
+        for side, (kind, _prices) in _UTILITY_SIDES.items():
+            if exchanger.kind is not kind:
+                continue
+            axis = axes[f"{side}_utilities"]
+            name = exchanger.source_stream if side == "hot" else exchanger.sink_stream
+            sliced = slice_label(exchanger)
+            index = _resolve_stream(
+                sliced if sliced in axis else name,
+                axis,
+                f"{side} utility",
+                _label(exchanger),
+            )
+            states = {str(s.period_id): s.duty for s in exchanger.period_states}
+            if any(states.get(period) is None for period in axes["periods"]):
+                return {}
+            for period, n in axes["periods"].items():
+                key = (side, index, n)
+                drawn[key] = drawn.get(key, 0.0) + float(states[period])
+    return drawn
+
+
+def missing_areas(structure: FixedNetworkStructure, exchangers, build) -> str | None:
+    """The exchangers that are too small for the network to run, with the m2
+    each lacks; empty when none lacks more than 1 % of its area, and ``None``
+    when no network is found with more area either.
+
+    ``build`` makes the "retrofit" model of a spec. Every unit may grow, and
+    the solve adds as little area as lets the network run.
+    """
+    spec = structure.spec
+    model = build(
+        replace(
+            spec,
+            enlargeable_recovery=frozenset(range(len(spec.recovery))),
+            enlargeable_utilities=frozenset(range(len(spec.utilities))),
+            max_added_area_fraction=None,
+            least_added_area=True,
+        )
+    )
+    model.failure_log_level = logging.DEBUG
+    try:
+        model.optimise(print_output=False)
+        if getattr(model, "mSuccess", 0) != 1:
+            return None
+        results = structure.results(model)
+    except ValueError:
+        # Reading the solution found a duty past a profile's end.
+        return None
+    finally:
+        model.cleanup()
+    installed = [exchangers[position] for position in structure.positions]
+    # What a unit adds comes on top of its area with the tolerance on it. A
+    # solve can miss a network that runs by less than 1 % of a unit's area.
+    missing = [
+        (unit, result.added_area + float(spec.area_tolerance) * unit.area)
+        for unit, result in zip(installed, results, strict=True)
+        if result.added_area > max(0.01 * unit.area, 0.005)
+    ]
+    return ", ".join(
+        f"{area:.2f} m2 more on {_display_id(unit)} ({unit.area:.2f} m2 installed)"
+        for unit, area in missing
+    )
 
 
 def _solver_failure(model: Any) -> str:

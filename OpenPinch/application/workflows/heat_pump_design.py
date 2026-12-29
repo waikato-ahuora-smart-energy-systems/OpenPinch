@@ -39,6 +39,7 @@ from ...contracts.hpr import (
 from ...domain.configuration_fields import STEAM_PRICE_OPTION_KEYS
 from ...domain.value import Value
 from .._problem.arguments import temporary_zone_configuration
+from .._problem.input.validation import InputValidationError
 from .._problem.targeting.provenance import canonical_json
 from .case_derivation import (
     _case_with_heat_pump_streams,
@@ -606,9 +607,10 @@ def design_with_heat_pump(
             stacklevel=2,
         )
     plain = design(problem)
-    # A site's case is refused when its levels cannot hold the heat pump as
-    # its target assumed: that size is left out, not the site design.
-    refused = (ValueError,) if site else ()
+    # A case refused as input leaves its size out, not the design. A site's
+    # is refused too when its levels cannot hold the heat pump as its target
+    # assumed.
+    refused = (ValueError,) if site else (InputValidationError,)
     # A heat pump's size is chosen outside the design: each is its own
     # target and its own networks. Without a load, every size worth trying.
     asked = request.pop("load", None)

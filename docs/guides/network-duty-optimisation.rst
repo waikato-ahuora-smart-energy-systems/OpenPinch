@@ -71,6 +71,12 @@ Utility exchangers
    coldest utility up, coolers from the warmest down. Each utility uses its own
    temperatures, heat-transfer coefficient and price.
 
+Utility limits
+   A utility's ``maximum_heat_flow`` holds over all its exchangers in every
+   period, under every objective. A network that needs more of a utility than
+   that stops with an error that names the utility, its limit and the heat it
+   would carry.
+
 Tube inserts
    An exchanger's ``enhancement_factor`` (1 for none) raises its heat transfer
    coefficient by that factor under every objective: a rating carries more
@@ -117,6 +123,20 @@ Tube inserts
    its cap is capped on the cube-root mean of its end approaches, within
    0.1 % of the exact LMTD at the guide's network's rated point where
    Chen's was up to 6 % under. Overdesign rates networks this way.
+   A rating that finds no solution, after several tries, names each exchanger
+   that lacks more than 1 % of its area, and what it lacks: "the network would
+   run with 2.36 m2 more on E2 (5.50 m2 installed)". An error without such a
+   list does not by itself show that an exchanger is too small, since the
+   solver can miss a network that just runs at its own areas: give a small
+   ``area_tolerance`` (0.01 is enough for most, and the error names one when
+   it finds no exchanger short of more), or compare the installed areas
+   with those ``objective="area"`` gives at the network's own hot or cold
+   utility (``max_hot_utility`` or ``max_cold_utility``).
+   The film coefficients are the case's own, so a stream that has fouled
+   since the design (a lower ``htc``) lowers what the network recovers, also
+   where the stream is given in segments. A segmented unit can need a little
+   more than its installed area away from its design point (up to 0.5 % in the
+   cases tried): it then reports the area it needs and a warning gives both.
 
 Zero-duty exchangers
    Every listed exchanger carries its approach constraint even at zero duty,
@@ -131,6 +151,10 @@ Exchangers that idle in a period
    cold supply in one period cannot run there at any duty. It idles in that
    period: no duty, no approach held, and each stream passes it unchanged.
    One that is too close in every period is an error.
+
+   A heater or cooler rests in the same way in a period in which its utility
+   is too close to its stream, as air is on a stream that comes in cooler
+   than usual. The stream's other exchangers must do without it there.
 
    A network can also idle a recovery exchanger in a period for where it
    sits: a design on ``design_basis="all"`` leaves a match idle in a period
@@ -156,13 +180,14 @@ Segmented streams and utilities
    contribution. The minimum approach is enforced at both ends of every
    exchanger and at every segment boundary inside it, and areas are summed
    over duty-aligned slices (``segment_area_contributions``). A segmented
-   utility keeps its temperature profile and segment prices; its flow scales
-   with use. Its profile shape comes from targeting, so it needs a targeted
-   duty. Without a given approach, each side's largest segment contribution
+   utility runs through its whole range in every exchanger, as one given in a
+   line does: it leaves at the end of its profile, its flow scales with use,
+   and each kWh costs the mean of its segments' prices, weighted by their
+   duties. Without a given approach, each side's largest segment contribution
    sets the limit. Segment kinks are rounded over 0.05 K in the solver.
 
 Every process stream needs at least one exchanger. A utility that cannot meet
-its approach against its stream at any duty is reported before solving. The
+its approach against its stream in any period is reported before solving. The
 solver is ``HENS_SOLVER_EVM`` unless ``solver`` is passed. The network grid
 draws each utility exchanger where it sits: at the stream end or on the
 stage boundary it follows, with exchangers in series side by side.

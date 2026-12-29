@@ -219,6 +219,7 @@ class _FinaliseDesign:
         source: dict[str, Any] = {"current": {}}
         finalised: dict[int, tuple] = {}
         failures: list[Exception] = []
+        dropped: list[Any] = []
         # Each distinct network is fitted and rated once: searches offer the
         # same network again from other tasks. ``None`` marks a failed one.
         finished: dict[str, tuple | None] = {}
@@ -248,6 +249,7 @@ class _FinaliseDesign:
                         raise
                     except (ValueError, RuntimeError) as exc:
                         failures.append(exc)
+                        dropped.append(outcome.network)
                         finished[key] = None
                 done = finished[key]
             if done is None:
@@ -319,11 +321,15 @@ class _FinaliseDesign:
                 ) from (failures[-1] if failures else None)
             if failures:
                 count = len(failures)
+                lost = min(dropped, key=lambda one: one.total_annual_cost or 0.0)
                 warnings.warn(
                     f"{count} synthesised network{'s' if count > 1 else ''} "
                     f"could not be {done_to}, and "
-                    f"{'were' if count > 1 else 'was'} dropped ({failures[0]}); "
-                    "the selected network is the cheapest of the rest.",
+                    f"{'were' if count > 1 else 'was'} dropped ({failures[0]}): "
+                    f"{'the cheapest is ' if count > 1 else ''}"
+                    f"network {lost.task_id!r} of {len(lost.exchangers)} "
+                    f"exchangers, {lost.total_annual_cost or 0.0:,.0f} $/y as "
+                    "synthesised; the selected network is the cheapest of the rest.",
                     UserWarning,
                     stacklevel=4,
                 )

@@ -1076,6 +1076,83 @@ def test_a_median_basis_case_keeps_its_periods_segments():
     assert list(built.period_ids) == ["median"]
 
 
+@pytest.mark.parametrize("resting", [[0], [1], [0, 1, 2]])
+def test_a_single_period_case_leaves_out_the_segments_at_rest(resting):
+    # The case of a period in which a segment, or the whole stream, rests was
+    # refused as input, and so was a design on that period.
+    from OpenPinch.application.problem import PinchProblem
+
+    source = _segmented_periods_problem([1200.0, 1500.0], [0.7, 0.3]).to_problem_json()
+    segments = source["streams"][0]["segments"]
+    loads = [400.0, 1200.0, 780.0]
+    for index in resting:
+        segments[index]["heat_flow"] = {"values": [0.0, loads[index]], "unit": "kW"}
+
+    case = single_period_case(PinchProblem(source), "p0")
+
+    left = sum(load for index, load in enumerate(loads) if index not in resting)
+    (hot,) = [s for s in case.master_zone.hot_streams if s.name == "H1"]
+    assert float(hot.heat_flow.value) == pytest.approx(left)
+
+
+def test_a_single_period_case_takes_a_profile_that_is_off_as_a_line():
+    # A stream given by points and off in a period loads, but the case of that
+    # period kept its points without heat and was refused (Codex review of #875).
+    from OpenPinch.application.problem import PinchProblem
+
+    source = _segmented_periods_problem([1200.0, 1500.0], [0.7, 0.3]).to_problem_json()
+    hot = source["streams"][0]
+    hot.update(segments=None, t_supply=None, t_target=None, heat_flow=None)
+    hot["profile"] = {
+        "points": [
+            {
+                "temperature": {"value": temperature, "unit": "degC"},
+                "cumulative_heat": {"values": [0.0, heat], "unit": "kW"},
+            }
+            for temperature, heat in [(180.0, 0.0), (140.0, 400.0), (60.0, 2380.0)]
+        ]
+    }
+
+    cases = [
+        single_period_case(PinchProblem(source), period) for period in ("p0", "p1")
+    ]
+
+    loads = [
+        float(stream.heat_flow.value)
+        for case in cases
+        for stream in case.master_zone.hot_streams
+        if stream.name == "H1"
+    ]
+    assert loads == pytest.approx([0.0, 2380.0])
+
+
+@pytest.mark.parametrize(
+    ("resting", "corners"),
+    [
+        (0, [140.0, 138.0, 60.0]),
+        # The segment before reaches over the gap, as in the solver's record.
+        (1, [180.0, 138.0, 60.0]),
+        (2, [180.0, 140.0, 138.0]),
+    ],
+)
+def test_a_median_basis_case_leaves_out_a_segment_at_rest(resting, corners):
+    # A segment without heat in the stream's median period went into the case
+    # of one period, which refuses it (review finding partial-units-2).
+    from OpenPinch.application.problem import PinchProblem
+
+    source = _segmented_periods_problem([1200.0, 1500.0], [0.7, 0.3]).to_problem_json()
+    segments = source["streams"][0]["segments"]
+    segments[resting]["heat_flow"] = {"values": [0.0, 900.0], "unit": "kW"}
+
+    basis, _clusters = PinchProblem(source).design._median_basis(None)
+    case = basis.sources[basis.basis_cluster]
+
+    running = case["streams"][0]["segments"]
+    assert [s["t_supply"] for s in running] == corners[:-1]
+    assert [s["t_target"] for s in running] == corners[1:]
+    assert list(PinchProblem(case).period_ids) == ["median"]
+
+
 @pytest.mark.solver
 @pytest.mark.skipif(
     "not (_available('highs') and _available('ipopt-pyomo'))",

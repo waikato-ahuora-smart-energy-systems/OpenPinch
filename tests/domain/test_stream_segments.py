@@ -10,6 +10,7 @@ from hypothesis import given, seed, settings
 from hypothesis import strategies as st
 
 import OpenPinch
+from OpenPinch import PinchProblem
 from OpenPinch.analysis.targeting.cascade import (
     create_problem_table_with_t_int,
     problem_table_algorithm,
@@ -1262,6 +1263,158 @@ def test_an_idle_segmented_utility_takes_another_contribution():
     assert utility.heat_flow.value == 0.0
     with pytest.raises(ValueError, match="finite and positive"):
         utility.update_segment(0, heat_flow=0.0)
+
+
+def test_a_stream_in_segments_may_be_off_in_a_period():
+    # The feed takes 700 kW; the hot stream spares it 130 kW while it runs.
+    def segment(supply, target, duties):
+        return {
+            "t_supply": supply,
+            "t_target": target,
+            "heat_flow": {"values": duties, "unit": "kW"},
+        }
+
+    problem = PinchProblem(
+        source={
+            "streams": [
+                {
+                    "zone": "P",
+                    "name": "Feed",
+                    "t_supply": 20.0,
+                    "t_target": 90.0,
+                    "heat_flow": 700.0,
+                },
+                {
+                    "zone": "P",
+                    "name": "H",
+                    "segments": [
+                        segment(150.0, 140.0, [50.0, 0.0]),
+                        segment(140.0, 120.0, [80.0, 0.0]),
+                    ],
+                },
+            ],
+            "utilities": [],
+            "options": {
+                "PROBLEM_PERIOD_IDS": ["on", "off"],
+                "PROBLEM_PERIOD_WEIGHTS": [1.0, 1.0],
+            },
+        }
+    )
+
+    hot_utility = [
+        float(problem.target.direct_heat_integration(period_id=p).hot_utility_target)
+        for p in ("on", "off")
+    ]
+
+    assert hot_utility == pytest.approx([570.0, 700.0])
+
+
+def test_one_segment_of_a_stream_may_rest_in_a_period():
+    # A vapour that arrives saturated in the second period has no superheat
+    # to give there: its condensing is all of its heat.
+    def segment(supply, target, duties):
+        ends = {"t_supply": supply, "t_target": target}
+        return {**ends, "heat_flow": {"values": duties, "unit": "kW"}}
+
+    inputs = TargetInput.model_validate(
+        {
+            "streams": [
+                {
+                    "zone": "Site",
+                    "name": "Vapour",
+                    "segments": [
+                        segment(150.0, 120.0, [50.0, 0.0]),
+                        segment(120.0, 119.0, [80.0, 90.0]),
+                    ],
+                }
+            ]
+        }
+    )
+
+    stream = next(
+        iter(
+            prepare_problem(streams=inputs.streams, project_name="Site").process_streams
+        )
+    )
+
+    np.testing.assert_allclose(stream.heat_flow.period_values, [130.0, 90.0])
+
+
+def test_a_stream_given_as_a_profile_may_be_off_in_a_period():
+    # Off, it keeps the temperatures given there, and its corner: where it
+    # gives no heat, the running period's heats say where that lies.
+    def point(heats, temperatures):
+        return {
+            "cumulative_heat": {"values": heats, "unit": "kW"},
+            "temperature": {"values": temperatures, "unit": "degC"},
+        }
+
+    inputs = TargetInput.model_validate(
+        {
+            "streams": [
+                {
+                    "zone": "Site",
+                    "name": "Condensate",
+                    "profile": {
+                        "points": [
+                            point([0.0], [150.0, 160.0]),
+                            point([80.0, 0.0], [140.0, 150.0]),
+                            point([130.0, 0.0], [90.0, 100.0]),
+                        ]
+                    },
+                }
+            ]
+        }
+    )
+
+    stream = next(
+        iter(
+            prepare_problem(streams=inputs.streams, project_name="Site").process_streams
+        )
+    )
+
+    duties = [segment.heat_flow.period_values for segment in stream.segments]
+    outlets = [segment.target_temperature.period_values for segment in stream.segments]
+    np.testing.assert_allclose(duties, [[80.0, 0.0], [50.0, 0.0]])
+    np.testing.assert_allclose(outlets, [[140.0, 150.0], [90.0, 100.0]])
+
+
+def test_a_utility_in_segments_keeps_a_shape_in_every_period():
+    # A utility's segments say how its heat is spread, which no heat does not.
+    def segment(supply, target, duties):
+        return {
+            "t_supply": supply,
+            "t_target": target,
+            "heat_flow": {"values": duties, "unit": "kW"},
+        }
+
+    with pytest.raises(
+        ValueError, match=r"utilities\[0\]\.segments\[0\]\.heat_flow. - Seg"
+    ):
+        validate_problem_inputs(
+            {
+                "streams": [
+                    {
+                        "zone": "P",
+                        "name": "Feed",
+                        "t_supply": 20.0,
+                        "t_target": 90.0,
+                        "heat_flow": 700.0,
+                    }
+                ],
+                "options": {"PROBLEM_PERIOD_IDS": ["on", "off"]},
+                "utilities": [
+                    {
+                        "name": "Oil",
+                        "type": "Hot",
+                        "segments": [
+                            segment(290.0, 275.0, [500.0, 0.0]),
+                            segment(275.0, 260.0, [500.0, 0.0]),
+                        ],
+                    }
+                ],
+            }
+        )
 
 
 def test_segment_period_setter_changes_only_the_named_period():

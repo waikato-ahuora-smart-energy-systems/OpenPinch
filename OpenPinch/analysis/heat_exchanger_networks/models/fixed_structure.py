@@ -47,6 +47,9 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from ._base.utility_caps import (
+    utility_limits as utility_limits,
+)
 from ._fixed_structure.equations import (
     build_fixed_structure_equations,
 )
@@ -84,6 +87,9 @@ from ._fixed_structure.spec import (
     RecoveryMatch as RecoveryMatch,
 )
 from ._fixed_structure.spec import (
+    SolveTry as SolveTry,
+)
+from ._fixed_structure.spec import (
     UtilityMatch as UtilityMatch,
 )
 from ._fixed_structure.start import (
@@ -91,9 +97,19 @@ from ._fixed_structure.start import (
 )
 from .base import BaseHeatExchangerNetworkModel
 
+# The tries after a failed first one. Of 388 random networks rated at their
+# own areas the first try missed 94; 11 are left after these.
+FURTHER_TRIES = (
+    SolveTry(0.05, True, 1e-6),
+    SolveTry(0.5, True, 1e-5),
+    SolveTry(0.5, True, 1e-4),
+)
+
 
 class FixedStructureModel(BaseHeatExchangerNetworkModel):
     """Duty-only NLP on a fixed network with free stream splits."""
+
+    solve_try = SolveTry()
 
     def __init__(
         self,
@@ -150,6 +166,58 @@ class FixedStructureModel(BaseHeatExchangerNetworkModel):
 
     def set_obj(self) -> None:
         set_fixed_structure_objective(self)
+
+    def optimise(self, print_output: bool) -> None:
+        """Solve the model; a solve that fails, stops at its iteration limit
+        or ends at duties that no profile holds is built and tried again as
+        ``FURTHER_TRIES`` says. When none converges the first that stopped at
+        the limit stands."""
+
+        limited = None
+        tries = (self.solve_try, *self._further_tries())
+        for this_try in tries:
+            if this_try is not tries[0]:
+                self.solve_try = this_try
+                self.setup_model()
+                self.setup()
+            try:
+                super().optimise(print_output)
+            except ValueError:
+                # Reading the solution found a duty past a profile's end.
+                if this_try is tries[-1] and limited is None:
+                    raise
+                continue
+            if self.mSuccess == 1:
+                if self.solver_run.termination_condition != "maxIterations":
+                    return
+                limited = limited or dict(vars(self))
+        if limited is not None:
+            vars(self).clear()
+            vars(self).update(limited)
+
+    def _further_tries(self) -> tuple[SolveTry, ...]:
+        """The further tries that change this model: the wider limits and
+        starts where a profile is segmented, more room for installed areas
+        where the goal has them."""
+
+        rated = self.minimisation_goal in ("rating", "retrofit")
+        if self._segmented():
+            return FURTHER_TRIES if rated else FURTHER_TRIES[:2]
+        return FURTHER_TRIES[1:] if rated else ()
+
+    def _segmented(self) -> bool:
+        return any(
+            profile.segmented
+            for periods in (
+                self.hot_profiles,
+                self.cold_profiles,
+                self.hot_utility_profiles,
+                self.cold_utility_profiles,
+            )
+            for profiles in periods
+            for profile in profiles
+            if profile is not None
+        )
 
     def get_post_process(self) -> None:
         post_process_fixed_structure(self)
