@@ -1095,6 +1095,37 @@ def test_a_single_period_case_leaves_out_the_segments_at_rest(resting):
     assert float(hot.heat_flow.value) == pytest.approx(left)
 
 
+def test_a_single_period_case_takes_a_profile_that_is_off_as_a_line():
+    # A stream given by points and off in a period loads, but the case of that
+    # period kept its points without heat and was refused (Codex review of #875).
+    from OpenPinch.application.problem import PinchProblem
+
+    source = _segmented_periods_problem([1200.0, 1500.0], [0.7, 0.3]).to_problem_json()
+    hot = source["streams"][0]
+    hot.update(segments=None, t_supply=None, t_target=None, heat_flow=None)
+    hot["profile"] = {
+        "points": [
+            {
+                "temperature": {"value": temperature, "unit": "degC"},
+                "cumulative_heat": {"values": [0.0, heat], "unit": "kW"},
+            }
+            for temperature, heat in [(180.0, 0.0), (140.0, 400.0), (60.0, 2380.0)]
+        ]
+    }
+
+    cases = [
+        single_period_case(PinchProblem(source), period) for period in ("p0", "p1")
+    ]
+
+    loads = [
+        float(stream.heat_flow.value)
+        for case in cases
+        for stream in case.master_zone.hot_streams
+        if stream.name == "H1"
+    ]
+    assert loads == pytest.approx([0.0, 2380.0])
+
+
 @pytest.mark.parametrize(
     ("resting", "corners"),
     [

@@ -239,9 +239,18 @@ def without_segments_at_rest(record: dict) -> dict:
     stream runs from its first segment with heat to its last, and one before
     a gap reaches over it, as in the solver's record of several periods
     (``solver/arrays.py:_rest_idle_segments``). A stream off in the period is
-    one line from its supply to its target, without heat.
+    one line from its supply to its target, without heat, whether it is given
+    by segments or by the points of a profile.
     """
 
+    points = (record.get("profile") or {}).get("points") or []
+    if points and len({_number(point["cumulative_heat"]) for point in points}) == 1:
+        return record | {
+            "profile": None,
+            "t_supply": points[0]["temperature"],
+            "t_target": points[-1]["temperature"],
+            "heat_flow": {"value": 0.0, "unit": "kW"},
+        }
     segments = record.get("segments") or []
     running = [segment for segment in segments if _number(segment["heat_flow"]) > 0.0]
     if len(running) == len(segments):
