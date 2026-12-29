@@ -128,18 +128,17 @@ def _point_on_curve(model, kind: str, n: int, stream: int, behind: list):
 
 def _temperature(model, side, n, stream, ends, passed: float, total: float) -> float:
     """The stream's temperature after ``passed`` of its end's ``total`` heat."""
-    # Imported here: piecewise reads approach, which reads this module.
+    # Imported here: free_streams reads this package, and piecewise reads
+    # approach, which reads this module.
+    from .._stagewise import free_streams as _free
     from .piecewise import _solver_parent_is_segmented
 
     kind = "cold" if side == "hot" else "hot"
     if not _solver_parent_is_segmented(model, kind, stream):
         enters, leaves = ends
         return enters + (leaves - enters) * passed / total
-    from ...solver.piecewise import profile_from_solver_arrays
-
-    profile = profile_from_solver_arrays(
-        model.solver_arrays, side=kind, parent_index=stream, period_index=n
-    )
+    # At a free stream's solved scale, as its duties are.
+    profile = _free.profile(model, kind, n, stream)
     return profile.temperature_at_heat(profile.total_duty - total + passed)
 
 

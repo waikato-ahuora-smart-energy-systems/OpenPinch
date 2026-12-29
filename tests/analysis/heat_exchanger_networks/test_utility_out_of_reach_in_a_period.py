@@ -143,6 +143,35 @@ def test_every_duty_solve_takes_a_heater_at_rest_out_of_reach(call) -> None:
     assert network.utility_cost <= 1.01 * designed.utility_cost
 
 
+def test_a_heater_at_rest_leaves_a_balanced_match_solvable() -> None:
+    # In the second period C1 comes in at 125 degC, as hot as the steam, and
+    # H1 gives it all of its 300 kW. The balance of the resting heater was one
+    # equation more than the model had variables (Codex review of #875).
+    case = _problem("heater, two periods").to_problem_json()
+    hot, cold = case["streams"]
+
+    def by_period(*values, unit="degC") -> dict:
+        return {"values": list(values), "unit": unit}
+
+    plain = {"heat_capacity_flowrate": None}
+    hot |= {"name": "H1", "t_supply": 200.0, "t_target": by_period(100.0, 140.0)}
+    hot |= plain | {"heat_flow": by_period(200.0, 300.0, unit="kW")}
+    cold |= {"name": "C1", "t_supply": by_period(60.0, 125.0)}
+    cold |= plain | {"t_target": by_period(90.0, 150.0)}
+    cold |= {"heat_flow": by_period(300.0, 300.0, unit="kW")}
+    given = {
+        "recovery": [("H1", "C1", 1)],
+        "heaters": [("C1", "LP")],
+        "coolers": [],
+    }
+
+    solved = PinchProblem(case).design.optimise_duties(given, objective="utility")
+
+    match, heater = solved.selected_network.exchangers
+    assert [s.duty for s in match.period_states] == pytest.approx([200.0, 300.0])
+    assert [s.duty for s in heater.period_states] == pytest.approx([100.0, 0.0])
+
+
 def test_a_unit_at_rest_reports_the_approaches_its_stream_passes_at() -> None:
     # S1 passes the cooler at 45 degC, 5 K from the air's return at 40 and
     # 10 K from its supply at 35. The 10 K it is held to stood for both.

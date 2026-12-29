@@ -341,13 +341,14 @@ def _close_stream_link(
     """Utility exchangers in series between a stage and the next one (or end).
 
     A chain's last outlet already is ``downstream``; without a chain the
-    leaving temperature must equal it (unless the energy balance implies it).
+    leaving temperature must equal it. Where the energy balance implies the
+    end, the last equation is left out: a chain at rest has one too.
     """
 
     current = leaving
     for e in chain:
         outlet = owner.utility_out[n][e]
-        if not _off(profile):
+        if not _off(profile) and not (implied and e == chain[-1]):
             owner._equal(profile.heat(outlet) - profile.heat(current), owner.q_u[n][e])
         current = outlet
     if not chain and not implied:

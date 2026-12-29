@@ -171,6 +171,28 @@ def test_a_bent_stream_passes_from_one_heater_to_the_next_on_its_curve() -> None
     assert (areas[high], areas[low]) == pytest.approx((hotter, cooler), rel=1e-6)
 
 
+def test_heaters_of_a_stream_at_half_its_duty_meet_at_the_same_point() -> None:
+    """At half its flow C1 takes half of each duty and passes from the cooler
+    steam to the hotter at 145 degC still. The duties were read on its given
+    curve, which put the point at 168.75 (Codex review of #875)."""
+    from OpenPinch.analysis.heat_exchanger_networks.models._base.end_utilities import (
+        solved_ends,
+    )
+    from OpenPinch.analysis.heat_exchanger_networks.models._stagewise.free_streams import (
+        FreeStream,
+    )
+
+    model, high, low = _bent()
+    model.free_cold = {0: FreeStream(scale=(0.5, 1.0))}
+    model.free_scale_c = [{0: SimpleNamespace(value=0.5)}]
+    halved = [0.5 * duty for duty in model.Q_h_by_period[0][0]]
+
+    ends = solved_ends(model, "hot", 0, 0, halved)
+
+    assert ends[low] == pytest.approx((130.0 + K, 145.0 + K))
+    assert ends[high] == pytest.approx((145.0 + K, 200.0 + K))
+
+
 def test_a_network_records_where_each_heater_takes_the_stream() -> None:
     model, _high, _low = _bent()
 
