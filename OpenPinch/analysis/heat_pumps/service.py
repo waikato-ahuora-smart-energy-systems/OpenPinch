@@ -14,7 +14,6 @@ from ...analysis.machine_approach import machine_configuration
 from ...analysis.numerics import get_period_index
 from ...analysis.targeting.cascade import create_problem_table_with_t_int
 from ...analysis.targeting.utilities import (
-    _UNMET_DEMAND_ABS_TOL,
     ambient_sink,
     is_default_utility,
     settled_uses,
@@ -437,6 +436,8 @@ def _warn_of_a_sloping_main(
         # A condenser leaves the hot end of the main, an evaporator the cold.
         ends = levels.t_max_star if is_hot else levels.t_min_star
         ends = ends[levels.heat_flow > tol]
+        # By the case: the target's own chillers are held at the duty they have.
+        limited = {main.name for main in mains if main.maximum_heat_flow is not None}
         given = [
             (main, *_range_of(main, period_idx))
             for main in bought
@@ -465,11 +466,18 @@ def _warn_of_a_sloping_main(
                 for other, low, high in given
                 if (high > hottest + tol if is_hot else low < coldest - tol)
             ]
-            end = ends[inside].min() if is_hot else ends[inside].max()
-            if not _wants_beyond(base_target, main, end, period_idx, is_hot=is_hot):
+            if not _short_beyond(
+                base_target,
+                bought,
+                zip(ends, levels.heat_flow[levels.heat_flow > tol], strict=True),
+                float(main.effective_delta_t_contribution[period_idx]),
+                ends[inside].min() if is_hot else ends[inside].max(),
+                period_idx,
+                is_hot=is_hot,
+            ):
                 continue
             others = [other.name for other in beyond]
-            if all(other.maximum_heat_flow is not None for other in beyond):
+            if limited.issuperset(others):
                 others.append(f"the default {'hot' if is_hot else 'cold'} utility")
             warnings.warn(
                 f"{target.zone_name}: the machine ends part way along {main.name}, "
@@ -491,35 +499,52 @@ def _range_of(utility, period_idx: int) -> tuple[float, float]:
     )
 
 
-def _wants_beyond(base_target, main, end, period_idx: int, *, is_hot: bool) -> bool:
-    """Whether a process of a site takes heat of the hot ``main`` above its
-    temperature ``end`` (degC), or gives heat to a cold one below it: more than
-    the site buys of the mains beyond it, and the processes raise."""
+def _short_beyond(
+    base_target, bought, machine, approach, end, period_idx: int, *, is_hot: bool
+) -> bool:
+    """Whether a site's processes want more heat above the temperature ``end``
+    (degC) of a hot main, or above a temperature beyond it, than a target supplies
+    there; or offer more below that of a cold one.
+
+    It supplies what it has ``bought`` of the mains, each spread evenly over its
+    range, what the processes raise, and the ``machine``'s levels ``(degC, kW)``
+    beyond. ``approach`` (K) is what the main keeps to a process."""
     # The cold side counts its temperatures downwards.
     sign, own, other = (1.0, 0, 1) if is_hot else (-1.0, 1, 0)
-    end = sign * end - float(main.effective_delta_t_contribution[period_idx])
-    bought = wanted_of_the_mains(base_target)[own]
-
-    def furthest(each) -> float:
-        ends = each.maximum_temperature if is_hot else each.minimum_temperature
-        return sign * float(ends[period_idx])
-
-    beyond = {each.name for each in bought if furthest(each) > furthest(main) + tol}
-
-    def served(utilities) -> float:
-        return sum(
-            float(each.heat_flow[period_idx])
-            for each in utilities
-            if each.name in beyond
+    processes = [
+        (sign * temperatures[rising], heats[own][rising], utilities[other])
+        for temperatures, *heats, utilities in base_target._processes
+        for rising in [np.argsort(sign * temperatures, kind="stable")]
+    ]
+    names = {main.name for main in bought}
+    mains = [*bought, *(u for *_, raised in processes for u in raised)]
+    supplies = [
+        (
+            *sorted(sign * at - kept for at in _range_of(part, period_idx)),
+            float(part.heat_flow[period_idx]),
         )
-
-    left = -served(bought)
-    for temperatures, *heats, utilities in base_target._processes:
-        rising = np.argsort(sign * temperatures, kind="stable")
-        heat = heats[own][rising]
-        left += heat[-1] - np.interp(end, sign * temperatures[rising], heat)
-        left -= served(utilities[other])
-    return left > _UNMET_DEMAND_ABS_TOL
+        for main in mains
+        if main.name in names
+        for kept in [float(main.effective_delta_t_contribution[period_idx])]
+        for part in main.segments or (main,)
+    ]
+    levels = [(sign * at - approach, heat) for at, heat in machine]
+    end = sign * end - approach
+    bends = [at for temperatures, *_ in processes for at in temperatures]
+    bends += [at for low, high, _ in supplies for at in (low, high)]
+    bends += [at for at, _ in levels]
+    for at in {end, *(at for at in bends if at > end)}:
+        wanted = sum(
+            heat[-1] - np.interp(at, temperatures, heat)
+            for temperatures, heat, _ in processes
+        )
+        supplied = sum(heat for level, heat in levels if level > at + tol) + sum(
+            heat * min(max(high - at, 0.0) / max(high - low, tol), 1.0)
+            for low, high, heat in supplies
+        )
+        if wanted > supplied + max(1e-2, 1e-5 * wanted):
+            return True
+    return False
 
 
 def _compute_multiperiod_heat_pump_or_refrigeration_target(

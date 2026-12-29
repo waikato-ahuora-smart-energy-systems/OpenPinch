@@ -117,9 +117,10 @@ the colder part of it. The target takes what the machine leaves as spread evenly
 over the oil's range. A process that runs close beside the oil, such as a dryer
 from 80 to 150 degC, may not be able to use it all, and then needs a hotter and
 dearer utility for the rest, so the target can cost too little. It warns where a
-level of the machine ends inside such a range and a process wants some of the
-oil's heat beyond that level. Where no other utility reaches beyond the oil, or
-those that do are limited, the rest can fall to the default utility.
+level of the machine ends inside such a range and the processes want more heat
+beyond that level than the utilities it buys reach there. Where no other utility
+reaches beyond the oil, or those that do are limited, the rest can fall to the
+default utility.
 
 The new case is checked before it is returned. It is refused when it would
 not target as the heat pump did: when a level the heat pump delivers into

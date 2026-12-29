@@ -51,22 +51,26 @@ def _site_machine(
     point,
     *,
     load=1.0,
+    start=80.0,
     to=100.0,
     cooled=50.0,
     others=(),
+    streams=None,
     mains=_MAINS,
     **options,
 ):
-    """The Carnot heat pump at ``point`` on a site that wants 1,000 kW between 80
-    degC and ``to`` from hot oil at 40 $/MWh, between 130 and 120 degC, and has
+    """The Carnot heat pump at ``point`` on a site that wants 1,000 kW from ``start``
+    to ``to`` (degC) from hot oil at 40 $/MWh, between 130 and 120 degC, and has
     steam at 60 beside it, or has other ``mains``. Its waste heat is ``cooled``
-    from 70 degC, and it can have ``others`` of its streams."""
+    from 70 degC, and it can have ``others`` of its streams, or its own
+    ``streams`` alone."""
     give_heat_pump_design(monkeypatch, point)
     problem = PinchProblem(
         {
-            "streams": [
+            "streams": streams
+            or [
                 _stream("Waste heat", 70.0, cooled, 1500.0, "P"),
-                _stream("Load", 80.0, to, 1000.0, "Q"),
+                _stream("Load", start, to, 1000.0, "Q"),
                 *others,
             ],
             "utilities": list(mains),
@@ -95,16 +99,18 @@ def test_a_main_serves_what_a_condenser_leaves_in_its_range(monkeypatch):
     assert (bought["Oil"], bought["Steam"]) == pytest.approx((520.0, 0.0), abs=1e-3)
 
 
-# A level of the machine at 130.4 degC, 11 K of approaches, serves the load up to
-# 119.4. A load that ends at 118 wants some of the oil's heat above that.
-_PART_WAY = (0.12, 0.2, 0.5)
+# A level of the machine at 130.4 degC, 16 K of approaches, serves a load up to
+# 114.4 and leaves 560 kW of the oil, 314 of it hotter than the level. A load from
+# 110 to 118 wants 450 kW above that.
+_PART_WAY = (0.12, 0.2, 1.0)
+_CLOSE = {"start": 110.0, "to": 118.0}
 
 
 def test_a_machine_part_way_along_a_main_is_warned_of(monkeypatch):
-    # What it leaves is taken as spread over the oil's range. A process that runs
-    # close beside the oil can need the dearer steam for some of it.
+    # What it leaves is taken as spread over the oil's range. The process that runs
+    # close beside the oil needs the dearer steam for some of it.
     with pytest.warns(UserWarning, match="part way along Oil.*may need Steam"):
-        _site_machine(monkeypatch, _PART_WAY, to=118.0)
+        _site_machine(monkeypatch, _PART_WAY, **_CLOSE)
 
 
 def test_a_shared_machine_part_way_along_a_main_is_warned_of(monkeypatch):
@@ -112,7 +118,7 @@ def test_a_shared_machine_part_way_along_a_main_is_warned_of(monkeypatch):
         _site_machine(
             monkeypatch,
             _PART_WAY,
-            to=118.0,
+            **_CLOSE,
             PROBLEM_PERIOD_IDS=["day", "night"],
             HPR_MULTIPERIOD_OPTIMIZATION_ENABLED=True,
         )
@@ -136,7 +142,7 @@ def test_the_warning_names_the_main_in_any_order_of_the_case(
     monkeypatch, point, message
 ):
     with pytest.warns(UserWarning, match=message):
-        _site_machine(monkeypatch, point, to=118.0, mains=_MAINS[::-1])
+        _site_machine(monkeypatch, point, mains=_MAINS[::-1], **_CLOSE)
 
 
 @pytest.mark.parametrize(
@@ -151,11 +157,47 @@ def test_the_default_utility_may_be_needed_where_no_main_can_give_it_all(
 ):
     # At its 200 $/MWh, so this is the worst of the cases.
     with pytest.warns(UserWarning, match="along Oil.*the default hot utility for"):
-        _site_machine(monkeypatch, _PART_WAY, to=118.0, mains=(*steam, *_MAINS[1:]))
+        _site_machine(monkeypatch, _PART_WAY, mains=(*steam, *_MAINS[1:]), **_CLOSE)
+
+
+def test_the_oil_that_loses_its_coldest_user_is_warned_of(monkeypatch):
+    # Without a machine the oil gives the washer its colder half and the dryer 700
+    # kW, for the limited steam. The condenser at 136 degC serves the washer, and
+    # no process is left for that half: the dryer needs 800 kW of the dear steam,
+    # and the target has 300.
+    low_steam = _utility("Low steam", "Hot", 120.0, 119.9, 20.0)
+    with pytest.warns(UserWarning, match="part way along Oil.*may need Steam"):
+        _site_machine(
+            monkeypatch,
+            (0.4, 0.2, 1.0),
+            load=0.8,
+            streams=[
+                _stream("Waste heat", 95.0, 75.0, 2500.0, "P"),
+                _stream("Washer", 60.0, 80.0, 900.0, "Q"),
+                _stream("Dryer", 125.0, 155.0, 800.0, "Q"),
+            ],
+            mains=(
+                _STEAM,
+                _utility("Oil", "Hot", 160.0, 90.0, 40.0),
+                low_steam | {"maximum_heat_flow": 0.0},
+                _COOLING_WATER,
+            ),
+            COSTING_HPR_ELE_PRICE=30.0,
+            HPR_OBJECTIVE="operating_cost",
+        )
+
+
+def test_the_default_utility_is_not_named_beside_a_chiller_without_a_limit(
+    monkeypatch,
+):
+    # The target's own chillers are held at the duty that they have.
+    brine = _utility("Brine", "Cold", -5.0, 0.0, 60.0)
+    with pytest.warns(UserWarning, match="along Hot water.*may need Brine for"):
+        _site_machine(monkeypatch, (0.12, 0.8, 0.5), mains=(*_MAINS[:3], brine))
 
 
 # Each was warned of. The load ends at 100 degC and the condenser serves up to
-# 119.4. The waste heat ends at 67, and the evaporator takes the hot water's heat
+# 114.4. The waste heat ends at 67, and the evaporator takes the hot water's heat
 # from 66 up.
 @pytest.mark.parametrize(
     "point",
@@ -170,6 +212,16 @@ def test_no_warning_where_the_machine_reaches_all_that_a_process_wants(
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         _site_machine(monkeypatch, point, cooled=67.0)
+
+    assert not [w for w in caught if "part way along" in str(w.message)]
+
+
+def test_no_warning_where_the_rest_of_the_main_is_hot_enough(monkeypatch):
+    # The load to 118 degC wants 95 kW above the level, and what is left of the oil
+    # gives 314 there. It was warned of: 88 % of the warnings were such.
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        _site_machine(monkeypatch, _PART_WAY, to=118.0)
 
     assert not [w for w in caught if "part way along" in str(w.message)]
 
