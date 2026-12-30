@@ -37,6 +37,7 @@ from ...contracts.hpr import (
     HPRSearchBudget,
     HPRTargetingError,
 )
+from ...contracts.units import standardise_input_value
 from ...domain.configuration_fields import STEAM_PRICE_OPTION_KEYS
 from ...domain.enums import ProblemTableLabel
 from .._problem.arguments import temporary_zone_configuration
@@ -765,8 +766,14 @@ def design_with_heat_pump(
                     # The machine of the load asked for: the larger is not one
                     # left out.
                     runs = [run for run in runs if not any(run is one for one in over)]
-                elif not over and cheapest.load_fraction:
-                    smaller = _load_within_budget(load, cheapest, float(capital_budget))
+                elif not over:
+                    smaller = _load_within_budget(
+                        load,
+                        cheapest,
+                        float(capital_budget),
+                        asked=_asked_loads(run.target),
+                        config=config,
+                    )
                     tried.append((smaller, designed))
     if skipped:
         warnings.warn(
@@ -805,28 +812,54 @@ def _cheapest_to_install(designed, costing):
     )
 
 
-def _load_within_budget(load, machine, capital_budget: float) -> dict:
+def _load_within_budget(
+    load, machine, capital_budget: float, *, asked: Mapping[str, float], config
+) -> dict:
     """The load to design once more at where ``machine``, designed at ``load``,
     is over ``capital_budget``: the share of what it serves that would cost the
     budget, its cost taken as going with its size. A ``duty`` or
-    ``period_loads`` stays one, in its own units and no period above what was
-    asked."""
-    share = capital_budget / machine.installed_capital_cost
+    ``period_loads`` stays one, in its own units, and is made smaller from what
+    its target was really ``asked`` for (kW, by period), which is no more than
+    the plant takes; a bare one is in the heat flow unit of ``config``."""
     given = HprLoad.model_validate(load).model_dump(exclude_none=True)
-    if "fraction" in given:
-        return {"fraction": share * machine.load_fraction}
     serves = (
         machine.evaporator_duty if machine.refrigeration else machine.condenser_duty
     )
-    return _scaled_load(given, float(share * min(serves / machine.asked_load, 1.0)))
+    most = max(asked.values())
+    # Rounded as a design's own sizes are: a cost ends in a solver's noise.
+    share = round(
+        float(
+            capital_budget / machine.installed_capital_cost * min(serves / most, 1.0)
+        ),
+        6,
+    )
+
+    def smaller(duty, taken: float):
+        kilowatts = float(
+            standardise_input_value(duty, field_name="heat_flow", config=config)
+        )
+        at = share * min(taken / kilowatts, 1.0) if kilowatts > 0.0 else 0.0
+        if isinstance(duty, Mapping):
+            return {**duty, "value": duty["value"] * at}
+        return duty * at
+
+    if "fraction" in given:
+        return {"fraction": given["fraction"] * share}
+    if "duty" in given:
+        return {"duty": smaller(given["duty"], most)}
+    return {
+        "period_loads": {
+            period: smaller(duty, asked.get(period, 0.0))
+            for period, duty in given["period_loads"].items()
+        }
+    }
 
 
-def _scaled_load(given, share: float):
-    """``given``, a load or a part of one, with each heat flow in it at
-    ``share`` of what it is, in its own unit."""
-    if isinstance(given, Mapping):
-        return {key: _scaled_load(part, share) for key, part in given.items()}
-    return given if isinstance(given, str) else given * share
+def _asked_loads(target) -> dict[str, float]:
+    """The load (kW) that ``target`` was asked for in each period with one."""
+    details = target.hpr_details
+    periods = getattr(details, "period_outputs", None) or (target.period_id,)
+    return dict(zip(periods, details.asked_loads, strict=True))
 
 
 def _costing(problem, options: Mapping):

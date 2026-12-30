@@ -355,8 +355,9 @@ Heat exchanger networks
   one still over is tried once more, a design at a smaller load and a retrofit
   with its target held to a lower budget; the warning says what else may fit,
   and is not given where that try is kept. The smaller load is given as the
-  load was: ``duty`` and ``period_loads`` stay so, no period above what was
-  asked, and ``asked_load`` stays what the call asked for.
+  load was: ``duty`` and ``period_loads`` stay so, made smaller from what the
+  plant can take where more was given, and ``asked_load`` stays what the call
+  asked for. A machine that is off in the period listed first is tried again too.
   The machine's record has the new ``exchanger_capital_cost`` and
   ``installed_capital_cost`` ($). Costs and designs without a budget or a
   payback do not change.

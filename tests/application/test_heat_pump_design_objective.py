@@ -408,12 +408,24 @@ def test_a_design_frees_each_heat_pump_within_the_budget_it_asks(monkeypatch):
     assert budgets == [2e5]
 
 
+def _run_asked_for(loads: dict[str, float], **machine):
+    """A run whose target was asked for ``loads`` (kW) in its periods and whose
+    record has the fields of ``machine``."""
+    details = SimpleNamespace(
+        asked_loads=list(loads.values()), period_outputs=dict.fromkeys(loads)
+    )
+    return SimpleNamespace(
+        record=_record(asked_load=max(loads.values()), **machine),
+        target=SimpleNamespace(hpr_details=details),
+    )
+
+
 def test_a_heat_pump_over_the_budget_is_designed_once_more_at_a_smaller_load(
     monkeypatch,
 ):
-    # The machine freed at 0.8 of the load costs 400,000 $, exchangers and all:
-    # at half of that load it may fit a budget of 200,000. It is over again
-    # there, and is not tried a third time.
+    # The machine freed at 500 of 625 kW, 0.8 of the load, costs 400,000 $,
+    # exchangers and all: at half of that load it may fit a budget of 200,000. It
+    # is over again there, and is not tried a third time.
     import OpenPinch.analysis.heat_exchanger_networks.results.selection as selection
     import OpenPinch.application.workflows.heat_pump_design as design
 
@@ -421,20 +433,20 @@ def test_a_heat_pump_over_the_budget_is_designed_once_more_at_a_smaller_load(
 
     def case(*_args, load=None, **_kwargs):
         loads.append(load)
-        return object()
+        return _run_asked_for(
+            {"a": 625.0},
+            capital_cost=100_000.0,
+            load_fraction=0.8,
+            streams=tuple(
+                {"zone": "Site/P", "name": name} for name in ("HP_H1", "HP_C1")
+            ),
+        )
 
-    def designed(*_args, **_kwargs):
-        streams = tuple({"zone": "Site/P", "name": name} for name in ("HP_H1", "HP_C1"))
-        machine = _record(capital_cost=100_000.0, load_fraction=0.8, streams=streams)
+    def designed(_design, run, **_kwargs):
         network = _outcome(
             "HP", utility=0.0, total=0.0, exchangers=_exchangers(300_000.0)
         )
-        return [
-            (
-                SimpleNamespace(record=machine),
-                SimpleNamespace(result=(network,)),
-            )
-        ]
+        return [(run, SimpleNamespace(result=(network,)))]
 
     monkeypatch.setattr(selection, "ranked_networks", lambda result: result)
     monkeypatch.setattr(design, "heat_pump_design_case", case)
@@ -480,23 +492,20 @@ def test_a_smaller_load_is_given_in_the_form_the_load_was(monkeypatch, asked, sm
     import OpenPinch.application.workflows.heat_pump_design as design
 
     loads = []
-    machine = _record(
+    run = _run_asked_for(
+        {"a": 700.0, "b": 40.0},
         capital_cost=200_000.0,
         condenser_duty=560.0,
-        asked_load=700.0,
         load_fraction=0.7,
     )
-    runs = [
-        (
-            SimpleNamespace(record=machine),
-            SimpleNamespace(result=(_outcome("HP", utility=0.0, total=0.0),)),
-        )
-    ]
+    view = SimpleNamespace(result=(_outcome("HP", utility=0.0, total=0.0),))
     monkeypatch.setattr(selection, "ranked_networks", lambda result: result)
     monkeypatch.setattr(
-        design, "heat_pump_design_case", lambda *_a, load, **_k: loads.append(load)
+        design,
+        "heat_pump_design_case",
+        lambda *_a, load, **_k: loads.append(load) or run,
     )
-    monkeypatch.setattr(design, "_designed", lambda *_a, **_k: runs)
+    monkeypatch.setattr(design, "_designed", lambda *_a, **_k: [(run, view)])
 
     _view_asked(
         monkeypatch,
@@ -505,6 +514,119 @@ def test_a_smaller_load_is_given_in_the_form_the_load_was(monkeypatch, asked, sm
     )
 
     assert loads == [asked, smaller]
+
+
+@pytest.mark.parametrize(
+    ("given", "smaller"),
+    [
+        ({"duty": 1000.0}, {"duty": pytest.approx(250.0)}),
+        (
+            {"duty": {"value": 1.0, "unit": "MW"}},
+            {"duty": {"value": pytest.approx(0.25), "unit": "MW"}},
+        ),
+        (
+            {"period_loads": {"a": 2000.0, "b": 40.0, "c": 30.0}},
+            {
+                "period_loads": {
+                    "a": pytest.approx(250.0),
+                    "b": pytest.approx(20.0),
+                    "c": 0.0,
+                }
+            },
+        ),
+    ],
+)
+def test_a_load_beyond_what_the_plant_takes_is_made_smaller_from_that(
+    monkeypatch, given, smaller
+):
+    # The plant takes 500 kW in a, 40 in b and nothing in c, whatever more is
+    # asked, and the machine that serves it costs twice the budget. Half of the
+    # 1,000 kW given was that machine again: 72,138 $/y for 50,637 (recheck of
+    # S5, 2026-12-31).
+    import OpenPinch.analysis.heat_exchanger_networks.results.selection as selection
+    import OpenPinch.application.workflows.heat_pump_design as design
+
+    loads = []
+    run = _run_asked_for({"a": 500.0, "b": 40.0}, capital_cost=200_000.0)
+    view = SimpleNamespace(result=(_outcome("HP", utility=0.0, total=0.0),))
+    monkeypatch.setattr(selection, "ranked_networks", lambda result: result)
+    monkeypatch.setattr(
+        design,
+        "heat_pump_design_case",
+        lambda *_a, load, **_k: loads.append(load) or run,
+    )
+    monkeypatch.setattr(design, "_designed", lambda *_a, **_k: [(run, view)])
+
+    _view_asked(
+        monkeypatch,
+        {"load": given, "options": {"HPR_CAPITAL_BUDGET": 1e5}},
+        multipliers=[1.0],
+    )
+
+    assert loads == [given, smaller]
+
+
+@pytest.mark.parametrize("load_fraction", [0.72, 0.0])
+def test_a_machine_off_in_the_period_its_target_reports_is_tried_again(
+    monkeypatch, load_fraction
+):
+    # The record's load fraction is that of the period listed first with a load.
+    # Where the machine is off then, it was 0 and there was no second try: the
+    # same plant cost 58,369 $/y listed one way and 47,862 the other (recheck of
+    # S5, 2026-12-31). It serves 500 of the 625 kW asked for, 0.8 of 0.9 of the load,
+    # and half of that may fit.
+    import OpenPinch.analysis.heat_exchanger_networks.results.selection as selection
+    import OpenPinch.application.workflows.heat_pump_design as design
+
+    loads = []
+    run = _run_asked_for(
+        {"a": 625.0, "b": 1.0}, capital_cost=200_000.0, load_fraction=load_fraction
+    )
+    view = SimpleNamespace(result=(_outcome("HP", utility=0.0, total=0.0),))
+    monkeypatch.setattr(selection, "ranked_networks", lambda result: result)
+    monkeypatch.setattr(
+        design,
+        "heat_pump_design_case",
+        lambda *_a, load, **_k: loads.append(load) or run,
+    )
+    monkeypatch.setattr(design, "_designed", lambda *_a, **_k: [(run, view)])
+
+    _view_asked(
+        monkeypatch,
+        {"load": {"fraction": 0.9}, "options": {"HPR_CAPITAL_BUDGET": 1e5}},
+        multipliers=[1.0],
+    )
+
+    assert loads == [{"fraction": 0.9}, {"fraction": pytest.approx(0.36)}]
+
+
+@pytest.mark.parametrize("cost", [280_000.0, 280_000.0 * (1.0 + 1e-10)])
+def test_a_smaller_load_is_the_same_whatever_the_noise_in_a_cost(monkeypatch, cost):
+    # The first machine's cost is a solver's, and ends in other digits where the
+    # periods are listed in another order. A second try 3e-11 smaller found
+    # another network: 53,404 $/y for 47,862 (2026-12-31). The share is rounded as
+    # the sizes that a design tries by itself are.
+    import OpenPinch.analysis.heat_exchanger_networks.results.selection as selection
+    import OpenPinch.application.workflows.heat_pump_design as design
+
+    loads = []
+    run = _run_asked_for({"a": 500.0}, capital_cost=cost)
+    view = SimpleNamespace(result=(_outcome("HP", utility=0.0, total=0.0),))
+    monkeypatch.setattr(selection, "ranked_networks", lambda result: result)
+    monkeypatch.setattr(
+        design,
+        "heat_pump_design_case",
+        lambda *_a, load, **_k: loads.append(load) or run,
+    )
+    monkeypatch.setattr(design, "_designed", lambda *_a, **_k: [(run, view)])
+
+    _view_asked(
+        monkeypatch,
+        {"load": {"fraction": 1.0}, "options": {"HPR_CAPITAL_BUDGET": 1e5}},
+        multipliers=[1.0],
+    )
+
+    assert loads == [{"fraction": 1.0}, {"fraction": 0.357143}]
 
 
 @pytest.mark.parametrize("second_cost", [90_000.0, 150_000.0])
@@ -520,8 +642,9 @@ def test_a_machine_brought_within_the_budget_is_not_left_out(monkeypatch, second
 
     def case(*_args, asked=None, **_kwargs):
         cost = second_cost if tries else 200_000.0
-        tries.append((_record(capital_cost=cost, load_fraction=0.8), asked))
-        return SimpleNamespace(record=tries[-1][0])
+        run = _run_asked_for({"a": 500.0}, capital_cost=cost, load_fraction=0.8)
+        tries.append((run.record, asked))
+        return run
 
     def designed(_design, run, **_kwargs):
         network = _outcome("HP", utility=0.0, total=0.0)
