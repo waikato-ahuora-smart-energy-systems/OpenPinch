@@ -271,14 +271,17 @@ def rejected_heat_terms(
     rejects to air over ``shares`` of the year at ``rates``, each period's
     price ($/MWh, before carbon) and emission factor (kg/kWh) of the case's
     ambient rejector (``targeting.utilities.ambient_rates``); nothing where
-    it rejects none."""
-    mean = sum(share * q for share, q in zip(shares, heat))
-    if not mean > 0.0:
+    it rejects none. Heat in periods with no share alone costs nothing, but is
+    held at its price, for a year that counts them."""
+    if not any(q > 0.0 for q in heat):
         return {}
+    taken = [share * q for share, q in zip(shares, heat)]
+    mean = sum(taken)
+    if not mean > 0.0:
+        taken = list(heat)
     rates = tuple(rates) or ((0.0, 0.0),) * len(heat)
     price, factor = (
-        sum(share * q * rate[n] for share, q, rate in zip(shares, heat, rates)) / mean
-        for n in (0, 1)
+        sum(q * rate[n] for q, rate in zip(taken, rates)) / sum(taken) for n in (0, 1)
     )
     return {
         "rejected_heat": mean,

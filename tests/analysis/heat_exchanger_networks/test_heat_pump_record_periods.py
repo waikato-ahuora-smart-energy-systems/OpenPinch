@@ -212,6 +212,41 @@ def test_heat_rejected_to_air_costs_each_periods_price_for_its_share():
     assert record.rejected_heat_emission_factor == pytest.approx(19.5 / 525.0)
 
 
+def test_heat_rejected_in_a_period_of_no_weight_is_kept_for_another_year():
+    # Nothing leaves in the year recorded. At equal weights 0.5 x 300 kW do, at
+    # the 20 $/MWh of that period, also where a call has no rates of its own: the
+    # record held no heat, and it was free (Codex on #878, 2026-12-31).
+    from OpenPinch.analysis.heat_exchanger_networks.costing import priced_heat_pumps
+
+    low = _period(300.0, 200.0, 100.0) | {"Q_amb_cold_condenser": 0.0}
+    high = _period(300.0, 200.0, 100.0) | {"Q_amb_cold_condenser": 300.0}
+    target = SimpleNamespace(
+        hpr_cycle="Cascade Carnot cycles",
+        hpr_work=100.0,
+        hpr_cop=2.0,
+        hpr_hot_streams=low["hpr_hot_streams"],
+        hpr_cold_streams=low["hpr_cold_streams"],
+        hpr_details=SimpleNamespace(period_outputs={"low": low, "high": high}),
+    )
+    rates = (AmbientRates((), (10.0, 0.0)), AmbientRates((), (20.0, 0.0)))
+
+    record = heat_pump_record(
+        target,
+        machine="R1",
+        costing=COSTING,
+        cost_per_kw=200.0,
+        period_weights={"low": 1.0, "high": 0.0},
+        refrigeration=True,
+        ambient=rates,
+    )
+
+    year = {"low": 0.5, "high": 0.5}
+    assert (record.rejected_heat, record.rejected_heat_cost) == (0.0, 0.0)
+    for ambient in (rates, None):
+        (machine,) = priced_heat_pumps([record], COSTING, year, ambient=ambient)
+        assert machine.rejected_heat_cost == pytest.approx(150.0 * 20.0 * 8.3)
+
+
 def test_period_weights_that_do_not_sum_to_one_are_shares_of_the_year():
     # Weights of 1, 1 and 1 are a third of the year each: 350 / 3 kW of work
     # at 100 $/MWh over 8,300 h is 96,833 $/y, not three times that.
