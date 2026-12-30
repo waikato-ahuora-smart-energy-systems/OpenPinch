@@ -82,6 +82,53 @@ def test_a_rating_prices_the_machine_at_the_problems_weights(
     assert machine.electricity_cost == pytest.approx(electricity, rel=1e-12)
 
 
+def test_a_call_prices_the_machines_heat_to_air_at_the_problems_rejector(monkeypatch):
+    """0.9 x 200 + 0.1 x 400 = 220 kW to air at the case's cooling of 10
+    $/MWh over 8,300 h is 18,260 $/y, whatever the record paid; in a rating
+    and in the plant a retrofit starts from."""
+    from OpenPinch.analysis.heat_exchanger_networks.retrofit import search
+    from OpenPinch.application.workflows import heat_pump_design
+
+    class _Searched(RuntimeError):
+        pass
+
+    network = _network()
+    (machine,) = network.heat_pumps
+    rejecting = machine.model_copy(
+        update={
+            "rejected_heat": 300.0,
+            "rejected_by_period": (200.0, 400.0),
+            "rejected_heat_price": 1.0,
+            "rejected_heat_cost": 1.0,
+        }
+    )
+    network = network.model_copy(update={"heat_pumps": (rejecting,)})
+    kept = []
+
+    def searched(_problem, existing, _settings):
+        kept.extend(existing.heat_pumps)
+        raise _Searched
+
+    monkeypatch.setattr(search, "run_retrofit_search", searched)
+    monkeypatch.setattr(
+        DesignAccessor,
+        "_optimise_duties",
+        lambda *_args, **_kwargs: SimpleNamespace(result=SimpleNamespace()),
+    )
+    monkeypatch.setattr(
+        heat_pump_design,
+        "with_heat_pumps",
+        lambda view, machines: kept.extend(machines) or view,
+    )
+
+    problem = _problem([0.9, 0.1])
+    problem.design.optimise_duties(network, objective="cost")
+    with pytest.raises(_Searched):
+        problem.design.retrofit(network, max_modifications=0)
+
+    assert [one.rejected_heat_cost for one in kept] == pytest.approx([18_260.0] * 2)
+
+
 def test_a_retrofit_prices_the_existing_machine_at_the_problems_weights(monkeypatch):
     """The plant a retrofit's savings count from pays for 110 kW at 0.9 and
     0.1 of a year, not for the 150 kW it was designed at."""

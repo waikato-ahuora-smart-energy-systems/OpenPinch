@@ -68,8 +68,9 @@ class NetworkEmissions:
     def of(self, network) -> float:
         """``network``'s utility emissions (t/y): each utility exchanger's
         duty at its utility's factor, each period at its share of the year,
-        and each heat pump's work at the electricity factor, over the
-        operating hours. A site network (one holding a site utility balance)
+        and each heat pump's work at the electricity factor and its heat to
+        air at the ambient rejector's (``rejected_heat_emission_factor``),
+        over the operating hours. A site network (one holding a site balance)
         counts instead what it imports into each level at the level's hot
         utility factor and what it dumps at its cold utility factor, as it
         is costed: steam it raises and reuses or lets down counts nothing."""
@@ -122,6 +123,7 @@ class NetworkEmissions:
         for machine in network.heat_pumps:
             work = float(getattr(machine, "work", 0.0) or 0.0)
             kg_per_hour += self.electricity_emission_factor * work
+            kg_per_hour += machine.rejected_heat_emission_factor * machine.rejected_heat
         component_work = float(getattr(network, "process_component_work", 0.0))
         kg_per_hour += self.electricity_emission_factor * component_work
         return kg_per_hour * self.annual_op_time / 1000.0

@@ -226,10 +226,16 @@ electricity cost, compressor capital) and its total annual cost is
 
    utility cost + exchanger capital
      + work x COSTING_HPR_ELE_PRICE x COSTING_ANNUAL_OP_TIME
+     + heat to outside air x cooling price x COSTING_ANNUAL_OP_TIME
      + annualised (machine capital)
 
-``utility_cost`` holds the network's utilities and the machine's
-electricity, and ``capital_cost`` the network's own exchangers; the
+The heat to outside air (``rejected_heat``) is what a refrigerator's
+condensers reject where the case has no cooling water to take it. It costs
+what the case pays to reject heat to ambient, as in the target; heat given to
+cooling water is an exchanger's duty and is in the utility cost already.
+
+``utility_cost`` holds the network's utilities, the machine's electricity and
+that heat, and ``capital_cost`` the network's own exchangers; the
 condenser and the evaporator are exchangers of the network and are priced
 there. The machine capital is the target's own wherever the target priced
 its machine: a vapour compression or MVR target's installed capital, and

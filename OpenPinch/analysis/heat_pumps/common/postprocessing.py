@@ -25,6 +25,7 @@ from ....domain.configuration import tol
 from ....domain.enums import ProblemTableLabel
 from ....domain.hpr import HPRResidualProfile
 from ....domain.problem_table import ProblemTable
+from ....domain.value import Value
 from ...settlement import over_their_ranges
 
 
@@ -124,6 +125,9 @@ def _get_hpr_residual_utility_summary(
         getattr(base_target, "heat_recovery_target", 0.0) or 0.0
     )
     heat_recovery_limit = getattr(base_target, "heat_recovery_limit", None)
+    # A machine already on the zone's streams goes on rejecting its heat.
+    air_cost = float(getattr(base_target, "rejected_heat_cost", 0.0))
+    air_emissions = float(getattr(base_target, "rejected_heat_emissions", 0.0))
     hot_pinch, cold_pinch = ProblemTable(
         {
             ProblemTableLabel.T: utility_T_vals,
@@ -156,13 +160,17 @@ def _get_hpr_residual_utility_summary(
             cold_utilities,
             period_idx=period_idx,
             carbon_price=_carbon_price(base_target),
-        ),
+        )
+        + air_cost,
         "utility_emissions": compute_utility_emissions(
             hot_utilities,
             cold_utilities,
             period_idx=period_idx,
             annual_op_time=_annual_op_time(base_target),
-        ),
+        )
+        + Value(air_emissions, "t/y"),
+        "rejected_heat_cost": air_cost,
+        "rejected_heat_emissions": air_emissions,
         "hot_pinch": hot_pinch,
         "cold_pinch": cold_pinch,
         "residual_profile": HPRResidualProfile(

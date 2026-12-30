@@ -535,6 +535,11 @@ def _moved(
                 electricity_price=record.electricity_cost / record.work,
                 capital_price=record.annual_capital_cost / record.condenser_duty,
                 air=air_box,
+                rejection_price=(
+                    record.rejected_heat_cost / record.rejected_heat
+                    if record.rejected_heat > 0.0
+                    else 0.0
+                ),
                 # Each running period draws at least the turndown share
                 # of the one machine (HPR_TURNDOWN_DUTY), as its target
                 # was designed and operated under.
@@ -919,6 +924,7 @@ def run_at_point(
             priced=_target_prices(run.target)
             and all(one.compressors for one in performances),
             refrigeration=starts[0].duty == "refrigeration",
+            rejected=tuple(one.air_duty for one in points),
         ),
     )
 
@@ -1423,7 +1429,14 @@ def _take_profile(record: dict, profile) -> None:
 
 
 def _record_at(
-    record, performances, streams, shares, *, priced=False, refrigeration=False
+    record,
+    performances,
+    streams,
+    shares,
+    *,
+    priced=False,
+    refrigeration=False,
+    rejected=(),
 ):
     """``record``'s machine at ``performances`` (one per period, with
     their ``shares`` of the year): its work the period-weighted mean, its
@@ -1432,7 +1445,8 @@ def _record_at(
     of its useful side, the condensers or a refrigerator's evaporators
     (``refrigeration``). A machine its target ``priced`` costs what the
     target's cost law gives it here (``machine_capital``); another keeps its
-    price per kW of condenser."""
+    price per kW of condenser. The heat it ``rejected`` to air, one duty (kW)
+    per period, costs what it paid per kW."""
     work = sum(share * float(one.work) for share, one in zip(shares, performances))
     condenser = max(_duty(one.condensers) for one in performances)
     evaporator = max(_duty(one.evaporators) for one in performances)
@@ -1441,6 +1455,7 @@ def _record_at(
         for one in performances
     )
     delivered = sum(share * duty for share, duty in zip(shares, useful))
+    heat = sum(share * duty for share, duty in zip(shares, rejected))
     size = (
         evaporator / record.evaporator_duty
         if refrigeration
@@ -1465,6 +1480,17 @@ def _record_at(
             ),
             "streams": streams,
         }
+        | (
+            {
+                "rejected_heat": heat,
+                "rejected_by_period": tuple(rejected),
+                "rejected_heat_cost": record.rejected_heat_cost
+                * heat
+                / record.rejected_heat,
+            }
+            if record.rejected_heat > 0.0
+            else {}
+        )
         | (
             {
                 "work_by_period": tuple(float(one.work) for one in performances),

@@ -154,7 +154,7 @@ def _build_process_stream_collection(
             zone=zone,
         )
         machine = stream_schema.heat_pump
-        if machine is not None and machine.role == "ambient_source":
+        if machine is not None and machine.role in ("ambient_source", "ambient_sink"):
             mark_outside_air(stream_obj)
         stream_key = _build_process_stream_key(
             zone_path=zone.address,

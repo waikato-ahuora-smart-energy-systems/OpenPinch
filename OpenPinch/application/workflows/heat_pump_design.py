@@ -29,7 +29,7 @@ from ...analysis.heat_pumps.common.prices import drawn_price as _drawn_price
 from ...analysis.heat_pumps.cycles.registry import cycle_spec
 from ...analysis.heat_pumps.design_point import design_point, period_points
 from ...analysis.machine_approach import machine_multiplier
-from ...analysis.targeting.utilities import accounted_emission_factor
+from ...analysis.targeting.utilities import accounted_emission_factor, ambient_rates
 from ...contracts.hpr import (
     HPRFailureSummary,
     HprLevels,
@@ -422,6 +422,9 @@ def heat_pump_design_case(
         # are left out or given once.
         period_weights=dict(zip(problem.period_ids, root.weights, strict=True)),
         refrigeration=duty == "refrigeration",
+        ambient=ambient_rates(
+            root.cold_utilities, root.config, len(problem.period_ids) or 1
+        ),
     )
     asked = None if load is None else HprLoad.model_validate(load).fraction
     if asked is not None:
@@ -947,10 +950,10 @@ def _trimmed(run, scale):
         | {
             field: tuple(
                 (np.asarray(getattr(run.record, field)) * scale).tolist()
-                if run.record.period_ids
+                if getattr(run.record, field)
                 else ()
             )
-            for field in ("work_by_period", "duty_by_period")
+            for field in ("work_by_period", "duty_by_period", "rejected_by_period")
         }
         | {"streams": heat_pump_stream_records(case, run.record.machine)}
     )
@@ -964,6 +967,8 @@ _SIZED = (
     "electricity_cost",
     "capital_cost",
     "annual_capital_cost",
+    "rejected_heat",
+    "rejected_heat_cost",
 )
 
 

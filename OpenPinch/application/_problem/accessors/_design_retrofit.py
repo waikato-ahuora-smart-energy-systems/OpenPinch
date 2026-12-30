@@ -495,6 +495,7 @@ class _RetrofitDesign:
             RetrofitSettings,
             run_retrofit_search,
         )
+        from ....analysis.targeting.utilities import ambient_rates
         from ...workflows.heat_pump_design import heat_pump_network_case
         from ...workflows.heat_pump_retrofit import retrofit_with_heat_pump
         from ..targeting.state import commit_problem, snapshot_problem
@@ -584,6 +585,11 @@ class _RetrofitDesign:
                 isolated.master_zone.config.costing,
                 dict(
                     zip(isolated.period_ids, isolated.master_zone.weights, strict=True)
+                ),
+                ambient_rates(
+                    isolated.master_zone.cold_utilities,
+                    isolated.master_zone.config,
+                    len(isolated.master_zone.weights),
                 ),
             )
             existing = existing.model_copy(update={"heat_pumps": machines})
@@ -715,14 +721,15 @@ class _RetrofitDesign:
         # Every design serves the existing network's heat pump: its network
         # keeps the machine, and its streams with it, ahead of any machine
         # the retrofit's own heat pump step recorded. Its utility cost
-        # includes the machine's electricity, as a heat pump step's does.
-        electricity = sum(machine.electricity_cost for machine in existing.heat_pumps)
+        # includes the machine's electricity and heat to air, as a heat pump
+        # step's does.
+        bought = sum(machine.operating_cost for machine in existing.heat_pumps)
         pumped = result.model_copy(
             update={
                 "frontier": tuple(
                     design.model_copy(
                         update={
-                            "utility_cost": design.utility_cost + electricity,
+                            "utility_cost": design.utility_cost + bought,
                             "network": network_with_heat_pumps(
                                 design.network, existing.heat_pumps
                             ).model_copy(

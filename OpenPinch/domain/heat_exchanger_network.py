@@ -170,11 +170,27 @@ class NetworkHeatPump(BaseModel):
     # Where the free heat pump's loop moved the machine from and to; None
     # for a machine designed at its target's point.
     free: FreeHeatPumpRecord | None = None
+    # The heat (kW) a refrigerator's condensers reject to air, the mean over
+    # the periods by their weights and that of each period, and what it costs
+    # ($/y) at the case's ambient rejector: its price ($/MWh, before carbon)
+    # and emission factor (kg CO2/kWh). Heat to a cold utility is not in it:
+    # the network's coolers buy that.
+    rejected_heat: float = 0.0
+    rejected_by_period: tuple[float, ...] = ()
+    rejected_heat_price: float = 0.0
+    rejected_heat_emission_factor: float = 0.0
+    rejected_heat_cost: float = 0.0
+
+    @property
+    def operating_cost(self) -> float:
+        """What the machine adds to the network's utility cost, $/y: its
+        electricity and the heat it rejects to air."""
+        return self.electricity_cost + self.rejected_heat_cost
 
     @property
     def annual_cost(self) -> float:
         """What the machine adds to the network's total annual cost, $/y."""
-        return self.electricity_cost + self.annual_capital_cost
+        return self.operating_cost + self.annual_capital_cost
 
 
 # The site entries of a network's source metadata its JSON keeps.

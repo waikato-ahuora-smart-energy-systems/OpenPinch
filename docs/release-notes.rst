@@ -285,6 +285,14 @@ Heat exchanger networks
   ``HPR_CAPITAL_BUDGET`` or under its turndown is refused, and a machine
   targeted on TESPy warns that it is moved on CoolProp's cycle
   (``free.backend``).
+- A network pays for the heat its refrigerator rejects to outside air, at the
+  price and CO2 of the case's ambient rejector, as the refrigerator's target
+  does. This is the heat of a case without cooling water; heat that goes to
+  cooling water was billed already. It was free in the network, so a
+  refrigerator that costs 112.81 $/h by its target, for 76.00 without it, was
+  ranked first at 373,021 $/y beside 668,827; it is now left out. The record
+  holds it (``rejected_heat``, ``rejected_heat_cost``), a freed machine is moved
+  with it in its cost, and a target of the machine's own case includes it.
 - A site design with ``levels="placed"`` reports the CO2 of every network it
   ranks at the factors of the levels that network was designed on. All took
   the selected count's: a network on the case's given levels came to 0 t/y, and

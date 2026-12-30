@@ -19,6 +19,7 @@ from ...domain.problem_table import ProblemTable
 from ...domain.stream import Stream
 from ...domain.stream_collection import StreamCollection
 from ...domain.value import Value
+from ..economics import effective_price
 from ..settlement import (
     Demand,
     Main,
@@ -204,16 +205,37 @@ _OUTSIDE_AIR_FLAG = "_is_outside_air"
 
 
 def mark_outside_air(stream) -> None:
-    """Flag the hot ``stream`` as the outside air a heat pump draws on."""
+    """Flag the hot ``stream`` as the outside air a heat pump draws on, or the
+    cold one as the air a refrigerator rejects to."""
     setattr(stream, _OUTSIDE_AIR_FLAG, True)
 
 
-def _outside_air_duty(zone, idx: int) -> float:
-    """The outside air (kW) among the hot streams of ``zone`` in a period."""
+def _outside_air_duty(zone, idx: int, side: str = "hot") -> float:
+    """The outside air (kW) among the hot streams of ``zone`` in a period, or
+    (``side="cold"``) among its cold ones: a refrigerator's heat to air."""
     return sum(
         _duty(stream, idx)
-        for stream in (zone.hot_streams if zone is not None else ())
+        for stream in (getattr(zone, f"{side}_streams") if zone is not None else ())
         if stream.is_active and getattr(stream, _OUTSIDE_AIR_FLAG, False)
+    )
+
+
+def rejected_heat_charges(zone, idx: int) -> tuple[float, float]:
+    """What the heat that machines on the streams of ``zone`` reject to
+    outside air costs in a period ($/h, its carbon priced in) and emits
+    (t/y): it leaves at the case's ambient rejector (``ambient_cooling``), as
+    the machine's own target books it. No utility carries it."""
+    heat = _outside_air_duty(zone, idx, "cold")
+    if heat <= 0.0:
+        return 0.0, 0.0
+    costing = zone.config.costing
+    rate = ambient_cooling(
+        with_ambient_sink(zone.cold_utilities, zone.config, idx), idx
+    )
+    price, factor = rate or (0.0, 0.0)
+    return (
+        heat * effective_price(price, factor, costing.carbon_price) / 1000.0,
+        heat * factor * float(costing.annual_op_time) / 1000.0,
     )
 
 
@@ -1123,6 +1145,19 @@ def ambient_cooling(cold_utilities, period_idx: int) -> tuple[float, float] | No
     return (
         float(getattr(sink, AMBIENT_SINK)[period_idx]),
         accounted_emission_factor(sink, period_idx),
+    )
+
+
+def ambient_rates(
+    cold_utilities, config: Configuration, periods: int
+) -> tuple[tuple[float, float], ...]:
+    """``ambient_cooling`` in each of ``periods`` periods, at the default
+    ``CU`` a case with mains only gains (``with_ambient_sink``): what a
+    machine's heat to outside air costs, as its target books it."""
+    return tuple(
+        ambient_cooling(with_ambient_sink(cold_utilities, config, idx), idx)
+        or (0.0, 0.0)
+        for idx in range(periods)
     )
 
 

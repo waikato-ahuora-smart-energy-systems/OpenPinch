@@ -77,6 +77,34 @@ def test_a_second_retrofit_reports_the_existing_heat_pumps_electricity():
 @pytest.mark.synthesis
 @pytest.mark.solver
 @pytest.mark.skipif(not solvers_available(), reason="needs ipopt")
+def test_a_retrofit_reports_the_heat_the_existing_machine_rejects_to_air():
+    """A design's utility cost is its network's, and that pays for the 100 kW
+    the machine sends to air (V-04): the design left it out."""
+    options = {"COSTING_HX_AREA_COEFF": 2500.0}
+    first = (problem := levels_problem()).design.retrofit(
+        designed_existing(problem),
+        max_modifications=1,
+        new_unit_cost=0.0,
+        heat_pump_cycle="carnot",
+        heat_pump_cost=0.0,
+        heat_pump_search={"maximum_evaluations": 200},
+        options=options,
+    )
+    network = first.selected.network.model_dump(mode="json")
+    network["heat_pumps"][0]["rejected_by_period"] = [100.0]
+
+    second = levels_problem().design.retrofit(
+        network, max_modifications=0, options=options
+    )
+
+    (design,) = second.frontier
+    assert design.network.heat_pumps[0].rejected_heat_cost > 0.0
+    assert design.utility_cost == pytest.approx(design.network.utility_cost)
+
+
+@pytest.mark.synthesis
+@pytest.mark.solver
+@pytest.mark.skipif(not solvers_available(), reason="needs ipopt")
 def test_a_second_retrofit_reports_the_existing_heat_pumps_emissions():
     """As its electricity cost: the existing network's emissions count its
     heat pump's work, as the first retrofit's did (adoption plan row 14)."""

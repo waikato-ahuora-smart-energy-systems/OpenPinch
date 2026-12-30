@@ -374,6 +374,8 @@ def test_the_view_lists_every_machine_of_the_network():
         "cop": 3.0,
         "electricity_cost": 8_000.0,
         "annual_capital_cost": 5_000.0,
+        "rejected_heat": 0.0,
+        "rejected_heat_cost": 0.0,
     }
 
 

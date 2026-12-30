@@ -14,7 +14,9 @@ import pytest
 
 from OpenPinch.analysis.heat_exchanger_networks.heat_pump_cost import (
     heat_pump_record,
+    network_with_heat_pumps,
 )
+from OpenPinch.domain.heat_exchanger_network import HeatExchangerNetwork
 from OpenPinch.domain.stream import Stream
 
 COSTING = SimpleNamespace(
@@ -64,6 +66,36 @@ def test_a_target_is_priced_at_its_work_and_its_condenser_capacity():
     # 200 $/kW of 750 kW, at a capital recovery factor of 0.09439.
     assert record.capital_cost == pytest.approx(150_000.0)
     assert record.annual_capital_cost == pytest.approx(14_158.9, abs=0.1)
+
+
+def test_the_heat_a_refrigerator_rejects_to_air_is_in_the_utility_cost():
+    # All rejected heat ends at ambient and is charged at the case's ambient
+    # rejector: 100 kW x 20 $/MWh x 8,300 h = 16,600 $/y (review V-04). It
+    # was in no figure of the network.
+    target = _target()
+    target.hpr_details = SimpleNamespace(Q_amb_cold_condenser=100.0)
+
+    record = heat_pump_record(
+        target,
+        machine="R1",
+        costing=COSTING,
+        cost_per_kw=200.0,
+        refrigeration=True,
+        ambient=((20.0, 0.0),),
+    )
+    network = network_with_heat_pumps(
+        HeatExchangerNetwork(
+            utility_cost=1000.0, capital_cost=500.0, total_annual_cost=1500.0
+        ),
+        (record,),
+    )
+
+    assert record.rejected_heat == pytest.approx(100.0)
+    assert record.rejected_heat_cost == pytest.approx(16_600.0)
+    assert network.utility_cost == pytest.approx(
+        1000.0 + record.electricity_cost + 16_600.0
+    )
+    assert network.total_annual_cost == pytest.approx(1500.0 + record.annual_cost)
 
 
 def test_a_priced_target_is_recorded_at_its_own_machine_capital():

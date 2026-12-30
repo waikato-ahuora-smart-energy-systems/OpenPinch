@@ -44,6 +44,8 @@ def test_a_designs_ranking_as_a_table(monkeypatch):
         cop=2.9,
         free=SimpleNamespace(passes=13),
         annual_capital_cost=0.0,
+        rejected_heat=0.0,
+        rejected_heat_emission_factor=0.0,
     )
     outcomes = (
         _outcome("network_evolution_method", 1.0, 300_000.0, 5),
@@ -88,6 +90,8 @@ def test_a_ranking_rows_parts_add_up_to_its_total(monkeypatch):
             cop=4.27,
             free=None,
             annual_capital_cost=capital,
+            rejected_heat=0.0,
+            rejected_heat_emission_factor=0.0,
         )
         for name, capital in (("HP", 20_000.0), ("HP2", 13_135.0))
     ]

@@ -127,6 +127,44 @@ def test_a_design_case_can_hold_a_refrigerator():
     assert {mark["duty"] for mark in marks} == {"refrigeration"}
 
 
+def test_a_refrigerator_is_recorded_at_the_utility_bill_of_its_target():
+    # The target's bill is the machine's electricity, the heat it rejects to
+    # air and what the process still buys, 30 $/MWh of steam and 100 of
+    # cooling: the network's machine leaves no part of it out (V-04).
+    run = _refrigerator_design_case()
+    target, record = run.target, run.record
+    hours = target.config.costing.annual_op_time
+    process = (
+        30.0 * target.hot_utility_target
+        + 100.0 * (target.cold_utility_target - record.rejected_heat)
+    ) / 1000.0
+
+    assert record.rejected_heat == pytest.approx(
+        target.hpr_details.Q_amb_cold_condenser
+    )
+    assert record.operating_cost + process * hours == pytest.approx(
+        target.utility_cost * hours, rel=1e-6
+    )
+
+
+def test_a_direct_target_of_a_refrigerators_case_pays_for_its_heat_to_air():
+    # The case holds the air the machine rejects to as a cold stream, which
+    # took that heat for nothing: it costs the case's 100 $/MWh, in the
+    # site's targets too, beside 30 of steam and 100 of cooling.
+    run = _refrigerator_design_case()
+
+    for target in (
+        run.case.target.direct_heat_integration(),
+        run.case.target.total_site_heat_integration(),
+    ):
+        bill = (
+            30.0 * target.hot_utility_target
+            + 100.0 * (target.cold_utility_target + run.record.rejected_heat)
+        ) / 1000.0
+        assert target.utility_cost == pytest.approx(bill, rel=1e-6), target.type
+        assert target.calc_utility_cost() == pytest.approx(bill, rel=1e-6)
+
+
 def test_a_refrigerators_case_at_a_moved_point_records_its_cooling_cop():
     from OpenPinch.analysis.heat_pumps.design_point import (
         design_point,

@@ -81,6 +81,29 @@ def test_a_moved_refrigerator_is_recorded_on_its_cooling():
     assert moved.load_fraction == pytest.approx(0.941, abs=1e-3)
 
 
+def test_a_moved_refrigerator_pays_for_the_heat_it_rejects_to_air_there():
+    # From 200 kW to air at 20 $/MWh over 8,300 h to 300 kW: 49,800 $/y.
+    record = _record(
+        rejected_heat=200.0,
+        rejected_by_period=(200.0,),
+        rejected_heat_price=20.0,
+        rejected_heat_cost=33_200.0,
+    )
+
+    moved = _record_at(
+        record,
+        [_performance(420.0, 280.0)],
+        (),
+        (1.0,),
+        refrigeration=True,
+        rejected=(300.0,),
+    )
+
+    assert moved.rejected_by_period == (300.0,)
+    assert moved.rejected_heat == pytest.approx(300.0)
+    assert moved.rejected_heat_cost == pytest.approx(49_800.0)
+
+
 def test_a_refrigerator_grows_to_all_its_cooling_and_no_further():
     # At 0.8 of its cooling it may grow by a quarter, on its evaporator; its
     # condenser takes that and the work, whose share moves with the

@@ -9,6 +9,8 @@ in the total-cost goals, as a design records them after the fact today.
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
 from OpenPinch import PinchProblem
@@ -231,6 +233,28 @@ def _two_period_case() -> PinchProblem:
             },
         },
         project_name="periods",
+    )
+
+
+def test_a_block_pays_for_the_heat_it_rejects_to_its_air_stream():
+    # A cold stream stands for the air here: 800 kW in a and 600 in b, half
+    # a year each, at 166 $/y per kW (20 $/MWh over 8,300 h) are 116,200 $/y
+    # more in the machine's annual cost.
+    from pyomo.environ import value
+
+    from OpenPinch.analysis.heat_exchanger_networks.models._stagewise import (
+        heat_pump_block,
+    )
+
+    block = _two_period_block()
+    rejecting = replace(block, rejected="Plant.C1", rejection_price=166.0)
+    model = _model(_two_period_case(), heat_pumps=[rejecting])
+
+    paid = value(heat_pump_block.annual_cost(model))
+    model.heat_pumps = (block,)
+
+    assert paid - value(heat_pump_block.annual_cost(model)) == pytest.approx(
+        700.0 * 166.0
     )
 
 

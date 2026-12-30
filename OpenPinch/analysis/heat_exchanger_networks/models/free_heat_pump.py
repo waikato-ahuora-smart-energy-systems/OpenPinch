@@ -43,6 +43,7 @@ def free_heat_pump_point(
     electricity_price: float,
     capital_price: float,
     air: tuple[str, tuple[float, float]] | None = None,
+    rejection_price: float = 0.0,
     turndown: float = 0.0,
     site_processes=None,
     stage_slack: tuple[float, ...] = (),
@@ -59,7 +60,9 @@ def free_heat_pump_point(
     work) and annualised compressor ($/y per kW of condenser capacity) and
     its ``turndown``; and the air its evaporator draws on, ``(stream key,
     (least scale, most scale))``, which stays at ambient temperature (plan
-    row 6.8). Each stream's solved ``(shift, scale)`` in each period by key
+    row 6.8); a refrigerator's condensers reject to it, at
+    ``rejection_price`` ($/y per kW).
+    Each stream's solved ``(shift, scale)`` in each period by key
     (``(0.0, 1.0)`` for one whose box has zero width), or ``None`` when the
     model did not solve. With ``site_processes`` the machine is freed on
     its site's task (``free_stream_point``). ``stage_slack`` holds each
@@ -111,6 +114,8 @@ def free_heat_pump_point(
                 turndown=turndown,
                 stage_slack=tuple(stage_slack),
                 period_stages=tuple(tuple(period) for period in period_stages),
+                rejected=air[0] if air is not None and rejection_price else None,
+                rejection_price=rejection_price,
             ),
         ),
         site_processes=site_processes,

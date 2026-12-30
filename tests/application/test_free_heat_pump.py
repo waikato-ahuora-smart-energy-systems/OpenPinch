@@ -2333,6 +2333,39 @@ def test_the_air_a_refrigerator_rejects_to_is_free_up_to_all_its_condensers_heat
     assert most == pytest.approx(seen["condenser"][2][1] * condensing / start.air_duty)
 
 
+def test_the_free_solve_pays_for_the_heat_a_refrigerator_rejects(monkeypatch):
+    # The heat to air at what the network's record pays per kW: a free solve
+    # that rejected it for nothing moved the machine to throw heat away.
+    from types import SimpleNamespace
+
+    from OpenPinch.application.workflows import heat_pump_free
+    from tests.application.test_refrigeration_stream_case import (
+        _refrigerator_design_case,
+    )
+
+    run = _refrigerator_design_case()
+    network = SimpleNamespace(total_annual_cost=1000.0, exchangers=[])
+    monkeypatch.setattr(
+        heat_pump_free,
+        "ranked_networks",
+        lambda result: [SimpleNamespace(network=network)],
+    )
+    seen = {}
+    monkeypatch.setattr(
+        heat_pump_free, "free_heat_pump_point", lambda *_args, **kw: seen.update(kw)
+    )
+
+    heat_pump_free.free_heat_pump(
+        run,
+        SimpleNamespace(result=None),
+        arguments={"options": {"HENS_HEAT_PUMP_FREE": True}},
+    )
+
+    # 100 $/MWh over the operating hours, $/y per kW.
+    hours = run.target.config.costing.annual_op_time
+    assert seen["rejection_price"] == pytest.approx(0.1 * hours)
+
+
 def test_a_shared_machine_off_in_a_period_is_not_freed(monkeypatch):
     # A period with no heat pump load is left out of the shared solve, so
     # its target holds a point for fewer periods than the case has: that

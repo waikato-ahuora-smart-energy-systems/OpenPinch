@@ -114,6 +114,9 @@ class HeatExchangerNetworkMachine(_ViewModel):
     cop: float
     electricity_cost: float
     annual_capital_cost: float
+    # What a refrigerator rejects to outside air (kW) and its cost ($/y).
+    rejected_heat: float = 0.0
+    rejected_heat_cost: float = 0.0
 
 
 class HeatExchangerNetworkView(_ViewModel):

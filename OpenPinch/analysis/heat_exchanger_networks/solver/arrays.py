@@ -21,6 +21,7 @@ from ...targeting.utilities import (
     CHILLER,
     _outside_air_duty,
     accounted_emission_factor,
+    ambient_rates,
     is_default_utility,
 )
 from ..indexing import ordered_mapping_keys
@@ -372,6 +373,9 @@ def problem_to_solver_arrays(
             "segment_profile_version": SEGMENT_PROFILE_VERSION,
             "period_ids": list(period_ids),
             "period_weights": [float(weight) for weight in period_weights],
+            # What a machine's heat to outside air costs in each period
+            # ($/MWh before carbon, kg CO2/kWh).
+            "ambient_rates": ambient_rates(zone.cold_utilities, config, num_periods),
             "costing": {
                 "COSTING_HX_AREA_COEFF": costing.hx_area_coeff,
                 "COSTING_HX_AREA_EXP": costing.hx_area_exp,

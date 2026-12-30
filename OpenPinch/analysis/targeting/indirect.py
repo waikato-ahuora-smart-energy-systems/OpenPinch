@@ -85,6 +85,7 @@ def compute_subzone_aggregate_target(
     # The machine electricity the summed costs hold already, and the process
     # components' work in it: the caller charges only the rest.
     machine_electricity = component_work = 0.0
+    air_cost = air_emissions = 0.0
 
     for subzone in zone.subzones.values():
         # A child Site takes part through its Total Site result (review
@@ -97,6 +98,8 @@ def compute_subzone_aggregate_target(
         heat_recovery_target += t.heat_recovery_target
         utility_cost += t.utility_cost
         machine_electricity += t.machine_electricity_cost
+        air_cost += t.rejected_heat_cost
+        air_emissions += t.rejected_heat_emissions
         component_work += t.process_component_work_target or 0.0
         emitted = getattr(t, "utility_emissions", None)
         if emitted is not None:
@@ -158,6 +161,8 @@ def compute_subzone_aggregate_target(
         "utility_cost": utility_cost,
         "utility_emissions": Value(utility_emissions, "t/y"),
         "machine_electricity_cost": machine_electricity,
+        "rejected_heat_cost": air_cost,
+        "rejected_heat_emissions": air_emissions,
         "process_component_work_target": component_work,
         "period_id": sid,
         "period_idx": idx,
@@ -262,13 +267,17 @@ def compute_indirect_integration_targets(
             if s_tzt.heat_recovery_limit > 0
             else 1.0
         ),
-        "utility_cost": utility_cost,
+        # What the processes' machines reject to outside air passes no main.
+        "utility_cost": utility_cost + s_tzt.rejected_heat_cost,
         "utility_emissions": compute_utility_emissions(
             hot_utilities,
             cold_utilities,
             period_idx=idx,
             annual_op_time=zone.config.costing.annual_op_time,
-        ),
+        )
+        + Value(s_tzt.rejected_heat_emissions, "t/y"),
+        "rejected_heat_cost": s_tzt.rejected_heat_cost,
+        "rejected_heat_emissions": s_tzt.rejected_heat_emissions,
         "period_id": sid,
         "period_idx": idx,
     }

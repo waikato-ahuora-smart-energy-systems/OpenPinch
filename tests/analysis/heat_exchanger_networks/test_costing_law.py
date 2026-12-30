@@ -514,6 +514,43 @@ def test_a_networks_machine_is_priced_at_the_weights_of_the_case():
     assert priced.utility_cost == pytest.approx(repriced.electricity_cost, rel=1e-12)
 
 
+def test_a_networks_rejected_heat_is_priced_at_the_cases_ambient_rejector():
+    """130 kW to air over the year at the crude case's cooling water of 10
+    $/MWh over 8,300 h, in the utility cost beside the electricity (V-04)."""
+    problem = PinchProblem(
+        source="OpenPinch/tutorials/sample_cases/crude_preheat_train_multiperiod.json"
+    )
+    arrays = problem_to_solver_arrays(problem, 1.0)
+    machine = NetworkHeatPump(
+        machine="R1",
+        cycle="carnot",
+        condenser_duty=300.0,
+        evaporator_duty=200.0,
+        work=65.0,
+        cop=2.0,
+        electricity_cost=1.0,
+        capital_cost=0.0,
+        annual_capital_cost=0.0,
+        period_ids=("turndown", "base", "peak"),
+        work_by_period=(25.0, 50.0, 150.0),
+        duty_by_period=(25.0, 50.0, 150.0),
+        rejected_heat=1.0,
+        rejected_by_period=(50.0, 100.0, 300.0),
+        rejected_heat_price=99.0,
+    )
+    network = _steam_heater((0.0, 0.0, 0.0)).model_copy(
+        update={"heat_pumps": (machine,)}
+    )
+
+    priced = priced_network(network, arrays, problem.master_zone.config.costing)
+
+    (repriced,) = priced.heat_pumps
+    assert repriced.rejected_heat_cost == pytest.approx(130.0 * 10.0 * 8.3)
+    assert priced.utility_cost == pytest.approx(
+        repriced.electricity_cost + repriced.rejected_heat_cost, rel=1e-12
+    )
+
+
 def _heated_in_two_periods(weights: list[float]) -> PinchProblem:
     """One stream that takes 1,000 kW and then 3,000 kW of 40 $/MWh heat."""
     return PinchProblem(

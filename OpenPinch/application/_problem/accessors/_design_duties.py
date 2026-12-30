@@ -167,6 +167,7 @@ class _DutyDesign:
         ``HENS_SOLVER_EVM`` solver).
         """
         from ....analysis.heat_exchanger_networks.costing import priced_heat_pumps
+        from ....analysis.targeting.utilities import ambient_rates
         from ...workflows.heat_pump_design import (
             heat_pump_network_case,
             with_heat_pumps,
@@ -247,6 +248,7 @@ class _DutyDesign:
                 network.heat_pumps,
                 root.config.costing,
                 dict(zip(self._problem.period_ids, root.weights, strict=True)),
+                ambient_rates(root.cold_utilities, root.config, len(root.weights)),
             )
         return with_heat_pumps(view, machines)
 
