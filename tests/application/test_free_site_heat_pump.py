@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import pytest
 
+from OpenPinch import PinchProblem
 from OpenPinch.application.workflows.heat_pump_design import heat_pump_design_case
 from tests.analysis.heat_pumps.two_level_site import recovering_two_level_site
 
@@ -44,6 +45,43 @@ def test_a_site_design_frees_its_utility_machine(monkeypatch):
     )
 
     assert heat_pump_design._freed(run, view, arguments={}, site=True) == freed
+
+
+def test_a_site_machine_that_is_off_in_a_period_keeps_its_streams(monkeypatch):
+    """The target holds no point for the period that wants no steam, and the
+    loop, which moves the machine in each, stopped on it: the design lost its
+    machine with "zip() argument 2 is shorter than argument 1", at 366,788 $/y
+    for 287,343 with it fixed (recheck of S5, 2026-12-31)."""
+    from OpenPinch.application.workflows import heat_pump_design
+
+    source = recovering_two_level_site().to_problem_json()
+    for stream in source["streams"]:
+        duty = stream["heat_flow"]["value"]
+        in_summer = 0.0 if stream["name"] == "B cold" else duty
+        stream["heat_flow"] = {"values": [duty, in_summer], "unit": "kW"}
+    source["options"] |= {"PROBLEM_PERIOD_IDS": ["winter", "summer"]}
+    run = heat_pump_design_case(
+        PinchProblem(source, project_name="two level site"),
+        1.0,
+        placement="utility",
+        load={"fraction": 1.0},
+        levels={"condensers": 1, "evaporators": 1},
+    )
+    view, asked = object(), []
+
+    def loop(run, view, **_arguments):
+        # The loop is not to be entered: it would stop on such a machine.
+        asked.append(run)
+        return run, view, None
+
+    monkeypatch.setattr(
+        "OpenPinch.application.workflows.heat_pump_free.free_site_heat_pump", loop
+    )
+
+    kept = heat_pump_design._freed(run, view, arguments={}, site=True)
+
+    assert asked == []
+    assert kept == (run, view)
 
 
 def _stub_site_loop(monkeypatch, topology):

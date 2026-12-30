@@ -954,12 +954,14 @@ def _fixed_because(run, arguments) -> str | None:
         # The loop's solves do not carry the levels' held duties.
         return "does not hold utility levels (HENS_EVOLUTION_LEVEL_HOLDS)"
     if not heat_pump_free.freeable(run):
-        return (
-            "takes a Carnot heat pump or a vapour compression cascade of any "
-            "levels, or another with one condenser and one evaporator, "
-            "running in every period"
-        )
+        return _FREEABLE_MACHINES
     return None
+
+
+_FREEABLE_MACHINES = (
+    "takes a Carnot heat pump or a vapour compression cascade of any levels, or "
+    "another with one condenser and one evaporator, running in every period"
+)
 
 
 def _freed(run, view, *, arguments, capital_budget=None, site=False):
@@ -972,8 +974,9 @@ def _freed(run, view, *, arguments, capital_budget=None, site=False):
     from . import heat_pump_free
 
     reason = _fixed_because(run, arguments)
-    if site and reason is not None and reason != "":
-        reason = None
+    if site and reason:
+        # A site design always evolves, and holds its levels its own way.
+        reason = None if heat_pump_free.freeable(run) else _FREEABLE_MACHINES
     if reason == "":
         return run, view
     if reason is not None:
