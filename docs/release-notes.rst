@@ -323,7 +323,9 @@ Heat exchanger networks
   stream of 400: the evolution of the design was skipped, a rating refused the
   design's own network, and a refrigerator that gives its heat to cooling water
   and is idle in one of two periods got none. (One that gives it to outside air
-  still gets none there, with a warning.) Changed
+  still gets none there, with a warning.) The heat its condensers leave the
+  process is exact the same way: with two of them a refrigerator cost
+  191,480 $/y in a network that rating refused, and costs 186,795. Changed
   results: 10 of 104 reviewed designs are 0.02 to 12.7 % cheaper (one with an
   ammonia refrigerator costs 392,449 $/y, 429,255 before) and none is dearer;
   one with two evaporators costs 380,352 $/y, 412,015 before. Of 22 more

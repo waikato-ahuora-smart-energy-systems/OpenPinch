@@ -256,14 +256,20 @@ def _period_duties(stream):
 
 
 @pytest.mark.parametrize("periods", [("all",), ("day", "night")])
-def test_the_heat_a_machine_gives_the_process_stays_when_its_cooling_is_exact(
-    monkeypatch, periods
+@pytest.mark.parametrize(
+    ("short", "beyond"),
+    [(2e-7, 0.0), (2e-7, 2e-5), (0.0, 2e-5), (0.0, -2e-5)],
+)
+def test_a_machine_gives_the_process_exactly_the_heat_it_takes(
+    monkeypatch, periods, short, beyond
 ):
-    """The condenser gives 120.7 kW to the process, all that it can take there,
-    and the rest to outside air. With the evaporator brought to exactly the
-    milk's cooling the air takes what the condenser gives more: were its heat
-    scaled with it, 120.70002 kW would be left for the process, and no network
-    was found over two periods (recheck of S5, 2026-12-31)."""
+    """The condenser gives 528.889 kW to the wash water, all it takes above the
+    pinch (226.667 at night), and the rest to outside air. With the evaporator,
+    ``short`` of the milk's cooling, brought to exactly that the air takes what the
+    condenser gives more: were its heat scaled with it, a trace too much would be
+    left for the process, and no network was found over two periods. Two
+    condensers came out of the search with such a trace ``beyond`` it, 191,480 $/y
+    for 186,795, and rating refused the network (rechecks of S5, 2026-12-31)."""
     problem = _dairy(monkeypatch).to_problem_json()
     for stream, duties in zip(problem["streams"], ([900.0, 600.0], [700.0, 300.0])):
         stream["heat_flow"] = {"values": duties[: len(periods)], "unit": "kW"}
@@ -278,10 +284,14 @@ def test_the_heat_a_machine_gives_the_process_stays_when_its_cooling_is_exact(
     }
     for stream in source["streams"]:
         if stream.get("heat_pump"):
-            left = [duty * (1.0 - 2e-7) for duty in flows[stream["name"]]]
+            left = [duty * (1.0 - short) for duty in flows[stream["name"]]]
             stream["heat_flow"] = {"values": left, "unit": "kW"}
     (condenser,) = [s for s in source["streams"] if s["name"] == "HP_H1"]
-    air = [duty - 120.7 for duty in _period_duties(condenser)]
+    needed = [4760.0 / 9.0, 680.0 / 3.0][: len(periods)]
+    air = [
+        duty - heat - beyond
+        for duty, heat in zip(_period_duties(condenser), needed, strict=True)
+    ]
     source["streams"].append(
         condenser
         | {
@@ -303,8 +313,8 @@ def test_the_heat_a_machine_gives_the_process_stays_when_its_cooling_is_exact(
     now = {stream["name"]: _period_duties(stream) for stream in exact.record.streams}
     assert now["HP_C1"] == pytest.approx(flows["HP_C1"], rel=1e-12)
     assert [
-        given - rejected for given, rejected in zip(now["HP_H1"], now["AIR_C1"])
-    ] == pytest.approx([120.7] * len(periods), abs=1e-9)
+        heat - rejected for heat, rejected in zip(now["HP_H1"], now["AIR_C1"])
+    ] == pytest.approx(needed, abs=1e-9)
     assert list(exact.record.rejected_by_period) == pytest.approx(
         now["AIR_C1"], rel=1e-12
     )

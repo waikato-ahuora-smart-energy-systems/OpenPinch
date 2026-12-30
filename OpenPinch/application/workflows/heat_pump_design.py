@@ -384,9 +384,9 @@ _DUTY_TRACE = 1e-5
 
 
 def _at_the_cooling_served(run, scaled):
-    """``run`` with its evaporators at exactly the cooling of ``scaled``, the
-    problem at the design's multiplier, that they serve (``at_exact_duties``)."""
-    cooling = []
+    """``run`` at exactly the cooling and heating of ``scaled``, the problem at
+    the design's multiplier, that it serves (``at_exact_duties``)."""
+    cooling, heating = [], []
     for name in scaled.period_ids:
         direct = without_pocket_heat(
             scaled.target.direct_heat_integration(period_id=name)
@@ -394,10 +394,11 @@ def _at_the_cooling_served(run, scaled):
         # From the pinch down to the coldest end, where the duty is counted from.
         profile = direct.pt[ProblemTableLabel.H_NET_HOT]
         cooling.append(profile - profile[-1])
-    return at_exact_duties(replace(run, cooling=tuple(cooling)))
+        heating.append(direct.pt[ProblemTableLabel.H_NET_COLD])
+    return at_exact_duties(replace(run, cooling=tuple(cooling)), heating=heating)
 
 
-def at_exact_duties(run: HeatPumpDesignCase) -> HeatPumpDesignCase:
+def at_exact_duties(run: HeatPumpDesignCase, *, heating=()) -> HeatPumpDesignCase:
     """``run`` with its evaporators at exactly the ``cooling`` they serve.
 
     A size stands for a duty at which that cooling bends or ends. The
@@ -407,8 +408,11 @@ def at_exact_duties(run: HeatPumpDesignCase) -> HeatPumpDesignCase:
     Each level is brought to its own bend (``_levels_served``) and the rest of
     the machine is scaled by their total, in each period by its own trace, but
     for its air: what the evaporators draw on is no cooling they serve and
-    stays, and what a refrigerator rejects to takes the difference, for the heat
-    the process has of the condensers is as exact as its cooling.
+    stays, and what a refrigerator rejects to takes the difference. The heat the
+    process has of the condensers is brought in the same way to a bend of the
+    ``heating`` it needs in each period (kW), from its pinch up to each
+    temperature. A machine moved with its network is given none: there that heat
+    is the network's own choice.
     """
     if not run.cooling:
         return run
@@ -427,7 +431,14 @@ def at_exact_duties(run: HeatPumpDesignCase) -> HeatPumpDesignCase:
             served,
             air=sum(duty[period] for duty in drawn.values()),
         )
-    if (exact == taken).all():
+    condensed = sum(duties["condenser"].values())
+    rejected = duties.get("ambient_sink", {})
+    given = condensed - sum(rejected.values())
+    used = given.copy()
+    if rejected:
+        for period, needed in enumerate(heating):
+            used[period] = _at_a_bend(given[period], needed)
+    if (exact == taken).all() and (used == given).all():
         return run
     scale = _shares(exact.sum(axis=0), taken.sum(axis=0))
     own = {
@@ -435,8 +446,8 @@ def at_exact_duties(run: HeatPumpDesignCase) -> HeatPumpDesignCase:
         for name, new, old in zip(evaporators, exact, taken, strict=True)
     }
     own |= {name: np.ones_like(scale) for name in drawn}
-    more = (scale - 1.0) * sum(duties["condenser"].values())
-    for name, duty in duties.get("ambient_sink", {}).items():
+    more = (scale - 1.0) * condensed - (used - given)
+    for name, duty in rejected.items():
         own[name] = _shares(duty + more, duty)
     return _trimmed(run, scale, own)
 
@@ -449,13 +460,18 @@ def _levels_served(taken, served, *, air: float) -> list[float]:
     exact = []
     reached = -air
     for duty in taken:
-        total = reached + duty
-        nearest = served[np.argmin(np.abs(served - total))]
-        if reached < nearest and abs(nearest - total) < _DUTY_TRACE * total:
-            duty = nearest - reached
+        bend = _at_a_bend(reached + duty, served)
+        if reached < bend != reached + duty:
+            duty = bend - reached
         exact.append(duty)
         reached += duty
     return exact
+
+
+def _at_a_bend(duty: float, profile) -> float:
+    """``duty`` (kW), or the duty of ``profile`` within ``_DUTY_TRACE`` of it."""
+    nearest = profile[np.argmin(np.abs(profile - duty))]
+    return nearest if abs(nearest - duty) < _DUTY_TRACE * duty else duty
 
 
 def _shares(new, old):
