@@ -105,6 +105,26 @@ def test_a_moved_refrigerator_pays_for_the_heat_it_rejects_to_air_there():
     assert moved.rejected_heat_cost == pytest.approx(49_800.0)
 
 
+def test_a_moved_refrigerator_keeps_the_heat_to_air_of_a_period_of_no_weight():
+    # It rejects 200 kW in the second period, which its year does not count, and
+    # 300 where it is moved to. The record kept the 200, for any year that does
+    # (the lead on Codex's point on #878, 2026-12-31).
+    record = _record(rejected_by_period=(0.0, 200.0), rejected_heat_price=20.0)
+
+    moved = _record_at(
+        record,
+        [_performance(400.0, 280.0), _performance(420.0, 280.0)],
+        (),
+        (1.0, 0.0),
+        refrigeration=True,
+        rejected=(0.0, 300.0),
+        air=(((20.0, 0.0),) * 2, SimpleNamespace(annual_op_time=8300.0)),
+    )
+
+    assert moved.rejected_by_period == (0.0, 300.0)
+    assert (moved.rejected_heat, moved.rejected_heat_cost) == (0.0, 0.0)
+
+
 def _air_priced_by_period():
     """A refrigerator shared by two periods, half a year each, whose
     condensers reject to outside air at 10 $/MWh in one and 20 in the other."""

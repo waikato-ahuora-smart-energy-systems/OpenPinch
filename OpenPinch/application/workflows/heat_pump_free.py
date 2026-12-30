@@ -1596,7 +1596,7 @@ def _record_at(
                 "rejected_heat_cost": 0.0,
             }
             | rejected_heat_terms(rejected, shares, *air)
-            if record.rejected_heat > 0.0
+            if any(record.rejected_by_period)
             else {}
         )
         | (
