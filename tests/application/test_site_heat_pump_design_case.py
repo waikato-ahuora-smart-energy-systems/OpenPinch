@@ -108,4 +108,8 @@ def test_a_site_that_imports_no_heat_is_refused_a_utility_heat_pump():
             search=ONE_EVALUATION,
         )
     assert isinstance(raised.value, HPRTargetingError)
-    assert "no hot utility" in str(raised.value)
+    assert str(raised.value).startswith("No heat pump to design with: ")
+    for period in problem.period_ids:
+        assert f"in period {period!r} has no heating to serve (0 kW)." in str(
+            raised.value
+        )

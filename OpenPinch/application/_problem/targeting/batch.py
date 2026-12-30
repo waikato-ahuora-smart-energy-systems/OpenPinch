@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from ....analysis.orc.search import OrcTargetingError
+from ....analysis.targeting.context import place_name
 from ....contracts.hpr import HPRTargetingError
 from ....domain.zone import Zone
 
@@ -34,13 +35,27 @@ class Answers:
 
     asked: int = 0
     failures: list[str] = field(default_factory=list)
+    # Why each target that has no machine has none.
+    no_machine: list[str] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)
 
     def warn(self) -> None:
-        """Name each zone and period without an answer in one warning."""
+        """Name each zone and period without an answer, or without a machine, in
+        one warning."""
+        said = []
         if self.failures:
+            said = [f"No answer for {len(self.failures)} of {self.asked} targets."]
+            said += self.failures
+        if self.no_machine:
+            said.append(
+                f"{len(self.no_machine)} of {self.asked} targets have no machine: "
+                "each is the case without one."
+            )
+            said += self.no_machine
+        said += self.notes
+        if said:
             warnings.warn(
-                f"No answer for {len(self.failures)} of {self.asked} targets. "
-                + " ".join(self.failures),
+                " ".join(said),
                 UserWarning,
                 # Python 3.12 and 3.13 never match a prefix that is the whole
                 # file name.
@@ -73,10 +88,13 @@ def answers_of_one_call() -> Iterator[Answers]:
 
 
 class Batch:
-    """The zones of one call for ``target_id`` in one period."""
+    """The zones of one call for ``target_id`` in one period, a name or, where the
+    service chooses the target of each zone, a function of the zone."""
 
-    def __init__(self, target_id: str, answers: Answers) -> None:
-        self._target_id = target_id
+    def __init__(
+        self, target_id: str | Callable[[Zone], str | None], answers: Answers
+    ) -> None:
+        self._target_of = target_id if callable(target_id) else lambda _: target_id
         self._answers = answers
         self._answered = 0
         self._failures: list[ValueError] = []
@@ -91,15 +109,18 @@ class Batch:
             try:
                 service(zone, args)
             except TARGET_FAILURES as error:
-                zone.targets.pop(self._target_id, None)
+                zone.targets.pop(self._target_of(zone), None)
                 error.zone = zone.address
                 error.period_id = (args or {}).get("period_id")
                 self._failures.append(error)
                 self._answers.failures.append(
-                    f"{_place(zone, error.period_id)}: {error}"
+                    f"{place_name(zone, error.period_id)}: {error}"
                 )
             else:
                 self._answered += 1
+                target = zone.targets.get(self._target_of(zone))
+                if reason := getattr(target, "no_machine_reason", None):
+                    self._answers.no_machine.append(reason)
             return zone
 
         return run
@@ -114,9 +135,3 @@ class Batch:
         which comes after those below it."""
         if self._failures and not self._answered:
             raise self._failures[-1]
-
-
-def _place(zone: Zone, period_id: str | None) -> str:
-    if period_id is None or len(zone.period_ids or {}) < 2:
-        return zone.address
-    return f"{zone.address} in period {period_id!r}"

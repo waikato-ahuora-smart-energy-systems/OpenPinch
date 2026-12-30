@@ -308,6 +308,38 @@ _HPR_ZERO_NONE_FIELDS = (
 )
 
 
+def _without_machines_of_other_periods(
+    outputs: Sequence[TargetOutput],
+) -> list[TargetOutput]:
+    """``outputs`` less each heat pump, refrigerator or ORC row without a machine
+    whose target has one in another period: there the machine is idle, which the
+    filling below writes, with the machine's own fields."""
+
+    def is_machine_target(target: TargetResults) -> bool:
+        return target.target_method in (_ORC_TARGET_METHOD, *_HPR_TARGET_METHODS)
+
+    installed = {
+        _target_key(target)
+        for output in outputs
+        for target in output.targets
+        if is_machine_target(target) and target.no_machine_reason is None
+    }
+    return [
+        output.model_copy(
+            update={
+                "targets": [
+                    target
+                    for target in output.targets
+                    if target.no_machine_reason is None
+                    or not is_machine_target(target)
+                    or _target_key(target) not in installed
+                ]
+            }
+        )
+        for output in outputs
+    ]
+
+
 def _fill_zero_load_hpr_rows(
     outputs: Sequence[TargetOutput], annual_op_time: float
 ) -> list[TargetOutput]:
@@ -595,6 +627,7 @@ def _aligned_target_groups(
     """Each target's rows over the periods, ``None`` in one where it failed."""
     if not outputs:
         raise ValueError("At least one period output is required.")
+    outputs = _without_machines_of_other_periods(outputs)
     outputs = _fill_shutdown_rows(_fill_zero_load_hpr_rows(outputs, annual_op_time))
 
     rows = []
@@ -678,8 +711,14 @@ def _weighted_average_target(
             "pinch_temp",
             "hot_utilities",
             "cold_utilities",
+            "no_machine_reason",
         }:
             raise ValueError(f"No derived aggregation implementation for {field!r}.")
+    # The year has no machine where no period has one.
+    reasons = [target.no_machine_reason for target in targets]
+    data["no_machine_reason"] = (
+        " ".join(dict.fromkeys(reasons)) if all(reasons) else None
+    )
     data["total_cost"] = _year_total_cost(targets, weights, data)
     # Ratios over a year are ratios of totals, not averages of ratios.
     data["degree_of_integration"] = _ratio_of_totals(

@@ -45,8 +45,7 @@ An ideal target first, then a simulated cycle:
 ``carnot_orc`` sizes ``stages`` parallel ORC units on the grand composite
 curve below the pinch, each condensing at ``condensing_temperature`` (degC),
 with power at ``second_law_efficiency`` times the Carnot power between its
-evaporating temperature and the condenser. It returns ``None`` when there is
-no surplus below the pinch. ``organic_rankine_cycle`` simulates each unit
+evaporating temperature and the condenser. ``organic_rankine_cycle`` simulates each unit
 instead: a pump, an evaporator that preheats, evaporates and may superheat
 (``maximum_superheat``), a turbine, an optional ``recuperator`` and a
 condenser. Each of ``fluids`` (``ORC_FLUIDS`` by default) is searched in turn,
@@ -62,7 +61,8 @@ capital, and ``"payback"`` on the installed capital over that annual saving,
 in years; ``"auto"`` and ``"total_annualised_cost"`` keep the annual cost
 change. An ORC is a target only if it saves at least 1 $/y on that basis: on
 the annual cost change, or on its operation under ``"operating_cost"`` and
-``"payback"``. Where none does, the target is the case without an ORC: no
+``"payback"``. Where none does, or there is no surplus below the pinch or only
+one too cold for an ORC, the target is the case without an ORC: no
 stages, no power and no cost, with a warning and the reason in
 ``no_machine_reason``. ``ORC_CAPITAL_BUDGET`` ($) caps the installed capital under any
 objective: a design over it is never picked. A shared multi-period ORC is ranked the same way on the

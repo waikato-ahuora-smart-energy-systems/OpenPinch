@@ -73,6 +73,11 @@ MVR stage count. A successful
 target exposes ``hpr_success``, ``hpr_load`` where scalar load evidence exists,
 and detached ``hpr_details``.
 
+Where there is nothing to heat or cool, or no heat pump pays, the target is the
+case without a machine: ``hpr_success`` is false, it has no streams, no work and no
+capital, and ``no_machine_reason`` gives the zone, the period, the load and why. One
+warning lists every such target of a call.
+
 If the bounded search cannot produce a valid target, the method raises
 ``HPRTargetingError``. Its ``diagnostics`` value is an ``HPRFailureSummary``
 with the search budget, evaluated count, category totals, and a bounded set of
@@ -142,10 +147,9 @@ takes what air leaves and the rest needs the default refrigeration utility. The 
 the external utilities priced in the objective. Heat on the wrong side of a
 cascade, and cooling a refrigerator leaves unserved, are squared feasibility
 penalties. A zero-duty design is valid during the search. For the simulated
-vapour compression backends, including vapour compression with MVR, targeting
-raises a typed "no beneficial heat pump" error when a zero-duty design is the
-best valid design. Carnot targets do not: a zero-duty Carnot design is returned
-as a successful target. HPR objective and failure semantics are translated to
+vapour compression backends, including vapour compression with MVR, and for a
+Carnot heat pump the target is the case without a machine when a zero-duty design
+is the best valid design. HPR objective and failure semantics are translated to
 the reusable optimiser only by ``optimisation_adapter``; the generic optimiser
 has no heat-pump dependency. Optimiser identifiers are exact:
 ``dual_annealing``, ``cmaes``, ``bo``, and ``rbf_surrogate``. Case changes,

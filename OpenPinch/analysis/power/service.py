@@ -68,6 +68,9 @@ def get_power_cogeneration_above_pinch(
         args=period_args,
     )
     utility_data = _preprocess_utilities(target, turbine_params, idx=idx)
+    # Its heat pump may have no machine either; a turbine it had is set again.
+    before = getattr(target, "_before_turbine", None)
+    target.no_machine_reason = getattr(before, "no_machine_reason", None)
     if utility_data is None:
         # A target reused through base_target must not keep its earlier run.
         target.work_target = None
@@ -77,13 +80,17 @@ def get_power_cogeneration_above_pinch(
         target.turbine_result = None
         target.power_value_change = None
         target.power_emissions_change = None
-        warnings.warn(
-            f"Cogeneration target {target.name!r}"
-            f"{format_selected_period_suffix({'period_id': target.period_id})} "
-            "has no turbine work: "
-            f"{_why_no_turbine_work(target, turbine_params, idx=idx)}.",
-            UserWarning,
-            stacklevel=2,
+        target.no_machine_reason = " ".join(
+            filter(
+                None,
+                (
+                    target.no_machine_reason,
+                    f"Cogeneration target {target.name!r}"
+                    f"{format_selected_period_suffix({'period_id': target.period_id})}"
+                    " has no turbine work: "
+                    f"{_why_no_turbine_work(target, turbine_params, idx=idx)}.",
+                ),
+            )
         )
         return target
 

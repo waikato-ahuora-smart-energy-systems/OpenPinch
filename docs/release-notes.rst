@@ -18,11 +18,23 @@ Breaking changes and new refusals
   machine size without a network, and returned a design with no machine.
 - ``POWER_BOILER_EFFICIENCY`` is removed. A case stored with it still loads, with
   a warning, and leaves it out; a call given it is refused.
-- ``carnot_orc`` and ``organic_rankine_cycle`` no longer raise
-  ``OrcTargetingError`` where no ORC pays. They return the case without one,
-  with a warning and the reason in ``no_machine_reason``; no stages, no power
-  and no cost change. A surplus too cold for an ORC and an unknown fluid still
-  raise.
+- Heat pump, refrigerator, MVR heat pump, ORC and cogeneration calls always return
+  a target. Where a zone or period has nothing to serve, or nothing pays, it is the
+  case without a machine: its own utilities, no work and no capital, with the zone,
+  the period, the load and the reason in ``no_machine_reason``. A call returned
+  ``None`` without a word where there was no load and raised where nothing paid.
+  Code that tests for ``None`` or catches ``HPRTargetingError`` or
+  ``OrcTargetingError`` there should read ``no_machine_reason`` instead. One warning
+  lists every such target of a call; the summary, the workbook (``No Machine
+  Reason``) and the warnings of ``problem.report()`` give the reason too. A search
+  that fails for another reason still raises, as do an unknown fluid and a
+  refrigerator that cannot take its cooling. ``target.summary()`` and
+  ``screen_heat_pump`` give the status ``no machine`` with the reason, and a
+  retrofit says so where it leaves out its heat pump because its heaters have no
+  load.
+- A machine shared by several periods is reported for the first period with a load
+  where the call names none, and the warning says so. It returned ``None`` when the
+  first period listed had no load.
 
 - A call for many zones (``include_subzones=True``) or periods
   (``target.all_periods``) keeps the heat pump, refrigerator and ORC targets that

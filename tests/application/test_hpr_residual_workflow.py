@@ -212,11 +212,20 @@ def test_residual_profile_rejects_invalid_records(field, value):
         HPRResidualProfile.model_validate(data)
 
 
-def test_zero_selected_service_returns_no_target():
+def test_zero_selected_service_returns_the_case_with_the_reason():
+    # It returned None, and its graph asked for a target.
     problem = PinchProblem("basic_pinch.json")
-    assert problem.target.carnot_heat_pump(load_fraction=0.0) is None
-    with pytest.raises(ValueError, match="unique"):
-        problem.plot.grand_composite_curve_with_heat_pump()
+    base = problem.target.direct_heat_integration()
+
+    with pytest.warns(UserWarning, match="1 of 1 targets have no machine"):
+        target = problem.target.carnot_heat_pump(load_fraction=0.0)
+
+    assert target.no_machine_reason == (
+        f"{base.scope} is asked for 0 kW of its "
+        f"{base.hot_utility_target:.6g} kW of heating."
+    )
+    assert target.hot_utility_target == pytest.approx(base.hot_utility_target)
+    assert problem.plot.grand_composite_curve_with_heat_pump().data
 
 
 def test_no_input_hpr_plot_has_clear_error():

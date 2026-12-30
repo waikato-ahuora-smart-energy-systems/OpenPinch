@@ -90,7 +90,7 @@ Interaction Matrix
      - base
    * - ``target.organic_rankine_cycle``, ``carnot_orc``
      - Organic Rankine cycle screening
-     - target output, or ``None`` when there is no surplus below the pinch
+     - target output
      - targeted
      - base
    * - ``target.utility_placement``

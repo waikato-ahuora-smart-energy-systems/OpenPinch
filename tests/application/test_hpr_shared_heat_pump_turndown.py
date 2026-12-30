@@ -16,7 +16,6 @@ from __future__ import annotations
 import pytest
 
 from OpenPinch import PinchProblem
-from OpenPinch.contracts.hpr import HPRTargetingError
 
 # Heat pump mechanics with a small search: heat at the electricity price,
 # the default before it was drawn from the case (tests/conftest.py).
@@ -66,8 +65,8 @@ def test_a_shared_heat_pump_no_period_can_run_is_no_target():
     # now finds the peak period's operation.)
     problem = PinchProblem("crude_preheat_train_multiperiod.json", project_name="x")
 
-    with pytest.raises(HPRTargetingError, match="no heat pump design"):
-        problem.target.vapour_compression_heat_pump(
+    with pytest.warns(UserWarning, match="have no machine"):
+        target = problem.target.vapour_compression_heat_pump(
             period_id="base",
             options={
                 "HPR_MULTIPERIOD_OPTIMIZATION_ENABLED": True,
@@ -88,3 +87,5 @@ def test_a_shared_heat_pump_no_period_can_run_is_no_target():
             # period to run the machine alone.
             maximum_evaluations=50,
         )
+    assert "found no heat pump design" in target.no_machine_reason
+    assert target.hpr_capital_cost == 0.0

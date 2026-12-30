@@ -85,6 +85,11 @@ class TargetResults(BaseModel):
     row_type: Optional[str] = report_field(
         "row_type", "consensus", None, representation="structured"
     )
+    # Why a target that was asked for a machine or a turbine has none; the year's
+    # only where no period has one.
+    no_machine_reason: Optional[str] = report_field(
+        "no_machine_reason", "derived", None, representation="structured"
+    )
     hot_utilities: List[HeatUtility] = report_field(
         "hot_utilities", "derived", default_factory=list, representation="structured"
     )

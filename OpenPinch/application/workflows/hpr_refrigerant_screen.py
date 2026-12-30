@@ -91,6 +91,11 @@ def calculate_hpr_refrigerant_screen(
                 "Refrigerant screening needs a Carnot heat pump or refrigeration "
                 "target."
             )
+        if target.no_machine_reason:
+            raise ValueError(
+                "The Carnot target has no machine to screen fluids for: "
+                f"{target.no_machine_reason}"
+            )
         if not target.hpr_success:
             raise ValueError("Refrigerant screening needs a successful Carnot target.")
         try:

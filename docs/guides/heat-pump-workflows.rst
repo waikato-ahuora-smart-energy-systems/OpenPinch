@@ -134,7 +134,8 @@ utility that serves each level. So:
 
 - Heat counts at the price of the steam it relieves. Beside a dear steam at
   $70/MWh and a cheap one at $20, a condenser that only reaches the cheap one
-  saves $20. A heat pump that cannot beat the utilities it saves is no target.
+  saves $20. Where no heat pump beats the utilities it saves, the target is the
+  case without one.
 - Cooling is the case's own too. A refrigerator must serve what is too cold for
   cooling water and air; warmer heat it takes only where that pays.
 - A refrigerator's condensers reject to the case's cooling water what is hot
@@ -266,10 +267,22 @@ is credited for it. Results report it as
 sized for its own peak period, and the utility capital is the sum of those two
 peaks.
 
-Heat pumps do not always pay, especially for high lifts. When the best valid
-design is no heat pump, targeting raises a typed "no beneficial heat pump"
-error. Turning capital recovery off or raising the heat price makes a heat
-pump more likely to pay.
+Heat pumps do not always pay, especially for high lifts. Where none does, and
+where a zone or period has nothing to heat or cool, the target is the case
+without a machine: its own utilities, no work and no capital. A warning gives
+the reason, with the zone, the period and the load, and so do
+``target.no_machine_reason``, the ``No Machine Reason`` column of the summary and
+the workbook, and the warnings of ``problem.report()``::
+
+    target = problem.target.carnot_heat_pump()
+    if target.no_machine_reason:
+        print(target.no_machine_reason)
+
+With one machine shared by several periods, a call that names no period answers
+for the first period with a load, and says so. A refrigerator that costs more
+than the case's own cooling is returned with a warning, because its cooling was
+asked for; ``HPRTargetingError`` says that none could take it. Turning capital
+recovery off or raising the heat price makes a heat pump more likely to pay.
 
 Use the same process/utility basis and stage counts when comparing modes.
 Select a solved target explicitly when inspecting several results::
@@ -310,7 +323,7 @@ raise ``ValueError`` on them (see
 :doc:`../fundamentals/heat-pump-and-refrigeration-methods`), and a warning
 when the case's own options set ``HPR_MAX_MULTISTART``, ``HPR_SEARCH_SEED`` or
 ``HPR_BB_MINIMISER``. Other
-refrigerants can raise ``HPRTargetingError`` when no design beats the
+refrigerants can give the case without a machine when no design beats the
 baseline; ammonia does on this case.
 
 A call that gives no level counts may use up to 3 condensers and 2
@@ -479,11 +492,12 @@ The first TESPy targeting surface is one refrigerant loop with one evaporator
 and one condenser. Disable features that require a different topology. A
 TESPy target is ranked against no heat pump, as a CoolProp one is, and few
 fluids pay on the packaged cases. At a quarter load on ``basic_pinch.json``
-water does; ammonia, R134a, isobutane, propane and R245fa raise
-``HPRTargetingError`` there, and all six do on ``process_mvr.json`` (TESPy
+water does; with ammonia, R134a, isobutane, propane and R245fa there is no
+machine there, and with all six there is none on ``process_mvr.json`` (TESPy
 0.12.1). Keep the default start: with ``initialize_from_carnot=False`` the
-water target is not found either. So guard a TESPy call as notebook 09 does, with
-``screen_heat_pump``, which returns the target's summary, its failure record,
+water target is not found either. So make a TESPy call as notebook 09 does, with
+``screen_heat_pump``, which returns the target's summary (its status
+``no machine`` and the reason where it has none), its failure record,
 or the reason it cannot run (TESPy not installed):
 
 .. code-block:: python

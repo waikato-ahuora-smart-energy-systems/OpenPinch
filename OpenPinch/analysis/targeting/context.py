@@ -21,6 +21,13 @@ def record_selected_period(zone: Zone, args: dict | None) -> tuple[int, str | No
     return idx, sid
 
 
+def place_name(zone: Zone, period_id: str | None) -> str:
+    """``zone``'s address and, where the case has several periods, the period."""
+    if period_id is None or len(zone.period_ids or {}) < 2:
+        return zone.address
+    return f"{zone.address} in period {period_id!r}"
+
+
 def target_matches_requested_period(
     target,
     *,

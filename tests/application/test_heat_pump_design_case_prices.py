@@ -11,6 +11,8 @@ utilities the direct integration target draws, weighted by their duties.
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 
 from OpenPinch.application._problem.accessors import target as target_accessor
@@ -107,7 +109,13 @@ def test_a_sites_utility_heat_pump_is_targeted_at_the_steam_the_site_buys(
     monkeypatch.setattr(
         target_accessor.TargetAccessor,
         "heat_pump_and_refrigeration",
-        lambda self, *args, options=None, **kwargs: asked.update(options or {}),
+        lambda self, *args, options=None, **kwargs: (
+            asked.update(options or {})
+            or SimpleNamespace(
+                no_machine_reason="Nothing pays.",
+                hpr_load=SimpleNamespace(selected=0.0),
+            )
+        ),
     )
 
     with pytest.raises(HPRTargetingError):

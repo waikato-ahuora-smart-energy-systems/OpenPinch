@@ -122,6 +122,9 @@ def run_fluid_sets(
                 )
             )
             continue
+        if reason := getattr(target, "no_machine_reason", None):
+            runs.append(HprFluidSetRun(**record, success=False, error=reason))
+            continue
         cost = target.hpr_total_annualized_cost
         details = getattr(target, "hpr_details", None)
         value = getattr(details, "obj", None)

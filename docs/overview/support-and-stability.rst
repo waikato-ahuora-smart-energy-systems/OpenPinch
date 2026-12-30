@@ -47,9 +47,10 @@ scalar refrigerant loop, one evaporator, and one condenser.
 Advanced HPR Reliability Boundary
 ---------------------------------
 
-Supported HPR target methods expose explicit search bounds and either return a
-detached successful target or, when targeting runs and fails, raise
-``HPRTargetingError`` with bounded typed diagnostics. A selection the method
+Supported HPR target methods expose explicit search bounds and return a
+detached successful target or, where there is no load or nothing pays, the case
+without a machine with its ``no_machine_reason``. When targeting runs and fails,
+they raise ``HPRTargetingError`` with bounded typed diagnostics. A selection the method
 does not support, such as an unsupported topology, raises
 ``HprTargetCompatibilityError`` (a ``ValueError``) before any work starts, and a
 missing optional package raises ``ImportError``. Required workflows do not convert unexpected service defects into

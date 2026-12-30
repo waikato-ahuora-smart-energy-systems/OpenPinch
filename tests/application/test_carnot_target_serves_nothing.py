@@ -1,9 +1,9 @@
-"""A Carnot target that serves nothing is an error, not a success.
+"""A target with no machine that pays is the case without one, and says why.
 
 A threshold problem (one cold stream, no heat source) with ambient air off
 leaves a heat pump nothing to draw on. The Carnot target came back as a
-success of 0 kW of work; the vapour compression target of the same case
-raises that no heat pump improves on the baseline.
+success of 0 kW of work, and later as an error, which ended a call for many
+zones or periods.
 """
 
 from __future__ import annotations
@@ -11,7 +11,6 @@ from __future__ import annotations
 import pytest
 
 from OpenPinch import PinchProblem
-from OpenPinch.contracts.hpr import HPRTargetingError
 
 
 def _quantity(value, unit="degC"):
@@ -54,12 +53,21 @@ def _threshold_problem() -> PinchProblem:
     )
 
 
-def test_a_carnot_heat_pump_with_nothing_to_draw_on_is_not_a_target():
-    with pytest.raises(HPRTargetingError, match="improves on the baseline"):
-        _threshold_problem().target.carnot_heat_pump(
+def test_a_carnot_heat_pump_with_nothing_to_draw_on_has_no_machine():
+    with pytest.warns(UserWarning, match="improves on the baseline"):
+        target = _threshold_problem().target.carnot_heat_pump(
             load_fraction=1.0,
             condensers=1,
             evaporators=1,
             maximum_restarts=0,
             maximum_evaluations=50,
         )
+
+    assert target.no_machine_reason.startswith(
+        "threshold, with 500 kW of heating to serve: "
+    )
+    assert not target.hpr_success
+    assert target.hpr_work == 0.0
+    # The steam it still buys, at 40 $/MWh.
+    assert target.hot_utility_target == pytest.approx(500.0)
+    assert target.utility_cost == pytest.approx(20.0)

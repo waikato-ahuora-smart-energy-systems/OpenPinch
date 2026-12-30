@@ -8,8 +8,9 @@ and its matches are built per period, so the step is tried.
 
 from __future__ import annotations
 
-import warnings
 from types import SimpleNamespace
+
+import pytest
 
 from OpenPinch.analysis.heat_exchanger_networks.retrofit.search import (
     RetrofitSettings,
@@ -30,11 +31,15 @@ def test_a_problem_with_several_periods_tries_its_heat_pump_step(monkeypatch):
     )
     problem = SimpleNamespace(period_ids={"base": 0, "peak": 1})
 
-    with warnings.catch_warnings():
-        warnings.simplefilter("error")
+    with pytest.warns(UserWarning) as said:
         result = heat_pump_retrofit.retrofit_with_heat_pump(
             problem, object(), RetrofitSettings(heat_pump_cycle="carnot")
         )
 
-    assert result is base
+    # The step is tried, over both periods. This one finds no load, which is
+    # said (row S7.3), and nothing is said against the periods.
     assert len(built) == 1
+    assert [str(one.message).partition(": ")[2] for one in said] == [
+        "the existing network has no heating to serve (0 kW)."
+    ]
+    assert result is base

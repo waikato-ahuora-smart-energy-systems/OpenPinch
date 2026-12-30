@@ -31,8 +31,7 @@ from OpenPinch.contracts.hpr_performance_map import HprPerformanceMapRequest
 from OpenPinch.resources import list_sample_cases
 from tests.support.every_call import (
     ADDS_UP,
-    NO_ROW,
-    NONE,
+    NO_MACHINE,
     PLOTS,
     UNCHECKED,
     Place,
@@ -58,14 +57,26 @@ PLACES = {
     **{name: Place(lambda name=name: name) for name in list_sample_cases()},
 }
 
-# Row S7.3 gives these calls an answer in words, and a report of their own.
-_NOTHING_TO_HEAT = {
-    NONE: ("no heating", "zonal_site.json", "zonal_site_multiperiod.json")
-}
-_NOTHING_TO_COOL = {
-    NONE: ("site", "segmented", "one period", "a unit", "process_mvr.json"),
-    # The report of the call before it, a heat pump's here, is given again.
-    NO_ROW: ("all periods",),
+# The case without a machine, which adds up, with the reason.
+_NO_HEATING = ("no heating", "zonal_site.json", "zonal_site_multiperiod.json")
+_NOTHING_TO_HEAT = {"has no heating to serve (0 kW)": _NO_HEATING}
+_NO_COOLING = (
+    "site",
+    "segmented",
+    "one period",
+    "all periods",
+    "a unit",
+    "process_mvr.json",
+)
+_NOTHING_TO_COOL = {"has no cooling to serve (0 kW)": _NO_COOLING}
+_NO_ORC = {
+    "has no surplus heat below its pinch (0 kW)": _NO_COOLING,
+    "No beneficial ORC": (
+        "region",
+        "community",
+        "no heating",
+        "Four-stream-Yee-and-Grossmann-1990-1.json",
+    ),
 }
 _NOT_AVAILABLE = {"is not available": tuple(PLACES)}
 _SMALL_CASES = (
@@ -107,7 +118,7 @@ TABLE: dict[str, dict[str, tuple[str, ...]]] = {
     },
     "hpr_load_kinks": {
         "require a Site, Process Zone, or Unit Operation": ("region", "community"),
-        "has no heat pump sink duty": _NOTHING_TO_HEAT[NONE],
+        "has no heat pump sink duty": _NO_HEATING,
     },
     "heat_pump_and_refrigeration": {**_NOTHING_TO_HEAT, _NO_MINIMUM: ("a unit",)},
     "carnot_heat_pump": {
@@ -159,11 +170,11 @@ TABLE: dict[str, dict[str, tuple[str, ...]]] = {
         ),
     },
     "carnot_orc": {
-        **_NOTHING_TO_COOL,
+        **_NO_ORC,
         "is too cold for an ORC": _COLD_SURPLUS,
     },
     "organic_rankine_cycle": {
-        **_NOTHING_TO_COOL,
+        **_NO_ORC,
         "No configured ORC working fluid can evaporate": _COLD_SURPLUS,
     },
     "brayton_heat_pump": _NOT_AVAILABLE,
@@ -208,7 +219,8 @@ def test_every_target_adds_up_or_says_why_not(name, monkeypatch) -> None:
         found = answer(place, problem, method)
         if not _agrees(method, name, found):
             surprises[method] = found
-        if found == ADDS_UP:
+        # Of several periods without a machine, a graph would need one named.
+        if found == ADDS_UP or (found.startswith(NO_MACHINE) and not several):
             drawn = {plot: plot_answer(problem, plot) for plot in PLOTS.get(method, ())}
             surprises |= {plot: a for plot, a in drawn.items() if a != "draws"}
     assert surprises == {}

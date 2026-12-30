@@ -10,6 +10,7 @@ from .cycle import CRITICAL_MARGIN, OrcCycleError, critical_temperature, solve_o
 from .inputs import OrcTargetInputs
 from .profile import OrcHeatSource
 from .search import (
+    OrcDoesNotPay,
     OrcSearchResult,
     OrcTargetingError,
     initial_points,
@@ -216,7 +217,7 @@ def optimise_simulated_orc(
         ):
             best = result
     if not usable:
-        raise OrcTargetingError(
+        raise OrcDoesNotPay(
             "No configured ORC working fluid can evaporate between the "
             f"{inputs.T_cond:g} degC condensing temperature plus the minimum "
             "lift and the pinch."

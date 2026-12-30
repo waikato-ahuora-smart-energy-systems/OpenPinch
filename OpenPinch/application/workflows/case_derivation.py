@@ -331,6 +331,11 @@ def with_heat_pump_streams(
 
     _require_heat_pump_stream_support(problem)
     validate_hpr_target(problem, target)
+    if target.no_machine_reason:
+        raise ValueError(
+            "The heat pump target has no machine, so no streams to add: "
+            f"{target.no_machine_reason}"
+        )
     if isinstance(target, IndirectHeatPumpTarget):
         if zone is not None:
             raise ValueError(

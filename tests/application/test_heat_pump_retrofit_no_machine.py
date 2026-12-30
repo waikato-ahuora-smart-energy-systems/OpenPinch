@@ -38,3 +38,23 @@ def test_a_target_with_no_machine_gives_the_plain_result(monkeypatch):
         )
 
     assert result is base
+
+
+def test_heaters_without_a_load_leave_the_step_out_with_the_reason(monkeypatch):
+    # The step went without a word.
+    base = SimpleNamespace(frontier=(SimpleNamespace(network=object()),))
+    monkeypatch.setattr(
+        heat_pump_retrofit, "run_retrofit_search", lambda *args, **kwargs: base
+    )
+    monkeypatch.setattr(
+        heat_pump_retrofit, "as_piped_heat_pump", lambda *args, **kwargs: None
+    )
+
+    with pytest.warns(UserWarning, match=r"left out.*no heating to serve \(0 kW\)"):
+        result = heat_pump_retrofit.retrofit_with_heat_pump(
+            SimpleNamespace(period_ids={"0": 0}),
+            object(),
+            RetrofitSettings(heat_pump_cycle="vapour_compression"),
+        )
+
+    assert result is base

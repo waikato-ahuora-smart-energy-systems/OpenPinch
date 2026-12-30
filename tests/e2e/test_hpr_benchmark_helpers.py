@@ -2,6 +2,7 @@
 
 from collections import Counter
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from hypothesis import given, seed
@@ -83,7 +84,8 @@ def test_outcome_classification_has_only_three_public_states() -> None:
     error = _targeting_error()
 
     assert classify_hpr_outcome(target=target).kind is HPROutcomeKind.SOLVED
-    assert classify_hpr_outcome(target=None).kind is HPROutcomeKind.NO_OP
+    without = SimpleNamespace(no_machine_reason="Site has no heating to serve (0 kW).")
+    assert classify_hpr_outcome(target=without).kind is HPROutcomeKind.NO_MACHINE
     assert (
         classify_hpr_outcome(target=None, error=error).kind
         is HPROutcomeKind.TYPED_FAILURE
@@ -101,8 +103,8 @@ def test_outcome_state_transitions_are_atomic_or_commit_once() -> None:
 
     assert_atomic_outcome(
         before,
-        unchanged,
-        classify_hpr_outcome(target=None),
+        committed,
+        classify_hpr_outcome(target=SimpleNamespace(no_machine_reason="No load.")),
     )
     assert_atomic_outcome(
         before,

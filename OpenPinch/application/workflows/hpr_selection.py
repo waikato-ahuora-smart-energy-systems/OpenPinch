@@ -138,6 +138,11 @@ def select_hpr_graphs(problem, *, target, mode, zone_name=None, period_id=None):
         # As the summary and the other plots do, the last run goes first.
         if period_found and problem._last_run_all_periods:
             found = []
+        # One with a machine goes before those without.
+        found, period_found = (
+            [t for t in targets if not t.no_machine_reason] or targets
+            for targets in (found, period_found)
+        )
         if not found and len(period_found) == 1:
             return [
                 {**graph, "name": f"{graph['name']} [{period_found[0].period_id}]"}

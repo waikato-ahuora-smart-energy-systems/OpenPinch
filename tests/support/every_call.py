@@ -30,6 +30,7 @@ ADDS_UP = "adds up"
 UNCHECKED = "answers"
 NONE = "returns None"
 NO_ROW = "reports no machine of its own"
+NO_MACHINE = "no machine: "
 
 _ONE_BY_ONE = {"condensers": 1, "evaporators": 1}
 _AMMONIA = {"refrigerants": ["Ammonia"], **_ONE_BY_ONE}
@@ -53,8 +54,8 @@ MACHINES = {
     "vapour_compression_heat_pump": "Heat Pump",
     "vapour_compression_refrigeration": "Refrigeration",
     "mvr_heat_pump": "Heat Pump",
-    "carnot_orc": "ORC",
-    "organic_rankine_cycle": "ORC",
+    "carnot_orc": "Organic Rankine Cycle",
+    "organic_rankine_cycle": "Organic Rankine Cycle",
 }
 
 # The plots each call makes possible.
@@ -167,7 +168,16 @@ def answer(place: Place, problem: PinchProblem, method: str) -> str:
     found = [_gaps(problem, place, one) for one in results]
     if None in found:
         return UNCHECKED
-    return "; ".join(gap for gaps in found for gap in gaps) or ADDS_UP
+    if gaps := [gap for gaps in found for gap in gaps]:
+        return "; ".join(gaps)
+    if method not in MACHINES:
+        return ADDS_UP
+    if hasattr(results[0], "targets"):
+        rows = [row for one in results for row in one.targets]
+        results = [row for row in rows if row.target_method == MACHINES[method]]
+    reasons = [one.no_machine_reason for one in results if one.no_machine_reason]
+    # It adds up without a machine too.
+    return NO_MACHINE + reasons[0] if reasons else ADDS_UP
 
 
 def design_answer(problem: PinchProblem, method: str, *given) -> str:

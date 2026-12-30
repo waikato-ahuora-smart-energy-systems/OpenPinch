@@ -63,9 +63,11 @@ def test_zero_load_does_not_return_or_plot_previous_hpr(solved_hpr):
 
     source, hp, _ = solved_hpr
     problem = snapshot_problem(source)
-    assert problem.target.carnot_heat_pump(load_fraction=0) is None
-    with pytest.raises(ValueError, match="unique"):
-        problem.plot.grand_composite_curve_with_heat_pump()
+    with pytest.warns(UserWarning, match="has no machine|have no machine"):
+        none = problem.target.carnot_heat_pump(load_fraction=0)
+    assert "is asked for 0 kW of its 750 kW of heating" in none.no_machine_reason
+    assert none.hpr_work == 0.0
+    assert problem.plot.grand_composite_curve_with_heat_pump().data
     assert problem.plot.grand_composite_curve_with_heat_pump(target=hp).data
 
 

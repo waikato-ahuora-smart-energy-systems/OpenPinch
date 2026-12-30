@@ -37,6 +37,11 @@ def build_hpr_target_map_basis(target: object) -> HprTargetMapBasis:
             "unsupported_target_type",
             "HPR performance maps require a heat-pump or refrigeration target.",
         )
+    if target.no_machine_reason:
+        _reject(
+            "failed_target",
+            f"The HPR target has no machine to map: {target.no_machine_reason}",
+        )
     if not bool(target.hpr_success):
         _reject("failed_target", "A failed HPR target cannot define a performance map.")
 

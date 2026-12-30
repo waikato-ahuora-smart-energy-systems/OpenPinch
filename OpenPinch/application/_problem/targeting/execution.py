@@ -380,6 +380,7 @@ def execute_targeting(
             parent = parent.parent_zone
     with answers_of_one_call() as answers:
         batch = Batch(target_id, answers)
+        services = direct_service_func, indirect_service_func
         direct_service_func = batch.attempt(direct_service_func)
         indirect_service_func = batch.attempt(indirect_service_func)
         if include_subzones:
@@ -405,6 +406,28 @@ def execute_targeting(
         batch.settle()
         if batch.unanswered:
             problem._results._unanswered = batch.unanswered
+        # A machine that the periods share is reported at the first period in
+        # which it runs, where the call names no period.
+        runs_in = getattr(zone.targets.get(target_id), "_shared_runs_in", None)
+        named = {(options or {}).get(key) for key in ("period_id", "period_idx")}
+        if runs_in is not None and named == {None} and not include_subzones:
+            answers.no_machine.pop()
+            answers.asked -= 1
+            answers.notes.append(
+                f"{zone.address} has nothing to serve in period {sid!r}: this "
+                f"target is for period {runs_in!r}, the first with a load for the "
+                "machine that the periods share."
+            )
+            return execute_targeting(
+                problem,
+                target_id=target_id,
+                application_zone=zone.address,
+                options={**(options or {}), "period_id": runs_in},
+                include_subzones=False,
+                direct_service_func=services[0],
+                indirect_service_func=services[1],
+                extract_func=extract_func,
+            )
     try:
         return zone.targets[target_id]
     except KeyError as exc:
@@ -445,6 +468,11 @@ def _require_subzones_for_indirect_target(zone: Zone, target_id: str) -> None:
         )
 
 
+def _selected_cogeneration(zone: Zone) -> str | None:
+    """The target of ``zone`` that its cogeneration run put a turbine on."""
+    return getattr(zone, "_selected_cogeneration_target_type", None)
+
+
 def execute_cogeneration_targeting(
     problem: "PinchProblem",
     *,
@@ -459,30 +487,34 @@ def execute_cogeneration_targeting(
     master = build_execution_master_zone(problem)
     runtime_options, sid = resolve_runtime_period_options(options, zone=master)
     zone = resolve_target_zone(problem, application_zone, master_zone=master)
-    if include_subzones:
-        run_problem_targeting(
-            problem,
-            zone=zone,
-            direct_service_func=service_func,
-            options=runtime_options,
-            sid=sid,
-            # Every zone type has a turbine target, a region or community too.
-            dispatch_func=lambda *, zone, direct_service_func, args, **_: (
-                run_exergy_targeting_for_zone_and_subzones(
-                    zone=zone, service_func=direct_service_func, options=args
-                )
-            ),
-            extract_func=extract_func,
-        )
-    else:
-        with scratch_child_targets(zone):
-            if service_func is not None:
-                service_func(zone, runtime_options)
-        attach_process_component_work_targets(problem, master, runtime_options)
-        problem._results = TargetOutput.model_validate(
-            extract_func(master, period_id=sid)
-        )
-    selected = getattr(zone, "_selected_cogeneration_target_type", None)
+    with answers_of_one_call() as answers:
+        batch = Batch(_selected_cogeneration, answers)
+        service_func = batch.attempt(service_func)
+        if include_subzones:
+            run_problem_targeting(
+                problem,
+                zone=zone,
+                direct_service_func=service_func,
+                options=runtime_options,
+                sid=sid,
+                # Every zone type has a turbine target, a region or community too.
+                dispatch_func=lambda *, zone, direct_service_func, args, **_: (
+                    run_exergy_targeting_for_zone_and_subzones(
+                        zone=zone, service_func=direct_service_func, options=args
+                    )
+                ),
+                extract_func=extract_func,
+            )
+        else:
+            with scratch_child_targets(zone):
+                if service_func is not None:
+                    service_func(zone, runtime_options)
+            attach_process_component_work_targets(problem, master, runtime_options)
+            problem._results = TargetOutput.model_validate(
+                extract_func(master, period_id=sid)
+            )
+        batch.settle()
+    selected = _selected_cogeneration(zone)
     if not isinstance(selected, str):
         raise RuntimeError(
             f"Cogeneration did not select a compatible target for zone {zone.name!r}."

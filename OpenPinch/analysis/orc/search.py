@@ -44,7 +44,8 @@ class OrcTargetingError(ValueError):
 
 
 class OrcDoesNotPay(OrcTargetingError):
-    """No ORC design pays, or none within ``ORC_CAPITAL_BUDGET``."""
+    """No ORC design pays, or none within ``ORC_CAPITAL_BUDGET``, or the surplus
+    is too cold for one."""
 
 
 @dataclass(frozen=True)
@@ -237,7 +238,7 @@ def optimise_carnot_orc(
     when no design saves money.
     """
     if orc_temperature_window(source, inputs) is None:
-        raise OrcTargetingError(
+        raise OrcDoesNotPay(
             "The process surplus below the pinch is too cold for an ORC at the "
             f"{inputs.T_cond:g} degC condensing temperature."
         )

@@ -291,8 +291,9 @@ A successful target has ``hpr_success`` set and exposes finite accounting in
 design actually uses against the layout requested (a 3x2 cascade may use one
 stage). ``hpr_details.alternatives`` lists up to three other designs, using
 other stages or fluids, within 5% of the target's objective, each with its
-topology and objective gap. A bounded search that finds no valid candidate raises
-``HPRTargetingError`` with an ``HPRFailureSummary`` containing the configured
+topology and objective gap. Where no heat pump pays, or there is no load, the
+target is the case without a machine and ``no_machine_reason`` says why. A bounded
+search that finds no valid candidate raises ``HPRTargetingError`` with an ``HPRFailureSummary`` containing the configured
 budget, evaluated-candidate count, category counts, and at most sixteen
 representative failures. ``diagnostics.model_dump(mode="json")`` is the stable
 plain-data inspection boundary.

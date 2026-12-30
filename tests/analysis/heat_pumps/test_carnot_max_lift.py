@@ -168,8 +168,6 @@ def test_a_carnot_target_that_must_lift_more_than_the_maximum_is_refused():
     # pays for that lift, so only the limit refuses it.
     import pytest
 
-    from OpenPinch.contracts.hpr import HPRTargetingError
-
     options = {"COSTING_HPR_PRICE_RATIO_HEAT_TO_ELE": 3.0}
     unlimited = _hot_sink_cold_source(options | {"HPR_MAX_CARNOT_LIFT": None})
     limited = _hot_sink_cold_source(options)
@@ -177,10 +175,11 @@ def test_a_carnot_target_that_must_lift_more_than_the_maximum_is_refused():
     unlimited.target.carnot_heat_pump(
         condensers=1, evaporators=1, maximum_restarts=0, maximum_evaluations=50
     )
-    with pytest.raises(HPRTargetingError):
-        limited.target.carnot_heat_pump(
+    with pytest.warns(UserWarning, match="have no machine"):
+        refused = limited.target.carnot_heat_pump(
             condensers=1, evaporators=1, maximum_restarts=0, maximum_evaluations=50
         )
+    assert "found no heat pump design" in refused.no_machine_reason
 
 
 def test_a_vapour_compression_seed_is_searched_without_the_carnot_limit():

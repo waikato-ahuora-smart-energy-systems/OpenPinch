@@ -308,7 +308,7 @@ class HPROutcomeKind(str, Enum):
     """The complete public outcome vocabulary accepted by the benchmark."""
 
     SOLVED = "solved"
-    NO_OP = "no_op"
+    NO_MACHINE = "no_machine"
     TYPED_FAILURE = "typed_failure"
 
 
@@ -344,8 +344,8 @@ def classify_hpr_outcome(
             kind=HPROutcomeKind.TYPED_FAILURE,
             error=error,
         )
-    if target is None:
-        return HPRBenchmarkOutcome(kind=HPROutcomeKind.NO_OP)
+    if getattr(target, "no_machine_reason", None):
+        return HPRBenchmarkOutcome(kind=HPROutcomeKind.NO_MACHINE, target=target)
     return HPRBenchmarkOutcome(kind=HPROutcomeKind.SOLVED, target=target)
 
 
@@ -365,11 +365,9 @@ def assert_atomic_outcome(
     after: ProblemStateSnapshot,
     outcome: HPRBenchmarkOutcome,
 ) -> None:
-    """Require unchanged failure/no-op state or an exact one-target commit."""
-    if outcome.kind in {HPROutcomeKind.NO_OP, HPROutcomeKind.TYPED_FAILURE}:
-        assert after == before, (
-            "no-op and typed failure must leave public state unchanged"
-        )
+    """Require unchanged failure state or an exact one-target commit."""
+    if outcome.kind is HPROutcomeKind.TYPED_FAILURE:
+        assert after == before, "typed failure must leave public state unchanged"
         return
     assert after.target_count == before.target_count + 1, (
         "a successful HPR invocation must commit exactly one target"

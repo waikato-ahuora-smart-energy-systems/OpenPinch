@@ -853,28 +853,6 @@ def test_compute_direct_heat_pump_target_orchestrates_target_summary(
     assert target_result["hpr_total_annualized_cost"] == pytest.approx(11.0)
 
 
-def test_compute_direct_hpr_returns_none_when_direct_profile_has_no_load():
-    zone = Zone(name="Plant", type=ZoneType.S.value, config=Configuration())
-    zone.targets[TargetType.DI.value] = SimpleNamespace(
-        pt=ProblemTable(
-            {
-                ProblemTableLabel.T: [120.0, 60.0],
-                ProblemTableLabel.H_NET_HOT: [0.0, 0.0],
-                ProblemTableLabel.H_NET_COLD: [0.0, 0.0],
-            }
-        ),
-        config=zone.config,
-    )
-
-    assert (
-        hp.compute_direct_heat_pump_or_refrigeration_target(
-            zone,
-            is_heat_pumping=True,
-        )
-        is None
-    )
-
-
 def test_a_profile_heat_pump_target_serves_the_given_sink_from_the_given_source(
     monkeypatch,
 ):
@@ -944,36 +922,6 @@ def test_a_profile_heat_pump_target_takes_the_named_periods_load(monkeypatch):
     )
 
     assert captured["Q_hpr_target"] == pytest.approx(25.0)
-
-
-def test_compute_indirect_hpr_returns_none_when_utility_profile_has_no_load(
-    monkeypatch,
-):
-    zone = Zone(name="Plant", type=ZoneType.S.value, config=Configuration())
-    zone.targets[TargetType.II.value] = SimpleNamespace(
-        pt=ProblemTable({ProblemTableLabel.T: [120.0, 60.0]}),
-        hot_utilities=StreamCollection(),
-        cold_utilities=StreamCollection(),
-    )
-    monkeypatch.setattr(
-        hp,
-        "get_process_heat_cascade",
-        lambda **_kwargs: ProblemTable(
-            {
-                ProblemTableLabel.T: [120.0, 60.0],
-                ProblemTableLabel.H_NET_HOT: [0.0, 0.0],
-                ProblemTableLabel.H_NET_COLD: [0.0, 0.0],
-            }
-        ),
-    )
-
-    assert (
-        hp.compute_indirect_heat_pump_or_refrigeration_target(
-            zone,
-            is_heat_pumping=True,
-        )
-        is None
-    )
 
 
 def test_hpr_residual_utility_summary_retargets_direct_utilities():
