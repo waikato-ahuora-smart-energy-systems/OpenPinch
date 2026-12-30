@@ -551,6 +551,11 @@ Heat exchanger networks
   thrown away and the pinch design came back alone; its temperatures are now
   read from its duties. Of two such two-period cases, one goes from 219,707 to
   215,150 $/y and one from 253,840 to 243,135 $/y.
+- A thermal derivative or evolution task started from a network whose approach
+  differs in its last digit runs. It failed with "Cannot set a disallowed
+  match's constant 3.75 to 3.749999999999999", and its network was missing from
+  the result: in two such cases the best goes from 294,779 to 288,764 $/y and
+  from 264,032 to 239,864 $/y.
 
 0.13.1 (2026-12-28)
 -------------------

@@ -858,3 +858,9 @@ def test_setting_a_plain_number_slot_to_another_value_is_refused():
 
     with pytest.raises(ValueError, match="constant"):
         _set_value(_model(), 0.0, 85.0)
+
+
+def test_a_plain_number_slot_takes_its_own_value_after_rounding():
+    # A warm start carries a match's approach from a solved model, whose last
+    # digit may differ from the child's: the derivative task was lost for it.
+    _set_value(_model(), 3.75, 3.749999999999999)
