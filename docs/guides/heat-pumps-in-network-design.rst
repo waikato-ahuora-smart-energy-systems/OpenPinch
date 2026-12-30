@@ -293,9 +293,7 @@ designs include the existing machine's electricity in ``utility_cost``, as
 a retrofit's own heat pump step does. A heat pump on a site's utility
 system (``total_site_heat_exchanger_network``) carries no streams: a site
 network is not rated or retrofitted. A network around a vapour compression
-heat pump is read, but its rating fails as it does on the design's own
-case: a segmented condenser's network is not yet a feasible point of its
-own rating problem.
+heat pump, whose condenser gives its heat in segments, is rated as any other.
 
 On the basic pinch sample (steam at 30 $/MWh, cooling at 10 $/MWh,
 electricity at 100 $/MWh) with the compressor at 200 $/kW, the best heat

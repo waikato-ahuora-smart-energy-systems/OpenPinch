@@ -409,7 +409,9 @@ Heat exchanger networks
   A 250 kW heater on that oil needs 7.858 m2, for 4.755, and with prices of 30
   and 10 $/MWh on the segments costs 40,000 $/y under every goal; two heaters
   of a new design go from 1.56 to 2.02 and 2.07 m2. A few hand-written plants
-  are now refused as too small, as they are with the utility in one line.
+  are now refused as too small, as they are with the utility in one line, and a
+  few because the utility, used over its whole range, cannot reach the stream:
+  its return is too cold for a heater there, or too warm for a cooler.
   Couenne closes the total cost model of one period and one stage with such a
   utility: it is given the same cost in a form that it can prove, where it
   could run on without end or call the problem infeasible. Such a utility
