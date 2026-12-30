@@ -6,7 +6,7 @@ from collections.abc import Mapping, Sequence
 
 from ....domain.heat_exchanger_network import HeatExchangerNetwork
 from ..prepared_problem import PreparedProblem
-from ..reporting.ranking import network_structure_signature
+from ..reporting.ranking import network_structure_signature, without_heat_pump_ranking
 from ..solver.arrays import SEGMENT_PROFILE_VERSION
 from .selection import ranked_networks
 
@@ -22,10 +22,12 @@ def resolve_seed_networks(
 
     The cached design may come from any HEN method. Its selected network
     leads, followed by its other ranked topologies, up to ``limit`` in all.
+    None keeps what a heat pump design ranked it on.
     """
 
     if initial_networks is not None:
-        return _normalise_seed_networks(initial_networks)
+        given = _normalise_seed_networks(initial_networks)
+        return tuple(map(without_heat_pump_ranking, given))
 
     cached = problem.results
     cached_design = None if cached is None else cached.design
@@ -52,7 +54,7 @@ def resolve_seed_networks(
             f"{method_name} cannot reuse a cached network that lacks current "
             "segment-profile tensors; rerun the upstream HEN method."
         )
-    return tuple(networks)
+    return tuple(map(without_heat_pump_ranking, networks))
 
 
 def _problem_has_segments(problem: PreparedProblem) -> bool:

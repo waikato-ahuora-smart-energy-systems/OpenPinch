@@ -336,6 +336,11 @@ Heat exchanger networks
   ``frontier`` now holds the designs without the heat pump too, so a step can
   have two (``steps`` of each design), and the result has the new
   ``objective``. ``"auto"`` and ``"total_annualised_cost"`` do not change.
+- ``design.network_evolution`` and ``design.thermal_derivative`` rank a seed on
+  its total annual cost with what they design from it. A network without a heat
+  pump kept the score a heat pump design had ranked it on, or its place behind
+  the heat pump networks: one of 203,636 $/y was returned where 188,710 was
+  found.
 - A site design with ``levels="placed"`` reports the CO2 of every network it
   ranks at the factors of the levels that network was designed on. All took
   the selected count's: a network on the case's given levels came to 0 t/y, and
