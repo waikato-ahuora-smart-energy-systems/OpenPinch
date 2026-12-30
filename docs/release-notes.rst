@@ -360,6 +360,8 @@ Heat exchanger networks
   load was: ``duty`` and ``period_loads`` stay so, made smaller from what the
   plant can take where more was given, and ``asked_load`` stays what the call
   asked for. A machine that is off in the period listed first is tried again too.
+  A network over the exchanger limit (``HENS_HEAT_PUMP_STREAM_EXCHANGERS``) does
+  not count as one that fits.
   The machine's record has the new ``exchanger_capital_cost`` and
   ``installed_capital_cost`` ($). Costs and designs without a budget or a
   payback do not change.

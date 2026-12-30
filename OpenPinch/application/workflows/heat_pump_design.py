@@ -775,7 +775,9 @@ def design_with_heat_pump(
                 runs.extend(designed)
                 if capital_budget is None:
                     continue
-                cheapest = _cheapest_to_install(designed, network_costing)
+                cheapest = _cheapest_to_install(
+                    designed, network_costing, max_exchangers
+                )
                 if cheapest is None:
                     continue
                 if cheapest.installed_capital_cost <= float(capital_budget):
@@ -812,16 +814,20 @@ def design_with_heat_pump(
     )
 
 
-def _cheapest_to_install(designed, costing):
+def _cheapest_to_install(designed, costing, max_exchangers: int | None = None):
     """The machine that costs the least with the exchangers on its streams at
     ``costing``, of every heat pump network of the ``(run, view)`` pairs
-    ``designed``; ``None`` where there is no network."""
+    ``designed`` that ``max_exchangers`` allows (``heat_pump_design_view``);
+    ``None`` where there is no network."""
     from ...analysis.heat_exchanger_networks.results.selection import ranked_networks
 
     machines = [
         with_exchanger_capital(outcome.network, (run.record,), costing)[0]
         for run, view in designed
         for outcome in ranked_networks(view.result)
+        if max_exchangers is None
+        or _most_exchangers(outcome.network, capped_heat_pump_streams(run.case))
+        <= max_exchangers
     ]
     return min(
         machines, key=lambda machine: machine.installed_capital_cost, default=None

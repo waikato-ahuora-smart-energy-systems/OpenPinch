@@ -629,6 +629,60 @@ def test_a_smaller_load_is_the_same_whatever_the_noise_in_a_cost(monkeypatch, co
     assert loads == [{"fraction": 1.0}, {"fraction": 0.357143}]
 
 
+def test_a_network_over_the_exchanger_limit_does_not_stop_a_smaller_load(monkeypatch):
+    # The machine of 90,000 $ fits a budget of 100,000, but its condenser has
+    # three exchangers of the two allowed: that network is never selected. The
+    # one that may be costs 200,000, and was left out with no smaller load tried
+    # (Codex on #878, 2026-12-31).
+    from functools import partial
+
+    import OpenPinch.analysis.heat_exchanger_networks.results.selection as selection
+    import OpenPinch.application.workflows.heat_pump_design as design
+
+    loads = []
+    exchanger = SimpleNamespace(
+        source_stream="P.HP_H1",
+        sink_stream="P.C1",
+        period_states=(SimpleNamespace(duty=100.0),),
+    )
+    designed = [
+        (
+            _run_asked_for({"a": 500.0}, capital_cost=cost),
+            SimpleNamespace(
+                result=(
+                    _outcome(
+                        "HP", utility=0.0, total=0.0, exchangers=(exchanger,) * count
+                    ),
+                )
+            ),
+        )
+        for cost, count in ((90_000.0, 3), (200_000.0, 2))
+    ]
+    for run, _view in designed:
+        run.case = None
+    monkeypatch.setattr(selection, "ranked_networks", lambda result: result)
+    monkeypatch.setattr(design, "capped_heat_pump_streams", lambda case: {"P.HP_H1"})
+    monkeypatch.setattr(
+        design,
+        "heat_pump_design_case",
+        lambda *_a, load, **_k: loads.append(load) or designed[1][0],
+    )
+    monkeypatch.setattr(design, "_designed", lambda *_a, **_k: designed)
+    monkeypatch.setattr(
+        design,
+        "design_with_heat_pump",
+        partial(design.design_with_heat_pump, max_exchangers=2),
+    )
+
+    _view_asked(
+        monkeypatch,
+        {"load": {"fraction": 1.0}, "options": {"HPR_CAPITAL_BUDGET": 1e5}},
+        multipliers=[1.0],
+    )
+
+    assert loads == [{"fraction": 1.0}, {"fraction": 0.5}]
+
+
 @pytest.mark.parametrize("second_cost", [90_000.0, 150_000.0])
 def test_a_machine_brought_within_the_budget_is_not_left_out(monkeypatch, second_cost):
     # A machine of 200,000 $ is over a budget of 100,000 and is tried once more
