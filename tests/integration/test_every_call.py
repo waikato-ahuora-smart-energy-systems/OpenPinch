@@ -139,7 +139,7 @@ TABLE: dict[str, dict[str, tuple[str, ...]]] = {
             "pulp_mill.json",
             *_SMALL_CASES,
         ),
-        _NO_OPTIMUM: ("one period", "all periods", "a unit", "process_mvr.json"),
+        _NO_OPTIMUM: ("one period", "a unit", "process_mvr.json"),
     },
     "carnot_refrigeration": {
         **_NOTHING_TO_COOL,

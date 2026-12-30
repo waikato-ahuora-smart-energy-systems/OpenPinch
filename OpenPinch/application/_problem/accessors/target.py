@@ -86,6 +86,7 @@ from ..arguments import (
     split_runtime_and_configuration_options,
     temporary_zone_configuration,
 )
+from ..targeting.batch import TARGET_FAILURES, answers_of_one_call
 from ..targeting.catalog import install_catalog_forwarders, require_available
 from ..targeting.execution import one_period_warning
 from ..targeting.provenance import (
@@ -490,30 +491,49 @@ class AllPeriodsTargetAccessor:
         def solve(period_id: str):
             isolated = snapshot_problem(problem, problem._period_states.get(period_id))
             method = getattr(isolated.target, method_name)
+            failure = None
             with progress_scope(period_id):
-                method(period_id=period_id, **kwargs)
-            return deepcopy(isolated._results), prepared_period_state(isolated)
+                try:
+                    method(period_id=period_id, **kwargs)
+                except TARGET_FAILURES as error:
+                    failure = error
+            return (
+                deepcopy(isolated._results),
+                prepared_period_state(isolated),
+                failure,
+            )
 
-        if supported_workers(workers) == 1:
-            solved = [solve(period_id) for period_id in period_ids]
-        else:
-            with ThreadPoolExecutor(max_workers=workers) as executor:
-                # Each period runs in a copy of the caller's context, so it
-                # reports progress to the caller's reporter.
-                contexts = [copy_context() for _ in period_ids]
-                solved = list(
-                    executor.map(
-                        lambda context, period_id: context.run(solve, period_id),
-                        contexts,
-                        period_ids,
+        with answers_of_one_call():
+            if supported_workers(workers) == 1:
+                solved = [solve(period_id) for period_id in period_ids]
+            else:
+                with ThreadPoolExecutor(max_workers=workers) as executor:
+                    # Each period runs in a copy of the caller's context, so it
+                    # reports progress to the caller's reporter.
+                    contexts = [copy_context() for _ in period_ids]
+                    solved = list(
+                        executor.map(
+                            lambda context, period_id: context.run(solve, period_id),
+                            contexts,
+                            period_ids,
+                        )
                     )
+            by_period = dict(zip(period_ids, solved, strict=True))
+            failures = [item[2] for item in solved]
+            if all(failures):
+                raise failures[0]
+        # A period without an answer is not among the results.
+        outputs = {sid: item[0] for sid, item in by_period.items() if not item[2]}
+        if any(failures):
+            for output in outputs.values():
+                output._periods_unanswered = tuple(
+                    sid for sid in period_ids if sid not in outputs
                 )
-        outputs = {sid: item[0] for sid, item in zip(period_ids, solved, strict=True)}
-        states = {sid: item[1] for sid, item in zip(period_ids, solved, strict=True)}
+        states = {sid: item[1] for sid, item in by_period.items()}
         detached = deepcopy(outputs)
         problem._period_results = outputs
         problem._period_states = states
-        problem._period_result_states = dict(states)
+        problem._period_result_states = {sid: states[sid] for sid in outputs}
         problem._last_run_all_periods = True
         return detached
 

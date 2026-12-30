@@ -108,14 +108,25 @@ class HPRFailureSummary(BaseModel):
 
 
 class HPRTargetingError(ValueError):
-    """Public HPR failure with bounded structured diagnostics."""
+    """Public HPR failure with bounded structured diagnostics.
+
+    ``zone`` (its address) and ``period_id`` say where, once a call for a
+    target has raised it.
+    """
+
+    zone: str | None = None
+    period_id: str | None = None
 
     def __init__(self, message: str, *, diagnostics: HPRFailureSummary) -> None:
         super().__init__(message)
         self.diagnostics = diagnostics
 
     def __reduce__(self):
-        return (_restore_hpr_targeting_error, (str(self), self.diagnostics))
+        return (
+            _restore_hpr_targeting_error,
+            (str(self), self.diagnostics),
+            {"zone": self.zone, "period_id": self.period_id},
+        )
 
 
 def _restore_hpr_targeting_error(message, diagnostics):

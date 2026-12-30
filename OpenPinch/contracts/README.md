@@ -76,7 +76,7 @@ application layer builds on these models.
 - `TargetInput` rewrites `options` for a residual-basis input, adding `PROBLEM_PERIOD_IDS` and `PROBLEM_PERIOD_WEIGHTS` defaults [input.py:TargetInput._validate_residual_basis].
 - `HeatExchangerSchema` sets `area` from segment contributions with `object.__setattr__` [input.py:HeatExchangerSchema._validate_area_contributions].
 - `HprPerformanceMap` returns a deep copy of `provenance` on every access [hpr_performance_map.py:HprPerformanceMap.__getattribute__].
-- `HPRTargetingError` defines `__reduce__` so it pickles with its diagnostics [hpr.py:HPRTargetingError].
+- `HPRTargetingError` defines `__reduce__` so it pickles with its diagnostics and the `zone` and `period_id` a target call gives it [hpr.py:HPRTargetingError].
 - `PlacementUnitSystem` imports `Value` lazily and checks by trial conversion that the temperature units convert to `degC` and `delta_degC`; unit strings are kept as given [utility_placement.py:_require_convertible].
 - Report models serialise `Value` and `StreamCollection` fields to dictionaries in JSON mode only; a Python-mode dump keeps the domain objects [domain_types.py:ReportValue, ReportStreamCollection].
 - Report values are finite or missing: an infinite value (scalar or any period's) is refused, since JSON would write it as null and reload it as NaN; NaN and `None` are allowed as missing [domain_types.py:report_value].

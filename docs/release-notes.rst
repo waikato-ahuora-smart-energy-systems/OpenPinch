@@ -24,6 +24,15 @@ Breaking changes and new refusals
   and no cost change. A surplus too cold for an ORC and an unknown fluid still
   raise.
 
+- A call for many zones (``include_subzones=True``) or periods
+  (``target.all_periods``) keeps the heat pump, refrigerator and ORC targets that
+  it solved. One zone or period whose search failed ended the call and lost the
+  rest. One warning now names each of those with its reason, and the error is
+  raised only where nothing was answered. It says where: ``zone`` and
+  ``period_id`` of ``HPRTargetingError`` and ``OrcTargetingError``. A period
+  without an answer is not among the results of ``all_periods``, and the weighted
+  average leaves it out and says so.
+
 Changed results
 
 - The heat behind a turbine's power costs and emits what the same steam does for

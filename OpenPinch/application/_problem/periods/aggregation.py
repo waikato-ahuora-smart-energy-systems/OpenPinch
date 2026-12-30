@@ -221,14 +221,47 @@ def weighted_average_output(
     ordered_outputs = list(outputs)
     resolved_weights = _normalise_weights(weights, expected_len=len(ordered_outputs))
     grouped_targets = _aligned_target_groups(ordered_outputs, annual_op_time)
-    targets = [
-        _weighted_average_target(targets, resolved_weights)
-        for targets in grouped_targets
-    ]
+    if gaps := ordered_outputs[0]._periods_unanswered:
+        warnings.warn(
+            f"The weighted average leaves out period {', '.join(map(repr, gaps))}, "
+            "which has no answer.",
+            UserWarning,
+            stacklevel=2,
+        )
+    targets = []
+    for group in grouped_targets:
+        answered = [index for index, target in enumerate(group) if target is not None]
+        if len(answered) < len(group):
+            _warn_of_a_gap(group, ordered_outputs)
+            if not resolved_weights[answered].any():
+                continue
+        targets.append(
+            _weighted_average_target(
+                [group[index] for index in answered], resolved_weights[answered]
+            )
+        )
     return TargetOutput(
         name=ordered_outputs[0].name,
         period_id=WEIGHTED_AVERAGE_PERIOD_ID,
         targets=targets,
+    )
+
+
+def _warn_of_a_gap(
+    group: Sequence[TargetResults | None], outputs: Sequence[TargetOutput]
+) -> None:
+    """Say which periods a zone's year leaves out, its target having failed."""
+    row = next(target for target in group if target is not None)
+    gaps = [
+        repr(output.period_id)
+        for output, target in zip(outputs, group, strict=True)
+        if target is None
+    ]
+    warnings.warn(
+        f"{row.scope}: the weighted average of its {row.target_method} target "
+        f"leaves out period {', '.join(gaps)}, which has no answer.",
+        UserWarning,
+        stacklevel=2,
     )
 
 
@@ -299,7 +332,7 @@ def _fill_zero_load_hpr_rows(
         present = {_target_key(target) for target in output.targets}
         additions = []
         for key, template in templates.items():
-            if key in present:
+            if key in present or _is_unanswered(output, key):
                 continue
             base = next(
                 (
@@ -395,7 +428,9 @@ def _fill_shutdown_rows(outputs: Sequence[TargetOutput]) -> list[TargetOutput]:
     for output in outputs:
         present = {_target_key(target) for target in output.targets}
         missing = [
-            template for key, template in templates.items() if key not in present
+            template
+            for key, template in templates.items()
+            if key not in present and not _is_unanswered(output, key)
         ]
         if missing:
             period_idx = next((target.period_idx for target in output.targets), None)
@@ -556,39 +591,32 @@ def _is_number(value) -> bool:
 
 def _aligned_target_groups(
     outputs: Sequence[TargetOutput], annual_op_time: float
-) -> list[list[TargetResults]]:
+) -> list[list[TargetResults | None]]:
+    """Each target's rows over the periods, ``None`` in one where it failed."""
     if not outputs:
         raise ValueError("At least one period output is required.")
     outputs = _fill_shutdown_rows(_fill_zero_load_hpr_rows(outputs, annual_op_time))
 
-    first_targets = list(outputs[0].targets)
-    first_keys = [_target_key(target) for target in first_targets]
-    if len(set(first_keys)) != len(first_keys):
-        raise ValueError("Cannot aggregate duplicate target metadata and row types.")
-
-    groups: list[list[TargetResults]] = [[target] for target in first_targets]
-    expected_key_set = set(first_keys)
-    for output in outputs[1:]:
+    rows = []
+    for output in outputs:
         target_by_key = {_target_key(target): target for target in output.targets}
         if len(target_by_key) != len(output.targets):
             raise ValueError(
                 "Cannot aggregate duplicate target metadata and row types."
             )
-        if set(target_by_key) != expected_key_set:
-            missing = sorted(expected_key_set - set(target_by_key))
-            extra = sorted(set(target_by_key) - expected_key_set)
-            details = []
-            if missing:
-                details.append(f"missing {missing}")
-            if extra:
-                details.append(f"extra {extra}")
-            raise ValueError(
-                "Period outputs must contain identical target rows"
-                + (": " + "; ".join(details) if details else ".")
-            )
-        for index, key in enumerate(first_keys):
-            groups[index].append(target_by_key[key])
-    return groups
+        rows.append(target_by_key)
+    # The filling above leaves a period without a row only where it failed.
+    keys = dict.fromkeys(key for target_by_key in rows for key in target_by_key)
+    return [[target_by_key.get(key) for target_by_key in rows] for key in keys]
+
+
+def _is_unanswered(output: TargetOutput, key: tuple) -> bool:
+    """Whether the machine target of this row failed in the output's period."""
+    scope, _, _, method, _ = key
+    return scope in output._unanswered and method in (
+        _ORC_TARGET_METHOD,
+        *_HPR_TARGET_METHODS,
+    )
 
 
 def _target_key(target: TargetResults) -> tuple[str, str, str, str, str | None]:

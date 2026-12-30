@@ -20,6 +20,7 @@ from ....domain.targets import BaseTargetModel, base_settings
 from ....domain.value import Value
 from ....domain.zone import Zone
 from ..output.result_extraction import extract_results
+from .batch import Batch, answers_of_one_call
 from .dispatch import run_targeting_for_zone_and_subzones
 
 if TYPE_CHECKING:
@@ -377,26 +378,33 @@ def execute_targeting(
                 parent.targets.clear()
                 parent.graphs.clear()
             parent = parent.parent_zone
-    if include_subzones:
-        run_problem_targeting(
-            problem,
-            zone=zone,
-            direct_service_func=direct_service_func,
-            indirect_service_func=indirect_service_func,
-            options=runtime_options,
-            sid=sid,
-            extract_func=extract_func,
-        )
-    else:
-        with scratch_child_targets(zone):
-            if direct_service_func is not None:
-                direct_service_func(zone, runtime_options)
-            if indirect_service_func is not None:
-                indirect_service_func(zone, runtime_options)
-        attach_process_component_work_targets(problem, master, runtime_options)
-        problem._results = TargetOutput.model_validate(
-            extract_func(master, period_id=sid)
-        )
+    with answers_of_one_call() as answers:
+        batch = Batch(target_id, answers)
+        direct_service_func = batch.attempt(direct_service_func)
+        indirect_service_func = batch.attempt(indirect_service_func)
+        if include_subzones:
+            run_problem_targeting(
+                problem,
+                zone=zone,
+                direct_service_func=direct_service_func,
+                indirect_service_func=indirect_service_func,
+                options=runtime_options,
+                sid=sid,
+                extract_func=extract_func,
+            )
+        else:
+            with scratch_child_targets(zone):
+                if direct_service_func is not None:
+                    direct_service_func(zone, runtime_options)
+                if indirect_service_func is not None:
+                    indirect_service_func(zone, runtime_options)
+            attach_process_component_work_targets(problem, master, runtime_options)
+            problem._results = TargetOutput.model_validate(
+                extract_func(master, period_id=sid)
+            )
+        batch.settle()
+        if batch.unanswered:
+            problem._results._unanswered = batch.unanswered
     try:
         return zone.targets[target_id]
     except KeyError as exc:

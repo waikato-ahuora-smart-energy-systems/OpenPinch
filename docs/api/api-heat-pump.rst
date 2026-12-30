@@ -77,7 +77,10 @@ If the bounded search cannot produce a valid target, the method raises
 ``HPRTargetingError``. Its ``diagnostics`` value is an ``HPRFailureSummary``
 with the search budget, evaluated count, category totals, and a bounded set of
 representative failures. This typed outcome is distinct from dependency,
-configuration, programming, and service defects.
+configuration, programming, and service defects. ``zone`` and ``period_id`` say
+where it happened. A call for many zones (``include_subzones=True``) or periods
+(``target.all_periods``) keeps the targets that it solved and names the others in
+one warning; it raises only where nothing was answered.
 
 Independent period replay uses ``problem.target.all_periods``. Shared installed
 design optimization instead uses a scalar target method with

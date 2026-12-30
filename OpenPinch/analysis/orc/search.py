@@ -33,7 +33,14 @@ _NO_PAYBACK = 1000.0
 
 
 class OrcTargetingError(ValueError):
-    """No ORC can work on the surplus, or the search found no valid design."""
+    """No ORC can work on the surplus, or the search found no valid design.
+
+    ``zone`` (its address) and ``period_id`` say where, once a call for a
+    target has raised it.
+    """
+
+    zone: str | None = None
+    period_id: str | None = None
 
 
 class OrcDoesNotPay(OrcTargetingError):
