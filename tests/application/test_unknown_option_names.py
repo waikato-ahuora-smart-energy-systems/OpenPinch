@@ -36,6 +36,12 @@ def test_an_unknown_argument_of_a_design_step_names_the_step(method):
         getattr(levels_problem().design, method)(banana=1)
 
 
+def test_a_call_with_the_removed_boiler_efficiency_says_what_holds_instead():
+    # Row S6.1: the message asked "Did you mean POWER_ELE_PRICE?".
+    with pytest.raises(ValueError, match="no longer an option.*steam's own price"):
+        levels_problem().target.cogeneration(options={"POWER_BOILER_EFFICIENCY": 0.9})
+
+
 # Every method that takes ``options=``, with what else it needs.
 CALLS = {
     "target.direct_heat_integration": ((), {}),

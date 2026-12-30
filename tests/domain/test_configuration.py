@@ -197,6 +197,18 @@ def test_configuration_rejects_removed_condensate_alias():
         Configuration(options={"HP_CONDESATE": True})
 
 
+def test_a_stored_case_with_the_removed_boiler_efficiency_still_loads():
+    # Row S6.1 (the user, 30 December 2026): the option is gone, and a case
+    # stored with it loads, with a warning that says what holds instead.
+    with pytest.warns(UserWarning, match="POWER_BOILER_EFFICIENCY.*steam's own price"):
+        cfg = Configuration(
+            options={"POWER_BOILER_EFFICIENCY": 0.85, "POWER_ELE_PRICE": 120.0}
+        )
+
+    assert cfg.power.ele_price == 120.0
+    assert not hasattr(cfg.power, "boiler_efficiency")
+
+
 def test_configuration_option_status_classifies_runtime_roles():
     assert configuration_option_status("THERMAL_DT_CONT").runtime_status == "supported"
     assert (

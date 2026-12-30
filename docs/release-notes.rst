@@ -16,9 +16,18 @@ Breaking changes and new refusals
   ``None`` is left out. A design with ``heat_pump=`` refuses a wrong option, or
   a cycle it does not know, before it designs anything; a site took one for a
   machine size without a network, and returned a design with no machine.
+- ``POWER_BOILER_EFFICIENCY`` is removed. A case stored with it still loads, with
+  a warning, and leaves it out; a call given it is refused.
 
 Changed results
 
+- The heat behind a turbine's power costs and emits what the same steam does for
+  a process. It was divided by ``POWER_BOILER_EFFICIENCY`` (0.85), so one kWh of
+  a main cost a turbine 17.6 % more, although a price of a hot utility is one of
+  heat delivered and pays for the boiler already. ``power_value_change`` is
+  higher: 187.3 kW of work from steam at 20 $/MWh is charged 31,085 $/y for
+  36,570, and the turbine of the packaged ``pulp_mill`` earns 8.12 million $/y for
+  7.51.
 - The dt_cont multiplier scales the approach of a machine, ``HPR_DT_CONT``,
   ``HPR_DT_ENV_CONT`` and ``ORC_DT_CONT``, as it scales every stream's
   contribution, in a target, a design, a retrofit and the case

@@ -302,5 +302,4 @@ Power and Cogeneration
    "``POWER_ETA_MECH``","number","``1.0``","","> 0","Mechanical efficiency applied to turbine work. A fraction: a value above 1 is taken as 1 with a warning."
    "``POWER_HIGH_P_COND_FLASH_ENABLED``","boolean","``False``","","","Let condensate from higher-pressure steam levels flash at lower levels, reducing the steam they need."
    "``POWER_ELE_PRICE``","number","``100.0``","$/MWh",">= 0","Value of the shaft power a steam turbine generates, credited with its carbon at COSTING_ELE_EMISSION_FACTOR."
-   "``POWER_BOILER_EFFICIENCY``","number","``0.85``","","> 0 to 1","Efficiency of the boiler that raises a turbine's extra steam: the turbine's shaft work over this is the extra fuel, charged at the price and factor of the hottest steam the turbine feeds."
 

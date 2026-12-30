@@ -11,6 +11,7 @@ from typing import Any, Mapping
 
 from ...domain.configuration_fields import (
     CONFIG_FIELD_SPECS,
+    REMOVED_OPTIONS,
     STEAM_PRICE_OPTION_KEYS,
     USER_CONFIG_FIELD_SPECS,
     validate_internal_configuration_options,
@@ -121,6 +122,8 @@ def split_runtime_and_configuration_options(
             )
         elif key in RUNTIME_OPTION_KEYS:
             runtime[key] = value
+        elif key in REMOVED_OPTIONS:
+            raise ValueError(f"{key} is no longer an option: {REMOVED_OPTIONS[key]}.")
         else:
             names = {
                 name.upper(): name

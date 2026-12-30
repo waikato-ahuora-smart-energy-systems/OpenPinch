@@ -806,7 +806,6 @@ def test_steam_at_its_power_costs_what_a_cogeneration_target_leaves_of_it():
         [_stream("C", 20.0, 150.0, 1e9)],
         [_utility("Steam", "Hot", 180.0, 179.9, 40.0), _WATER],
         POWER_TURBINE_WORK_ENABLED=True,
-        POWER_BOILER_EFFICIENCY=1.0,
     )
 
     base = problem.target.direct_heat_integration()

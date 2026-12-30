@@ -419,7 +419,7 @@ NOTEBOOK_FIGURES: dict[str, tuple[tuple[str, str, float], ...]] = {
     "12_cogeneration.ipynb": (
         ("180 MW", "base.hot_utility_target / 1000", 0.005),
         ("14.0 MW", "default.work_target / 1000", 0.005),
-        ("$7.5 million/y", "default.power_value_change.value / 1e6", 0.01),
+        ("$8.1 million/y", "default.power_value_change.value / 1e6", 0.01),
         ("13.2 MW", "models['Sun-Smith'].work_target / 1000", 0.005),
         ("16.0 MW", "models['Varbanov large'].work_target / 1000", 0.005),
     ),
@@ -563,7 +563,7 @@ NOTEBOOK_FIGURES: dict[str, tuple[tuple[str, str, float], ...]] = {
             0.1,
         ),
         (
-            "$35/MWh",
+            "$30/MWh",
             "break_even['turbine ($/MWh)']",
             0.02,
         ),

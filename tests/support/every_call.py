@@ -341,7 +341,7 @@ def _own_gaps(zone, one, i: int, utilities: float) -> list[str]:
         )
         steam = list(one.hot_utilities)[turbine.stages[0].source_index].name
         (fuel,) = (_at(u.price, i) for u in zone.hot_utilities if u.name == steam)
-        worth = work * (power.ele_price - fuel / power.boiler_efficiency)
+        worth = work * (power.ele_price - fuel)
         pairs.append(("turbine's work", work, own("work_target")))
         pairs.append(
             ("turbine's worth", worth * hours / 1000.0, own("power_value_change"))
