@@ -561,8 +561,10 @@ shared design
 (``options={"HPR_MULTIPERIOD_OPTIMIZATION_ENABLED": True}``), whose streams
 it writes with a value per period; any other target there holds one
 period's streams and is refused. Electricity and the compressor are not
-in the new case: its targets and any network designed on it price the
-exchangers and the utilities only.
+in the new case: its targets price the exchangers, the utilities and the heat
+a refrigerator rejects to outside air, and a network designed on it the
+exchangers and the utilities only. ``heat_pump=`` on the original problem
+gives a network with the machine's whole bill.
 
 The three HPR shortcuts accept a current, local, unmodified scalar HPR result;
 strings, whole result collections and other target kinds are unsupported.

@@ -25,7 +25,7 @@ from OpenPinch.application.workflows.heat_pump_design import (
     heat_pump_design_view,
     with_heat_pumps,
 )
-from OpenPinch.domain.enums import HeatExchangerKind
+from OpenPinch.domain.enums import HeatExchangerKind, TargetType
 from OpenPinch.domain.heat_exchanger_network import (
     HeatExchangerNetwork,
     NetworkHeatPump,
@@ -251,6 +251,52 @@ def test_the_machines_own_case_books_its_heat_to_air_within_the_limits(limit):
     assert own.utility_cost == pytest.approx(
         13.0 + 0.008 * limit + 0.1 * (944.0 - limit)
     )
+
+
+@pytest.mark.parametrize(
+    ("sites", "charged"),
+    [
+        ({"P": (), "Q": ()}, 111.6),
+        ({"S": ("P", "Q"), "L": ()}, 111.6 + 19.0),
+        ({"S": ("P",), "L": (), "M": ()}, 19.0 + 111.6),
+        ({"S": ("P", "Q"), "T": ("R",)}, 111.6 + 19.0),
+    ],
+    ids=["a site", "a site and a process", "a site and two processes", "sites"],
+)
+def test_a_sites_processes_book_their_heat_to_air_under_one_limit(sites, charged):
+    # Each process sends 719 kW to air and 225 kW to its own cooling water, of
+    # 800 kW. Two that share the limit have 350 kW of room between them, at 8
+    # $/MWh, and 1088 kW go beyond it, at 100: 111.6 $/h. One alone has 575:
+    # 19.0 $/h. The site charged that for each (recheck of S5, 2026-12-31).
+    # A child site has a limit of its own.
+    source = _with_refrigerator(
+        _problem(_cold("CW", 20.0, 25.0, 8.0, 800.0))
+    ).to_problem_json()
+    zones = [f"{s}/{p}" if p else s for s, own in sites.items() for p in own or ("",)]
+    source["streams"] = [
+        stream | {"zone": zone} for zone in zones for stream in source["streams"]
+    ]
+    source["zone_tree"] = {
+        "name": "Works",
+        "type": "Region" if any(sites.values()) else "Site",
+        "children": [
+            {
+                "name": name,
+                "type": "Site" if own else "Process Zone",
+                "children": [{"name": p, "type": "Process Zone"} for p in own],
+            }
+            for name, own in sites.items()
+        ],
+    }
+    problem = PinchProblem(source, project_name="Works")
+
+    total_site = problem.target.indirect_heat_integration()
+
+    aggregate = problem._require_prepared_root_zone().targets[TargetType.SA.value]
+    utilities = len(zones) * (0.040 * 325.0 + 0.008 * 225.0)
+    for target in (aggregate, total_site):
+        assert target.rejected_heat_cost == pytest.approx(charged)
+        assert target.utility_cost == pytest.approx(utilities + charged)
 
 
 def test_a_machines_heat_to_air_counts_in_the_need_that_prices_the_brine():

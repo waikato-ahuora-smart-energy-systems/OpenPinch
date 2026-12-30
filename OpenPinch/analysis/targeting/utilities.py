@@ -220,17 +220,22 @@ def outside_air_duty(zone, idx: int, side: str = "hot") -> float:
     )
 
 
-def rejected_heat_charges(zone, idx: int) -> tuple[float, float]:
+def rejected_heat_charges(
+    zone, idx: int, *, of=None, carried=None
+) -> tuple[float, float]:
     """What the heat that machines on the streams of ``zone`` reject to
     outside air costs in a period ($/h, its carbon priced in) and emits
     (t/y): it leaves at the case's ambient coolers beside what they carry
     (``AmbientRates``), as the machine's own target books it. No utility
-    carries it."""
-    heat = outside_air_duty(zone, idx, "cold")
+    carries it. A site pays for the zones ``of``, together under its one
+    limit, beside what its coolers have ``carried`` (kW, by key)."""
+    zones = (zone,) if of is None else of
+    heat = sum(outside_air_duty(one, idx, "cold") for one in zones)
     if heat <= 0.0:
         return 0.0, 0.0
     costing = zone.config.costing
-    carried = {key: _duty(u, idx) for key, u in zone.cold_utilities.items()}
+    if carried is None:
+        carried = {key: _duty(u, idx) for key, u in zone.cold_utilities.items()}
     rates = _rates_in(zone.cold_utilities, zone.config, idx)
     price, factor = rates.rate(heat, carried)
     return (

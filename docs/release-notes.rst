@@ -300,7 +300,10 @@ Heat exchanger networks
   heat beyond the limits, as the target books it: with 800 kW of water at
   8 $/MWh, a refrigerator that rejects 719 kW beside 169 kW of the network's own
   costs 363,530 $/y with its network, 617,746 without it. The design, a rating,
-  a duty optimisation and a retrofit all charge it so.
+  a duty optimisation and a retrofit all charge it so. In a Subzone Aggregate or
+  Total Site target the processes of a site book this heat together under its one
+  limit: two that send 1,198 kW to air beside 400 kW of their own on 900 kW of
+  water pay 72.83 $/h for it, as their pooled direct target does.
 - A network is designed around the machine its target finds. The design priced
   that target's heat and cooling at one average a side; it now bills each level
   at its own price, as ``problem.target`` does. Changed results where a case
