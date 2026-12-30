@@ -13,6 +13,7 @@ from typing import Any
 
 import numpy as np
 
+from ...analysis.economics import simple_payback
 from ...analysis.heat_exchanger_networks.costing import rejected_heat_on
 from ...analysis.heat_exchanger_networks.errors import WorkflowContractError
 from ...analysis.heat_exchanger_networks.heat_pump_cost import (
@@ -1201,7 +1202,9 @@ def network_objective(
         return operating
     if objective == "least_work":
         return float(record.work) / duty
-    return record.installed_capital_cost / (float(baseline_operating) - operating)
+    return simple_payback(
+        record.installed_capital_cost, float(baseline_operating) - operating
+    )
 
 
 def _ranked_on(objective: str, network, value: float | None):

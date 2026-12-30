@@ -18,6 +18,7 @@ import numpy as np
 
 from ....contracts.hpr import HPREvaluationMode
 from ....domain.value import Value
+from ...economics import simple_payback
 from ..common.bundles import (
     ZERO_USEFUL_DUTY_REASON,
     HeatPumpTargetInputs,
@@ -365,9 +366,7 @@ def _payback_year(
         ]
     )
     saving = float(np.sum(weights * savings) / (np.sum(weights) + float(idle_weight)))
-    if saving <= 0.0:
-        return float("inf")
-    return float(weighted.hpr_capital_cost.to("$").value) / saving
+    return simple_payback(weighted.hpr_capital_cost.to("$").value, saving)
 
 
 def _costed(results) -> bool:

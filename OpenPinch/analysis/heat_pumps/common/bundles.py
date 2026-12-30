@@ -347,6 +347,9 @@ class HPRThermoArtifacts(BaseModel):
     debug_figure: Any = None
 
 
+# Years: a design that never pays back only for its penalty is ranked from here
+# up, by how far the penalty is above its saving, and is no target.
+LONGEST_PAYBACK = 1e3
 ZERO_USEFUL_DUTY_REASON = "Candidate delivers zero useful duty (no heat pump)."
 INFEASIBLE_REFRIGERATION_REASON = (
     "Refrigeration candidate carries a feasibility penalty, such as unserved cooling."
@@ -606,6 +609,7 @@ __all__ = [
     "HPRParsedState",
     "HPRThermoArtifacts",
     "HPRBackendResult",
+    "LONGEST_PAYBACK",
     "ZERO_USEFUL_DUTY_REASON",
     "INFEASIBLE_REFRIGERATION_REASON",
     "AIR_ON_BOTH_SIDES_REASON",

@@ -30,7 +30,7 @@ from ....contracts.synthesis.retrofit import (
 )
 from ....domain.enums import HeatExchangerKind
 from ....domain.heat_exchanger_network import HeatExchangerNetwork
-from ...economics import compute_capital_recovery_factor
+from ...economics import compute_capital_recovery_factor, simple_payback
 from ...machine_approach import machine_multiplier, scaled_approaches
 from ...parallelism import supported_workers
 from ..context import ensure_target_results
@@ -1675,7 +1675,9 @@ class _Evaluator:
                 capital_cost=capital,
                 annualised_capital_cost=annualised,
                 net_annual_benefit=savings - annualised,
-                payback_years=capital / savings if savings > 0.0 else None,
+                payback_years=(
+                    simple_payback(capital, savings) if savings > 0.0 else None
+                ),
             )
             added = {i: float(r.added_area) for i, r in results.items()}
             return _Evaluated(

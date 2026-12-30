@@ -5,6 +5,7 @@ Deterministic engineering calculations that sit between the domain model (`OpenP
 
 ## Interface
 - `compute_capital_recovery_factor`, `compute_capital_cost`, `compute_annual_capital_cost`, `compute_annual_energy_cost` (`economics.py`): annualisation and cost correlations; `compute_capital_recovery_factor` returns a plain `float` (1/y) and the other three return `Value` objects with `$` or `$/y`.
+- `simple_payback(capital, saving)` (`economics.py`): the years capital takes to come back from an annual saving, any penalty already off it; infinite where nothing is left. Every heat pump, network and retrofit payback uses it.
 - `compute_LMTD_from_dts`, `compute_LMTD_from_ts` (`heat_transfer.py`): counterflow log-mean temperature difference.
 - `log_mean_temperature_difference`, `chen_lmtd` (`heat_transfer.py`): the exact log mean of one exchanger's two end approaches, and Chen's (1987) approximation, which builds the same expression from numbers or solver terms. The heat exchanger network models, verification and reporting use these two, not copies of their own.
 - `HX_Eff`, `HX_NTU`, `CalcAreaUE`, `MultiPassEff`, `MultiPassNTU`, `CrossflowUnmixedEff1`, `CrossflowUnmixedEff2`, `HX_NTU_Numerical`, `eNTU_slope_Numerical`, `Coth` (`heat_transfer.py`): effectiveness-NTU relations for the `HeatExchangerTypes` arrangements.

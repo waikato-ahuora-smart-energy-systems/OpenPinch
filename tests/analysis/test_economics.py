@@ -148,3 +148,16 @@ def test_a_utilitys_effective_price_adds_its_carbon_cost():
     assert effective_price(100.0, 0.2, 50.0) == 110.0
     assert effective_price(73.1, 0.0, 50.0) == 73.1
     assert effective_price(73.1, 0.2, 0.0) == 73.1
+
+
+def test_a_payback_is_the_same_for_a_period_and_for_its_two_equal_halves():
+    # One period's payback added its penalty as years, and a shared machine's
+    # took it off the saving, so one year split in two halves paid back
+    # otherwise (C-13). Both are the capital over what the penalty leaves.
+    from OpenPinch.analysis.economics import simple_payback
+
+    halves = [(600.0 - 100.0), (600.0 - 100.0)]
+
+    assert simple_payback(5000.0, 600.0 - 100.0) == 10.0
+    assert simple_payback(5000.0, sum(halves) / 2.0) == 10.0
+    assert simple_payback(5000.0, 100.0 - 100.0) == math.inf

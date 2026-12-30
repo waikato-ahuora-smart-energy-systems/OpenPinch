@@ -396,19 +396,19 @@ def test_real_tespy_target_is_ranked_against_no_heat_pump_on_a_tight_budget() ->
     # Changed in review row R1.1/R1.5 (finding 20): this target was asserted
     # to succeed, and it returned R245fa at 209,415 $/y against 207,500 $/y
     # with no heat pump, as the machine off was never ranked. Ranked against
-    # it, R245fa on basic_pinch is no heat pump.
-    from OpenPinch.contracts.hpr import HPRTargetingError
+    # it, R245fa on basic_pinch is no heat pump: the target is the case
+    # without a machine, with that reason (S7.3).
+    target = PinchProblem("basic_pinch.json").target.vapour_compression_heat_pump(
+        simulation_backend="tespy",
+        condensers=1,
+        evaporators=1,
+        refrigerants=["R245fa"],
+        maximum_restarts=1,
+        maximum_iterations=20,
+        maximum_evaluations=50,
+    )
 
-    with pytest.raises(HPRTargetingError, match="improves on the baseline"):
-        PinchProblem("basic_pinch.json").target.vapour_compression_heat_pump(
-            simulation_backend="tespy",
-            condensers=1,
-            evaporators=1,
-            refrigerants=["R245fa"],
-            maximum_restarts=1,
-            maximum_iterations=20,
-            maximum_evaluations=50,
-        )
+    assert "improves on the baseline" in str(target.no_machine_reason)
 
 
 def test_real_tespy_target_stays_below_the_critical_margin_on_a_tight_budget(
@@ -417,8 +417,6 @@ def test_real_tespy_target_stays_below_the_critical_margin_on_a_tight_budget(
     # R245fa's critical temperature is 153.86 C, so the ceiling is 151.86 C.
     # Changed in review row R1.5: the target is no heat pump (above), so
     # every candidate the search asks TESPy for is held to the ceiling.
-    from OpenPinch.contracts.hpr import HPRTargetingError
-
     asked = []
     evaluate = HprTargetEvaluatorCoordinator.evaluate
 
@@ -428,17 +426,17 @@ def test_real_tespy_target_stays_below_the_critical_margin_on_a_tight_budget(
 
     monkeypatch.setattr(HprTargetEvaluatorCoordinator, "evaluate", recording)
 
-    with pytest.raises(HPRTargetingError):
-        PinchProblem("basic_pinch.json").target.vapour_compression_heat_pump(
-            simulation_backend="tespy",
-            condensers=1,
-            evaporators=1,
-            refrigerants=["R245fa"],
-            maximum_restarts=1,
-            maximum_iterations=20,
-            maximum_evaluations=50,
-        )
+    target = PinchProblem("basic_pinch.json").target.vapour_compression_heat_pump(
+        simulation_backend="tespy",
+        condensers=1,
+        evaporators=1,
+        refrigerants=["R245fa"],
+        maximum_restarts=1,
+        maximum_iterations=20,
+        maximum_evaluations=50,
+    )
 
+    assert target.no_machine_reason
     assert asked
     assert max(asked) <= 151.86 + 0.01
 

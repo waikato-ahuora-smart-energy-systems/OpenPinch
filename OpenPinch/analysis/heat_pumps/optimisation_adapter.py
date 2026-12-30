@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from copy import deepcopy
+from copy import copy, deepcopy
 from dataclasses import dataclass, replace
 from dataclasses import field as dataclass_field
 from inspect import Parameter, signature
@@ -48,6 +48,7 @@ from .common.bundles import (
     AIR_ON_BOTH_SIDES_REASON,
     INFEASIBLE_HEAT_PUMP_REASON,
     INFEASIBLE_REFRIGERATION_REASON,
+    LONGEST_PAYBACK,
     ZERO_USEFUL_DUTY_REASON,
     HeatPumpTargetInputs,
     HeatPumpTargetOutputs,
@@ -396,6 +397,23 @@ def reject_penalised_design(
             # A Carnot design keeps its other penalties, but one short of a
             # fixed load is no target (Codex review of #762).
             return _short_of_fixed_load(result, args)
+        if (
+            not getattr(args, "is_heat_pumping", True)
+            and getattr(args, "objective", "auto") in ("least_work", "payback")
+            and _unserved_cooling(result, args)
+        ):
+            # These two compare designs of the same service, so one that
+            # leaves the cold cooling is none, however short its payback. The
+            # warm cooling that water can take may be left (2026-11-27).
+            return _refused_refrigerator(result, args)
+        if (
+            getattr(args, "objective", "auto") == "payback"
+            and float(result.obj) >= LONGEST_PAYBACK
+            and float(result.feasibility_penalty)
+            > PENALTY_TOLERANCE * float(result.obj)
+        ):
+            # Its penalty takes the whole saving: it never pays back.
+            return penalised_failure(result, args)
         return _reject_idle_carnot_design(result, args)
     allowed = PENALTY_TOLERANCE * abs(float(result.obj))
     penalty = float(result.feasibility_penalty)
@@ -408,11 +426,46 @@ def reject_penalised_design(
             penalty /= duty
     if penalty <= allowed:
         return result
+    return penalised_failure(result, args)
+
+
+def penalised_failure(
+    result: HPRBackendResult, args: HeatPumpTargetInputs
+) -> HPRBackendResult:
+    """The failure of a design its penalty refuses, saying how much of a load
+    it must serve it leaves."""
     if not getattr(args, "is_heat_pumping", True):
-        return HPRBackendResult.failure(reason=INFEASIBLE_REFRIGERATION_REASON)
+        return _refused_refrigerator(result, args)
     if fixes_heating_load(args):
         return _short_of_fixed_load(result, args)
     return HPRBackendResult.failure(reason=INFEASIBLE_HEAT_PUMP_REASON)
+
+
+def _unserved_cooling(result: HPRBackendResult, args) -> float:
+    """The cooling (kW) a refrigerator leaves that neither air nor cooling
+    water can take, beyond what the rest of the cooling needs on its own;
+    0.0 within the penalty's tolerance of the targeted duty."""
+    allowance = float(getattr(args, "refrigeration_allowance", None) or 0.0)
+    left = float(result.Q_refrigeration) - allowance
+    return left if left > PENALTY_TOLERANCE * float(args.Q_hpr_target) else 0.0
+
+
+def _refused_refrigerator(
+    result: HPRBackendResult, args: HeatPumpTargetInputs
+) -> HPRBackendResult:
+    """The failure of a refrigerator outside its limits, saying how much
+    cooling it leaves that only it can serve."""
+    left = _unserved_cooling(result, args)
+    reason = INFEASIBLE_REFRIGERATION_REASON
+    if left:
+        reason += (
+            f" It leaves {_kw(left)} kW of cooling that neither air nor cooling "
+            "water can take."
+        )
+    # Kept for the search's failure message (_enforced_duty_shortfall).
+    return HPRBackendResult.failure(reason=reason).with_updates(
+        Q_refrigeration=result.Q_refrigeration
+    )
 
 
 def _over_capital_budget(result: HPRBackendResult, args: HeatPumpTargetInputs) -> str:
@@ -708,7 +761,23 @@ def _enforced_duty_shortfall(
     stage, failures: Sequence[tuple[int, HPRBackendResult]]
 ) -> str:
     """The most heating any design served, when the load was fixed and
-    designs fell short of it (their rejections keep ``Q_ext_heat``)."""
+    designs fell short of it (their rejections keep ``Q_ext_heat``); for a
+    refrigerator, the least cooling any left that only it can serve."""
+    if not getattr(stage, "is_heat_pumping", True):
+        left = [
+            _unserved_cooling(result, stage)
+            for _index, result in failures
+            if str(result.failure_reason or "").startswith(
+                INFEASIBLE_REFRIGERATION_REASON
+            )
+        ]
+        if not left or not min(left):
+            return ""
+        return (
+            " A refrigerator must serve all the cooling that neither air nor "
+            "cooling water can take: the least any design leaves is "
+            f"{_kw(min(left))} kW."
+        )
     if not fixes_heating_load(stage):
         return ""
     served = [
@@ -861,6 +930,27 @@ def run_hpr_candidate_search(
             or np.any(point > bound_array[:, 1])
         ):
             raise ValueError("HPR initial points must be finite and within bounds.")
+    if (
+        "Carnot" in str(args.hpr_type)
+        and getattr(args, "objective", "auto") == "payback"
+    ):
+        # Few designs serve a fixed load within their limits, and the search
+        # for the least work finds one easily; payback has many shallow
+        # basins. That design is one more start (C-13).
+        least_work = copy(args)
+        least_work.objective = "least_work"
+        serving = run_hpr_candidate_search(
+            objective=objective,
+            initial_points=starts,
+            bounds=bounds,
+            args=least_work,
+            optimiser=optimiser,
+            revive=revive,
+            refine=refine,
+        )
+        if serving:
+            best = min(serving, key=lambda candidate: candidate.objective)
+            starts = (*starts, best.point)
     cached_scalar = _CachedHPRScalarObjective(objective=objective, args=args)
 
     warm_start_candidates = []

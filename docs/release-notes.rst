@@ -52,6 +52,16 @@ Changed results
   because the zone's utility row held 0 kW; with one unit operation around the
   same streams it worked. That base row of such a call now holds the zone's own
   utilities. Total Site calls still give such a zone no utility row.
+- Under ``HPR_OBJECTIVE`` ``"payback"`` the penalty for load a design leaves
+  comes off its annual saving, as a shared machine's already did; it was added
+  as years at the service life. A Carnot refrigerator under ``"payback"`` or
+  ``"least_work"`` that leaves cooling which neither air nor cooling water can
+  take is refused, with how much. A cold room of 280 kW beside 900 kW of warm
+  cooling was left whole on brine at 2.5 years; it is served, at 8.7 years.
+  The Carnot search under ``"payback"`` also starts from the least-work design,
+  and finds a heat pump of one level each side for the whole load of
+  ``basic_pinch`` (42.4 years)
+  where it found none.
 - ``direct_heat_integration``, ``heat_exchanger_area_and_cost`` and
   ``energy_transfer`` answer on a region and a community with
   ``include_subzones=True``, with a row for every zone. They raised

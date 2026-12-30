@@ -20,7 +20,9 @@ from functools import wraps
 
 import numpy as np
 
+from ...economics import simple_payback
 from ..common.bundles import (
+    LONGEST_PAYBACK,
     HeatPumpTargetInputs,
     HPRBackendResult,
     MultiPeriodHPRTargetInputs,
@@ -142,8 +144,8 @@ _UNWORKABLE = 1e3
 # gap (``carnot_shortfall``) its operation leaves, at most this when it fits.
 _GAP_PENALTY = 10.0
 _FIT_TOLERANCE = 1e-6
-# A payback this long (years), or none, is no payback; its descent's scale.
-_LONGEST_PAYBACK = 1e3
+# The scale of a payback's descent: ``LONGEST_PAYBACK`` years, or none, is no
+# payback.
 _PAYBACK_SCALE = 1e2
 
 
@@ -598,8 +600,8 @@ def design_and_operate_carnot(
             )
         saving = float(np.sum(weights * (np.asarray(baselines) - costs))) / year_weight
         if saving <= 0.0:
-            return _LONGEST_PAYBACK * (1.0 - saving / max(sum(baselines), 1.0))
-        return min(capital / saving, _LONGEST_PAYBACK)
+            return LONGEST_PAYBACK * (1.0 - saving / max(sum(baselines), 1.0))
+        return min(simple_payback(capital, saving), LONGEST_PAYBACK)
 
     def descend(operated: Sequence[HPRBackendResult]):
         """The machine and operations of a cheaper year, from ``operated``

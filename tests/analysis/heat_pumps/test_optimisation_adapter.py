@@ -1002,6 +1002,45 @@ def test_a_carnot_payback_is_reported_less_its_penalty_in_years():
     assert adapter.reported_objective(design, args).obj == pytest.approx(4.0)
 
 
+def test_a_carnot_payback_search_starts_from_the_least_work_design_too():
+    # Payback has many shallow basins, and few designs serve a refrigerator's
+    # cold load within its limits. The least-work design is one of them and is
+    # found easily, so the payback search starts from it as well (C-13).
+    def objective(point, args, debug=False):
+        away = abs(point[0] - 0.7321)
+        if args.objective == "least_work":
+            return _result(away**2)
+        return _result(1.0 if away < 1e-3 else 5.0)
+
+    candidates = adapter.run_hpr_candidate_search(
+        objective=objective,
+        initial_points=[[0.1]],
+        bounds=[(0.0, 1.0)],
+        args=_base_args(
+            hpr_type=HeatPumpAndRefrigerationCycle.CascadeCarnot.value,
+            objective="payback",
+            max_multi_start=1,
+        ),
+    )
+
+    assert min(candidate.objective for candidate in candidates) == 1.0
+
+
+def test_a_carnot_design_whose_penalty_takes_its_whole_saving_never_pays_back():
+    # It serves its load, but nothing of the saving is left after another
+    # penalty: reported without it, it paid back in 10 years.
+    args = _base_args(
+        hpr_type=HeatPumpAndRefrigerationCycle.CascadeCarnot.value,
+        objective="payback",
+        Q_hpr_target=200.0,
+    )
+    design = _result(1200.0).with_updates(
+        feasibility_penalty=1190.0, Q_cond=np.array([200.0]), Q_evap=np.array([150.0])
+    )
+
+    assert not adapter.reject_penalised_design(design, args).success
+
+
 def test_a_capital_priced_carnot_target_reports_its_cost_less_its_penalty():
     # Under "total_annualised_cost" a Carnot objective and its penalty are
     # both in $/y, so the reported cost drops the penalty itself, not the

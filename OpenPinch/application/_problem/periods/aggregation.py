@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from ....analysis.economics import effective_price
+from ....analysis.economics import effective_price, simple_payback
 from ....contracts.output import TargetOutput
 from ....contracts.report_metrics import AggregationPolicy, metric_specifications
 from ....contracts.report_units import split_report_value
@@ -1130,7 +1130,7 @@ def _per_period_year_objective(
             return None
         # Report values are finite (decided 2026-12-05): a year that saves
         # nothing has no payback to report.
-        return capital / saving if saving > 0.0 else None
+        return simple_payback(capital, saving) if saving > 0.0 else None
     if objective in ("operating_cost", "least_work"):
         duty = obj = 0.0
         for target, weight in zip(targets, np.asarray(weights, dtype=float)):
