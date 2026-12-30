@@ -536,13 +536,23 @@ def design_with_heat_pump(
         elif site:
             loads = [{"fraction": fraction} for fraction in _UTILITY_LOADS]
         else:
-            loads = [
-                {"fraction": fraction}
-                for fraction in _load_fractions(
-                    _scaled(problem, multiplier),
-                    refrigeration=request.get("duty") == "refrigeration",
+            try:
+                loads = [
+                    {"fraction": fraction}
+                    for fraction in _load_fractions(
+                        _scaled(problem, multiplier),
+                        refrigeration=request.get("duty") == "refrigeration",
+                    )
+                ]
+            except ValueError as error:
+                # Nothing for the machine to serve at this multiplier.
+                warnings.warn(
+                    f"No heat pump network at dt_cont multiplier {multiplier:g}: "
+                    f"{error}",
+                    UserWarning,
+                    stacklevel=2,
                 )
-            ]
+                continue
         for load in loads:
             for approach in approaches:
                 if _past_deadline():

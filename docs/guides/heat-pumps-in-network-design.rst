@@ -515,7 +515,8 @@ checked by solving the moved site network's duties again, priced by the
 site balance, and the site is evolved once, from the point the loop keeps.
 
 A multiplier and size at which no heat pump target is found, or no network
-is designed around its streams, is left out with a warning. ``record=`` is
+is designed around its streams, is left out with a warning, and so is a
+multiplier at which the process needs none of what the machine gives. ``record=`` is
 not available with ``heat_pump=``.
 
 On a problem with several periods the heat pump is solved as one machine
