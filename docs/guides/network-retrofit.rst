@@ -314,7 +314,10 @@ Heat pumps
    electricity in it, and ``result.selected`` is the design that costs least
    to run, whatever its capital. Under ``"payback"`` and ``"least_work"`` a
    step keeps the design best on that, and ``result.selected`` is still the
-   one of them with the best net annual benefit. Under these three a step
+   one of them with the best net annual benefit, which can be one that pays
+   back later or has no heat pump. ``dominated`` goes by net annual benefit
+   under every objective, so under ``"operating_cost"`` the selected design can
+   be marked: do not drop marked rows there. Under these three a step
    lists the plain search's design too, after the one it keeps, where that is
    another, and ``steps`` in ``result.frame()`` says which step each is of.
 

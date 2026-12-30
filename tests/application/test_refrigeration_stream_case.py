@@ -9,6 +9,8 @@ machine's ambient sink (row 10.7).
 
 from __future__ import annotations
 
+import warnings
+
 import pytest
 
 from OpenPinch import PinchProblem
@@ -125,6 +127,16 @@ def test_a_design_case_can_hold_a_refrigerator():
         if record.get("heat_pump")
     ]
     assert {mark["duty"] for mark in marks} == {"refrigeration"}
+
+
+def test_a_design_case_raises_no_warning_about_the_targets_it_reads():
+    # The cooling its evaporator serves is read at the copy's own settings, not
+    # the heat pump call's, which must not unsettle the machine's target there.
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        _refrigerator_design_case()
+
+    assert not [w for w in caught if "changed the target" in str(w.message)]
 
 
 def test_a_refrigerator_is_recorded_at_the_utility_bill_of_its_target():

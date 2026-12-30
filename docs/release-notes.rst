@@ -309,7 +309,19 @@ Heat exchanger networks
   (182.2 kW and 60.93 before), and the network costs 491,249 $/y with it where
   the design kept none at 543,311. A refrigerator shared by the two periods of
   the dairy case is billed 62.27 $/h (75.97 before). A
-  ``COSTING_HPR_PRICE_RATIO_*`` you set still prices its side.
+  ``COSTING_HPR_PRICE_RATIO_*`` you set still prices its side. The machine that
+  is best by its target need not be best in a network, so a design at one
+  multiplier can end dearer: 3 of the reviewed cases at 1.0 did, by 1.2 to
+  2.3 %. More ``dt_cont_multipliers``, or a larger ``width`` and ``depth``, can
+  win that back.
+- A heat pump's evaporators take exactly the cooling that its size stands for. A
+  load rounded to six digits, or the search, left them a trace off it, and no
+  solver finds a network for 400.0004 kW of cooling on a stream of 400: the
+  evolution of the design was skipped, a rating refused the design's own
+  network, and a refrigerator idle in one of two periods got none. Changed
+  results: 11 of 104 reviewed designs are 0.003 to 12.7 % cheaper (one with an
+  ammonia refrigerator costs 392,449 $/y, 429,255 before), one is 0.015 %
+  dearer.
 - A network shows the load its heat pump was asked for beside the one it serves.
   A target's load is a starting size, which the network may change, also with
   ``HPR_ENFORCE_HEATING_DUTY``: a design asked for 750 kW can return a machine
@@ -325,9 +337,9 @@ Heat exchanger networks
   the budget the same way. A machine over it is shrunk until a network fits, and
   one still over is tried once more, a design at a smaller load and a retrofit
   with its target held to a lower budget; the warning says what else may fit.
-  The machine's record has the new
-  ``exchanger_capital_cost`` and ``installed_capital_cost`` ($). Costs and
-  designs without a budget or a payback do not change.
+  The machine's record has the new ``exchanger_capital_cost`` and
+  ``installed_capital_cost`` ($). Costs and designs without a budget or a
+  payback do not change.
 - ``HPR_OBJECTIVE`` ``"operating_cost"`` selects the network that costs least
   to run, in $/y. It ranked on that cost over the heat pump's duty, so a
   network of 261,250 $/y with 750 kW of heat pump beat one of 241,986 $/y with
@@ -338,7 +350,12 @@ Heat exchanger networks
   45,188 $/y. Under ``"operating_cost"``, ``"payback"`` and ``"least_work"`` its
   ``frontier`` now holds the designs without the heat pump too, so a step can
   have two (``steps`` of each design), and the result has the new
-  ``objective``. ``"auto"`` and ``"total_annualised_cost"`` do not change.
+  ``objective``. The retrofit selected under ``"payback"`` and ``"least_work"``
+  is the one of the frontier with the best net annual benefit, as before, so it
+  can now be one without the heat pump that pays back later: 50,169 $/y in
+  3.35 years where 48,460 in 2.90 was selected. ``dominated`` still goes by net
+  annual benefit alone, so the retrofit selected under ``"operating_cost"`` can
+  be marked. ``"auto"`` and ``"total_annualised_cost"`` do not change.
 - ``design.network_evolution`` and ``design.thermal_derivative`` rank a seed on
   its total annual cost with what they design from it. A network without a heat
   pump kept the score a heat pump design had ranked it on, or its place behind

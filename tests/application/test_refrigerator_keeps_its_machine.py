@@ -210,6 +210,21 @@ def _duty(case, name):
     return stream["heat_flow"]["value"]
 
 
+def test_a_machine_takes_exactly_the_cooling_that_its_load_stands_for(monkeypatch):
+    """The cooling bends at 576.410 kW, where the milk and the warm water part,
+    and a design tries that size to six digits of the load. The evaporator would
+    take 0.18 W more than there is, and an evolution of the network, or its
+    rating, then found no solution. The whole machine is made that much smaller,
+    so it stays in balance."""
+    run = _designed_around(_dairy(monkeypatch), load={"fraction": 0.790807})
+
+    assert _duty(run.case, "HP_C1") == pytest.approx(576.4102564102564, rel=1e-12)
+    assert run.record.evaporator_duty == pytest.approx(576.4102564102564, rel=1e-12)
+    assert run.record.condenser_duty - run.record.work == pytest.approx(
+        run.record.evaporator_duty, rel=1e-9
+    )
+
+
 def test_a_few_watts_left_of_the_cooling_are_the_machines(monkeypatch):
     """The evaporator takes the milk's cooling but for 7 W, as a search left it
     57 mW short of 600 kW. No cooler can take that and no network was found.

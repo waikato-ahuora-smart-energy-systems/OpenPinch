@@ -27,6 +27,7 @@ from ...analysis.heat_exchanger_networks.solver.arrays import heat_pump_stream_r
 from ...analysis.heat_pumps.cycles.registry import cycle_spec
 from ...analysis.heat_pumps.design_point import design_point, period_points
 from ...analysis.machine_approach import machine_multiplier
+from ...analysis.targeting.context import without_pocket_heat
 from ...analysis.targeting.utilities import AmbientRates, ambient_rates
 from ...contracts.hpr import (
     HPRFailureSummary,
@@ -36,6 +37,7 @@ from ...contracts.hpr import (
     HPRTargetingError,
 )
 from ...domain.configuration_fields import STEAM_PRICE_OPTION_KEYS
+from ...domain.enums import ProblemTableLabel
 from .._problem.arguments import temporary_zone_configuration
 from .._problem.input.validation import InputValidationError
 from .._problem.targeting.provenance import canonical_json
@@ -348,9 +350,51 @@ def heat_pump_design_case(
         record = record.model_copy(
             update={"streams": heat_pump_stream_records(case, machine)}
         )
-    return HeatPumpDesignCase(
+    run = HeatPumpDesignCase(
         multiplier=multiplier, target=target, case=case, record=record
     )
+    if placement == "utility":
+        return run
+    # A copy of its own: this one holds the machine's target.
+    return _at_the_cooling_served(run, _scaled(problem, multiplier))
+
+
+_DUTY_TRACE = 1e-5
+"""The share of a duty that its rounding or its search can leave it off by."""
+
+
+def _at_the_cooling_served(run, scaled):
+    """``run`` with its evaporators at exactly the cooling they serve.
+
+    A size stands for a duty at which the process's cooling (of ``scaled``, the
+    problem at the design's multiplier) bends or ends. The evaporators come out
+    a trace off it, 400.0004 kW of 400, from a load rounded to six digits or
+    from the search, and a solver finds no network that gives them the rest.
+    The machine is scaled as a whole, in each period by its own trace.
+    """
+    flows = [
+        part["heat_flow"]
+        for stream in run.case.to_problem_json()["streams"]
+        if (mark := stream.get("heat_pump") or {}).get("machine") == run.record.machine
+        and mark["role"] == "evaporator"
+        for part in stream.get("segments") or (stream,)
+    ]
+    taken = np.broadcast_to(
+        np.sum([flow.get("values", [flow.get("value")]) for flow in flows], axis=0),
+        (len(scaled.period_ids),),
+    )
+    scale = np.ones(len(taken))
+    for name, period in scaled.period_ids.items():
+        direct = without_pocket_heat(
+            scaled.target.direct_heat_integration(period_id=name)
+        )
+        # From the pinch down to the coldest end, where the duty is counted from.
+        profile = direct.pt[ProblemTableLabel.H_NET_HOT]
+        served = profile - profile[-1]
+        nearest = served[np.argmin(np.abs(served - taken[period]))]
+        if abs(nearest - taken[period]) < _DUTY_TRACE * taken[period]:
+            scale[period] = nearest / taken[period]
+    return _trimmed(run, scale) if (scale != 1.0).any() else run
 
 
 _TRACE = 1e-3
