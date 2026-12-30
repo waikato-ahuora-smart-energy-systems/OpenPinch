@@ -40,6 +40,8 @@ def _outcome(method, multiplier, cost, units, machine=None):
 def test_a_designs_ranking_as_a_table(monkeypatch):
     machine = SimpleNamespace(
         machine="HP",
+        asked_load=750.0,
+        load=176.0,
         condenser_duty=176.0,
         cop=2.9,
         free=SimpleNamespace(passes=13),
@@ -70,12 +72,17 @@ def test_a_designs_ranking_as_a_table(monkeypatch):
         "utility_emissions",
         "units",
         "heat_pump",
+        "heat_pump_asked_load_kW",
+        "heat_pump_load_kW",
         "heat_pump_condenser_kW",
         "heat_pump_cop",
         "heat_pump_free_passes",
     ]
     assert frame["rank"].tolist() == [1, 2]
     assert frame.loc[1, "heat_pump"] == "HP"
+    # The load asked for beside the one the network's machine serves.
+    assert frame.loc[1, "heat_pump_asked_load_kW"] == pytest.approx(750.0)
+    assert frame.loc[1, "heat_pump_load_kW"] == pytest.approx(176.0)
     assert frame.loc[1, "heat_pump_condenser_kW"] == pytest.approx(176.0)
     assert pd.isna(frame.loc[0, "heat_pump"])
     assert len(design.ranking(1)) == 1
@@ -86,6 +93,8 @@ def test_a_ranking_rows_parts_add_up_to_its_total(monkeypatch):
     machines = [
         SimpleNamespace(
             machine=name,
+            asked_load=500.0,
+            load=500.0,
             condenser_duty=500.0,
             cop=4.27,
             free=None,

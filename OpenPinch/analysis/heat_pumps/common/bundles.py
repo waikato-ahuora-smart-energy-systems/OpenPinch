@@ -277,6 +277,8 @@ class HeatPumpTargetOutputs(BaseModel):
     design_vector: Optional[np.ndarray] = None
     period_ids: Optional[List[str]] = None
     period_weights: Optional[List[float]] = None
+    # The load (kW) asked for: one period's, or that of each period with one.
+    asked_loads: Optional[List[float]] = None
     simulation_backend: Literal["coolprop", "tespy"] = "coolprop"
     target_simulation_record: HprTargetSimulationRecord | None = None
     effective_topology: HPREffectiveTopology | None = None

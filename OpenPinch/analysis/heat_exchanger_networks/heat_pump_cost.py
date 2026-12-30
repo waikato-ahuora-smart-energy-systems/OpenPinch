@@ -200,6 +200,8 @@ def heat_pump_record(
         annual_capital_cost=capital
         * compute_capital_recovery_factor(costing.discount_rate, costing.service_life),
         load_fraction=_load_fraction(getattr(target, "hpr_load", None)),
+        refrigeration=refrigeration,
+        asked_load=max(getattr(details, "asked_loads", None) or (), default=None),
         **periods,
         **rejected_heat_terms(rejected, shares, ambient, costing),
     )

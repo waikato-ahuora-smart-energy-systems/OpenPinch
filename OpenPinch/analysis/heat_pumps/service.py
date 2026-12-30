@@ -817,7 +817,11 @@ def _get_hpr_targets(
         result = _paying_or_asked_for(
             lambda at: cheapest_of_level_counts(handler, at, free_level_counts), args
         )
-    return translate_hpr_output(result, objective=objective_label(args))
+    return translate_hpr_output(
+        result,
+        objective=objective_label(args),
+        asked_loads=[float(Q_hpr_target)],
+    )
 
 
 def _paying_or_asked_for(search, args: HeatPumpTargetInputs):

@@ -163,6 +163,12 @@ class NetworkHeatPump(BaseModel):
     # The share its design asked for, which a search can fall short of;
     # None when no share was asked (the configuration's load).
     asked_load_fraction: float | None = None
+    # Whether the machine serves cooling, so its load is its evaporators'.
+    refrigeration: bool = False
+    # The load (kW) its target was asked to serve, the largest of any period:
+    # a starting size, which ``load`` moves away from as the network is
+    # optimised. None for a network stored without it.
+    asked_load: float | None = None
     # The machine's condenser, evaporator and ambient source streams as the
     # stream input records of the case its network was designed on; empty
     # for a machine whose network's problem holds them, or on a site.
@@ -180,6 +186,12 @@ class NetworkHeatPump(BaseModel):
     rejected_heat_price: float = 0.0
     rejected_heat_emission_factor: float = 0.0
     rejected_heat_cost: float = 0.0
+
+    @property
+    def load(self) -> float:
+        """The load (kW) it serves here, the largest of any period: the heat of
+        its condensers, or the cooling of a refrigerator's evaporators."""
+        return self.evaporator_duty if self.refrigeration else self.condenser_duty
 
     @property
     def operating_cost(self) -> float:

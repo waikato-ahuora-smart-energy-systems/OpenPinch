@@ -114,6 +114,11 @@ class HeatExchangerNetworkMachine(_ViewModel):
     cop: float
     electricity_cost: float
     annual_capital_cost: float
+    # The load (kW) its target was asked for, a starting size, and the one it
+    # serves in this network: its heating, or a refrigerator's cooling (None in
+    # a view written before 0.14.0).
+    asked_load: float | None = None
+    load: float | None = None
     # What a refrigerator rejects to outside air (kW) and its cost ($/y).
     rejected_heat: float = 0.0
     rejected_heat_cost: float = 0.0

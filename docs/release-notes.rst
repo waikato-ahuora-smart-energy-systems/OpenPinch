@@ -303,6 +303,13 @@ Heat exchanger networks
   the design kept none at 543,311. A refrigerator shared by the two periods of
   the dairy case is billed 62.27 $/h (75.97 before). A
   ``COSTING_HPR_PRICE_RATIO_*`` you set still prices its side.
+- A network shows the load its heat pump was asked for beside the one it serves.
+  A target's load is a starting size, which the network may change, also with
+  ``HPR_ENFORCE_HEATING_DUTY``: a design asked for 750 kW can return a machine
+  of 467.5 kW, and nothing said so. The record of the machine and
+  ``design.view()`` have ``asked_load`` and ``load`` (kW), a refrigerator's its
+  cooling, and ``design.ranking()`` the columns ``heat_pump_asked_load_kW`` and
+  ``heat_pump_load_kW``. No design changes.
 - A site design with ``levels="placed"`` reports the CO2 of every network it
   ranks at the factors of the levels that network was designed on. All took
   the selected count's: a network on the case's given levels came to 0 t/y, and

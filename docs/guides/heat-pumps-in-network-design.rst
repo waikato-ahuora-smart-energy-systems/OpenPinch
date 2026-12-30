@@ -385,6 +385,15 @@ evolution adopts::
    machine = design.top(10)[0].network.heat_pumps[0]
    machine.free.start, machine.free.point, machine.free.passes
 
+The load of a target is where the network starts, not what it must keep: the
+temperatures and duties of the machine change as the network is optimised,
+also with ``HPR_ENFORCE_HEATING_DUTY``, which holds the target alone. The
+result shows both, ``asked_load`` (kW), the load the target was asked for, and
+``load``, what the machine serves in the network (a refrigerator's cooling),
+on ``network.heat_pumps[0]``, in ``design.view()`` and as
+``heat_pump_asked_load_kW`` and ``heat_pump_load_kW`` in ``design.ranking()``.
+To keep the target's load, set ``HENS_HEAT_PUMP_FREE`` to ``False``.
+
 The machine moves in passes. Each pass evaluates the actual cycle at the
 point, takes the work per unit of condenser heat there and its slopes with
 the two temperatures, solves the network with the machine's streams free

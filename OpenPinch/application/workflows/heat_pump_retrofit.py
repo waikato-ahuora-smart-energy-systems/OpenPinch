@@ -129,6 +129,7 @@ def heat_pump_machine(
         ),
         capital_cost=capital,
         annual_capital_cost=capital * capital_scale,
+        asked_load=max(getattr(solved, "asked_loads", None) or (), default=None),
         **periods,
     )
 

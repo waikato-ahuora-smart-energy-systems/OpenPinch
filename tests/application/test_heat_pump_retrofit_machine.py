@@ -36,12 +36,15 @@ def test_the_machine_holds_its_duties_electricity_and_compressor_cost():
         hpr_cold_streams={"c": _stream("HP_C1", 70.0)},
         w_net=30.0,
         cop_h=100.0 / 30.0,
+        asked_loads=[120.0],
     )
 
     machine = heat_pump_machine(
         solved, name="HP", cycle="carnot", cost_per_kw=300.0, costing=costing
     )
 
+    # The load asked for, beside the one the search came to.
+    assert (machine.asked_load, machine.load) == pytest.approx((120.0, 100.0))
     assert (machine.machine, machine.cycle) == ("HP", "carnot")
     assert machine.condenser_duty == pytest.approx(100.0)
     assert machine.evaporator_duty == pytest.approx(70.0)

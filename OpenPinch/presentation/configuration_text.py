@@ -866,7 +866,8 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
             "Require a vapour compression heat pump to serve its whole targeted "
             "heating duty regardless of economics, as a refrigerator must serve "
             "its cooling: heating it leaves unserved is penalised, and a final "
-            "design still short of it is not a target."
+            "design still short of it is not a target. It holds the target only: "
+            "a network starts from that load and may change it."
         ),
     ),
     "HPR_OBJECTIVE": FieldText(

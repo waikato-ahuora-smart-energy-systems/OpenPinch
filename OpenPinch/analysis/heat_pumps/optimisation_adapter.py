@@ -1335,13 +1335,15 @@ def translate_hpr_output(
     result: HPRBackendResult,
     *,
     objective: tuple[str, str] | None = None,
+    asked_loads: list[float] | None = None,
 ) -> HeatPumpTargetOutputs:
     """Validate one internal backend result as the caller-facing HPR contract.
 
     ``objective`` is the name of the objective that ranked the design and the
-    unit of its ``obj``, as ``objective_label`` gives them.
+    unit of its ``obj``, as ``objective_label`` gives them, and
+    ``asked_loads`` the load (kW) asked for in each period.
     """
-    fields = result.to_output_fields()
+    fields = result.to_output_fields() | {"asked_loads": asked_loads}
     if objective is not None:
         fields["objective"], fields["objective_unit"] = objective
     output = HeatPumpTargetOutputs.model_validate(fields)

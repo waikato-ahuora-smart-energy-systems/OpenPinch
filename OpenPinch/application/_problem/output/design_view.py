@@ -91,8 +91,9 @@ class HeatExchangerNetworkDesignView:
         """The ranked networks as a table, the first ``n`` (every one when
         ``None``), in ``top``'s order: each one's rank, method, dt_cont
         multiplier, total annual, capital and utility cost ($/y), units
-        with duty, and its heat pump when it has one (machine, condenser
-        duty in kW, COP, and the passes a freed machine took)."""
+        with duty, and its heat pump when it has one (machine, the load its
+        target was asked for and the one it serves here in kW, condenser duty
+        in kW, COP, and the passes a freed machine took)."""
         from ....analysis.heat_exchanger_networks.results.selection import (
             ranked_networks,
         )
@@ -108,6 +109,8 @@ class HeatExchangerNetworkDesignView:
             "utility_emissions",
             "units",
             "heat_pump",
+            "heat_pump_asked_load_kW",
+            "heat_pump_load_kW",
             "heat_pump_condenser_kW",
             "heat_pump_cop",
             "heat_pump_free_passes",
@@ -123,6 +126,10 @@ class HeatExchangerNetworkDesignView:
                     **entry,
                     "units": entry["unit_count"],
                     "heat_pump": None if machine is None else machine.machine,
+                    "heat_pump_asked_load_kW": (
+                        None if machine is None else machine.asked_load
+                    ),
+                    "heat_pump_load_kW": None if machine is None else machine.load,
                     "heat_pump_condenser_kW": (
                         None if machine is None else machine.condenser_duty
                     ),
