@@ -504,6 +504,9 @@ prices, and the loop shrank every machine toward nothing; the drop rule
 stops those loops early. The passes of the machines that settled ranged
 from 3 to 16.
 
+The loop can end at a dearer machine from one starting size, temperature or
+``dt_cont`` multiplier than from another, so compare a few of them.
+
 The machine is freed on the topology evolution adopted; the search over
 topologies keeps the target's streams. A VC+MVR machine or a parallel
 vapour compression machine with more than one condenser or evaporator (a

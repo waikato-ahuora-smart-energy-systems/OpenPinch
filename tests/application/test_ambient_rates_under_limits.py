@@ -253,25 +253,9 @@ def test_the_machines_own_case_books_its_heat_to_air_within_the_limits(limit):
     )
 
 
-@pytest.mark.parametrize(
-    ("sites", "charged"),
-    [
-        ({"P": (), "Q": ()}, 111.6),
-        ({"S": ("P", "Q"), "L": ()}, 111.6 + 19.0),
-        ({"S": ("P",), "L": (), "M": ()}, 19.0 + 111.6),
-        ({"S": ("P", "Q"), "T": ("R",)}, 111.6 + 19.0),
-    ],
-    ids=["a site", "a site and a process", "a site and two processes", "sites"],
-)
-def test_a_sites_processes_book_their_heat_to_air_under_one_limit(sites, charged):
-    # Each process sends 719 kW to air and 225 kW to its own cooling water, of
-    # 800 kW. Two that share the limit have 350 kW of room between them, at 8
-    # $/MWh, and 1088 kW go beyond it, at 100: 111.6 $/h. One alone has 575:
-    # 19.0 $/h. The site charged that for each (recheck of S5, 2026-12-31).
-    # A child site has a limit of its own.
-    source = _with_refrigerator(
-        _problem(_cold("CW", 20.0, 25.0, 8.0, 800.0))
-    ).to_problem_json()
+def _of_sites(source, sites):
+    """The Subzone Aggregate and the Total Site target of a plant that has the
+    streams of ``source`` in each process of its ``sites``."""
     zones = [f"{s}/{p}" if p else s for s, own in sites.items() for p in own or ("",)]
     source["streams"] = [
         stream | {"zone": zone} for zone in zones for stream in source["streams"]
@@ -293,10 +277,67 @@ def test_a_sites_processes_book_their_heat_to_air_under_one_limit(sites, charged
     total_site = problem.target.indirect_heat_integration()
 
     aggregate = problem._require_prepared_root_zone().targets[TargetType.SA.value]
-    utilities = len(zones) * (0.040 * 325.0 + 0.008 * 225.0)
-    for target in (aggregate, total_site):
+    return aggregate, total_site
+
+
+@pytest.mark.parametrize(
+    ("sites", "charged"),
+    [
+        ({"P": (), "Q": ()}, 111.6),
+        ({"S": ("P", "Q"), "L": ()}, 111.6 + 19.0),
+        ({"S": ("P",), "L": (), "M": ()}, 19.0 + 111.6),
+        ({"S": ("P", "Q"), "T": ("R",)}, 111.6 + 19.0),
+    ],
+    ids=["a site", "a site and a process", "a site and two processes", "sites"],
+)
+def test_a_sites_processes_book_their_heat_to_air_under_one_limit(sites, charged):
+    # Each process sends 719 kW to air and 225 kW to its own cooling water, of
+    # 800 kW. Two that share the limit have 350 kW of room between them, at 8
+    # $/MWh, and 1088 kW go beyond it, at 100: 111.6 $/h. One alone has 575:
+    # 19.0 $/h. The site charged that for each (recheck of S5, 2026-12-31).
+    # A child site has a limit of its own.
+    source = _with_refrigerator(
+        _problem(_cold("CW", 20.0, 25.0, 8.0, 800.0))
+    ).to_problem_json()
+    targets = _of_sites(source, sites)
+
+    processes = sum(len(own) or 1 for own in sites.values())
+    utilities = processes * (0.040 * 325.0 + 0.008 * 225.0)
+    for target in targets:
         assert target.rejected_heat_cost == pytest.approx(charged)
         assert target.utility_cost == pytest.approx(utilities + charged)
+
+
+@pytest.mark.parametrize(
+    ("coolers", "charged"),
+    [
+        ("BR CW", 130.6),
+        ("CW BR LP", 130.6),
+        ("CX CW BR", 91.528),
+    ],
+    ids=["brine first", "steam raised last", "warmer water first"],
+)
+def test_a_process_beside_a_site_has_the_room_its_own_cooling_leaves(coolers, charged):
+    # The site of two processes and the process beside it as above, their
+    # coolers listed in other orders. The site's cooling was taken off another
+    # cooler, so the process had no room on the water, or off the warm one at 12
+    # $/MWh that nobody had bought. That one takes 300 kW of the site's heat to air
+    # (2.8 + 3.6 + 78.8 $/h) and 144 of the other's (4.6 + 1.728).
+    source = _with_refrigerator(
+        _problem(
+            _cold("CW", 20.0, 25.0, 8.0, 800.0),
+            _cold("CX", 22.0, 30.0, 12.0, 300.0),
+            _cold("LP", 139.9, 140.0, -15.0),
+        )
+    ).to_problem_json()
+    given = {utility["name"]: utility for utility in source["utilities"]}
+    source["utilities"] = [given[name] for name in ("HU", *coolers.split())]
+
+    targets = _of_sites(source, {"S": ("P", "Q"), "L": ()})
+
+    for target in targets:
+        assert target.rejected_heat_cost == pytest.approx(charged)
+        assert target.utility_cost == pytest.approx(3 * 14.8 + charged)
 
 
 def test_a_machines_heat_to_air_counts_in_the_need_that_prices_the_brine():

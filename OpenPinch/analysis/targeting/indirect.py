@@ -129,6 +129,7 @@ def compute_subzone_aggregate_target(
             for utilities in ((hot_utilities, cold_utilities), own)
         )
         utility_emissions += float(held - unheld)
+    air_cost, air_emissions = _rejected_heat(zone, idx, cold_utilities)
     hot_utilities, cold_utilities = _added_up(
         zone,
         [
@@ -137,7 +138,6 @@ def compute_subzone_aggregate_target(
         ],
         idx,
     )
-    air_cost, air_emissions = _rejected_heat(zone, idx, cold_utilities, _Duties.OWN)
 
     heat_recovery_limit = zone.targets[TargetType.DI.value].heat_recovery_limit
     output = {
@@ -244,7 +244,15 @@ def compute_indirect_integration_targets(
         carbon_price=zone.config.costing.carbon_price,
     )
     _warn_of_a_paying_outlet(zone, idx, utility_cost, cold_utilities)
-    air_cost, air_emissions = _rejected_heat(zone, idx, cold_utilities, settlement.way)
+    if _processes_and_sites(zone)[1]:
+        # What its processes carry of coolers it buys with its sites is known
+        # from their own targets only.
+        air_cost, air_emissions = (
+            s_tzt.rejected_heat_cost,
+            s_tzt.rejected_heat_emissions,
+        )
+    else:
+        air_cost, air_emissions = _rejected_heat(zone, idx, cold_utilities)
 
     output = {
         "zone_name": zone.name,
@@ -890,20 +898,14 @@ def _children_utilities(zone: Zone, idx: int | None, duties: _Duties) -> list[tu
     return [_child_utilities(child, idx, duties) for child in zone.subzones.values()]
 
 
-def _rejected_heat(
-    zone: Zone, idx: int | None, cold_utilities, duties: _Duties
-) -> tuple[float, float]:
+def _rejected_heat(zone: Zone, idx: int | None, cold_utilities) -> tuple[float, float]:
     """What the heat that machines in the zone's children reject to outside air
     costs ($/h) and emits (t/y): that of its processes together, under the one
-    limit they share, beside what ``cold_utilities`` carry over the ``duties`` of
-    its sites; that of a site as its own result has it."""
+    limit they share, beside what their ``cold_utilities`` carry; that of a site
+    as its own result has it."""
     processes, sites = _processes_and_sites(zone)
-    taken = _added_up(zone, [_child_utilities(s, idx, duties) for s in sites], idx)
     carried = {
-        key: float(utility.heat_flow[idx]) - float(of_sites.heat_flow[idx])
-        for (key, utility), of_sites in zip(
-            cold_utilities.items(), taken[1], strict=True
-        )
+        key: float(utility.heat_flow[idx]) for key, utility in cold_utilities.items()
     }
     results = [_child_site_target(site) for site in sites]
     cost, emissions = rejected_heat_charges(zone, idx, of=processes, carried=carried)
