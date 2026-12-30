@@ -20,6 +20,7 @@ from ..targeting.context import (
     prepare_enrichment_run,
     target_matches_requested_period,
 )
+from ..targeting.cooling_bill import without_pockets
 from .account import exergy_transfer
 
 __all__ = [
@@ -500,14 +501,18 @@ def _resolve_target_exergy_spec(
         profiles = target.graphs[GraphType.NLP_ORC.value]
         # What the ORC leaves of the surplus: at a temperature no more than is
         # left further down, or it would have taken heat that is not there.
-        left = (
+        T = _to_float_array(profiles[ProblemTableLabel.T])
+        left = _to_float_array(
             profiles[ProblemTableLabel.H_COLD_ORC]
             - profiles[ProblemTableLabel.H_NET_HOT]
         )
-        cooling = np.minimum.accumulate(left[::-1])[::-1]
-        heating = profiles[ProblemTableLabel.H_NET_COLD]
+        rising_T, rising_left = without_pockets(T[::-1], left[::-1])
+        grid, cooling = rising_T[::-1], rising_left[::-1]
+        heating = np.interp(
+            -grid, -T, _to_float_array(profiles[ProblemTableLabel.H_NET_COLD])
+        )
         return _make_target_spec(
-            temperatures=profiles[ProblemTableLabel.T],
+            temperatures=grid,
             gcc_series=heating + cooling,
             branches=[("hot", cooling), ("cold", heating)],
             t_env=t_env,

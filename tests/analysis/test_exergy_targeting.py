@@ -428,3 +428,46 @@ def test_an_orc_is_counted_with_its_evaporator_and_its_condenser():
     assert target.exergy_des_min == pytest.approx(left, rel=1e-3)
     assert target.exergy_sinks == target.exergy_req_min == 0.0
     assert _normalize_exergy_base_target_type("Direct ORC") == "Direct ORC"
+
+
+def test_an_orc_that_takes_part_of_the_surplus_leaves_the_hottest_of_it():
+    # Of 2,000 kW from 160 to 60 degC an ORC takes 500 kW at 100 degC. What is
+    # left is 500 kW from 160 to 135 degC and 1,000 kW from 110 to 60 degC. The
+    # point at 135 degC is no row of the ORC's graph (Codex review of #879).
+    from types import SimpleNamespace
+
+    from OpenPinch.analysis.exergy.service import apply_exergy_targeting
+    from OpenPinch.domain.enums import ProblemTableLabel as L
+    from OpenPinch.domain.problem_table import ProblemTable
+
+    problem = _case(
+        [("P1", "H1", 160.0, 60.0, 2000.0, 5.0)], [("CW", "Cold", 20.0, 30.0, 5.0)]
+    )
+    profiles = ProblemTable(
+        {
+            L.T: [155.0, 105.0, 104.99, 55.0],
+            L.H_NET_HOT: [0.0, -1000.0, -1000.2, -2000.0],
+            L.H_NET_COLD: [0.0, 0.0, 0.0, 0.0],
+            L.H_COLD_ORC: [0.0, 0.0, -500.0, -500.0],
+        }
+    )
+    target = SimpleNamespace(
+        type="Direct ORC",
+        config=problem.master_zone.config,
+        period_idx=0,
+        graphs={"Net Load Profiles with ORC": profiles},
+        hot_utilities=_streams(),
+        cold_utilities=_streams(("CW", 20.0, 30.0, 1940.0)),
+        orc_hot_streams=_streams(("ORC_H1", 40.0, 39.99, 440.0)),
+        orc_cold_streams=_streams(("ORC_C1", 99.99, 100.0, 500.0)),
+    )
+
+    apply_exergy_targeting(target, zone=problem.master_zone.get_subzone("P1"))
+
+    def exergy(heat, warm, cool):
+        warm, cool = warm + 273.15, cool + 273.15
+        return heat * (1.0 - 288.15 * math.log(warm / cool) / (warm - cool))
+
+    left = exergy(500.0, 160.0, 135.0) + exergy(1000.0, 110.0, 60.0)
+    assert target.exergy_sources == pytest.approx(left, rel=1e-3)
+    assert target.exergy_des_min == pytest.approx(left, rel=1e-3)
