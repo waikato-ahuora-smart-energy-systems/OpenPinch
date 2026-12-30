@@ -8,6 +8,7 @@ from collections.abc import Mapping
 from copy import copy
 from dataclasses import dataclass, replace
 from functools import partial
+from types import MappingProxyType
 from typing import Any
 
 import numpy as np
@@ -55,13 +56,16 @@ class HeatPumpDesignCase:
     """The case a heat pump network is designed on at one dt_cont multiplier.
 
     ``target`` is the heat pump target solved for that multiplier and
-    ``case`` the problem with its streams.
+    ``case`` the problem with its streams. ``cooling`` is the cooling the process
+    needs at that multiplier (kW), in each period from its coldest end up to each
+    temperature; empty for a machine on the utility system.
     """
 
     multiplier: float
     target: Any
     case: Any
     record: Any = None
+    cooling: tuple = ()
 
 
 HEAT_PUMP_SNAP_K = 1e-4
@@ -364,37 +368,107 @@ _DUTY_TRACE = 1e-5
 
 
 def _at_the_cooling_served(run, scaled):
-    """``run`` with its evaporators at exactly the cooling they serve.
-
-    A size stands for a duty at which the process's cooling (of ``scaled``, the
-    problem at the design's multiplier) bends or ends. The evaporators come out
-    a trace off it, 400.0004 kW of 400, from a load rounded to six digits or
-    from the search, and a solver finds no network that gives them the rest.
-    The machine is scaled as a whole, in each period by its own trace.
-    """
-    flows = [
-        part["heat_flow"]
-        for stream in run.case.to_problem_json()["streams"]
-        if (mark := stream.get("heat_pump") or {}).get("machine") == run.record.machine
-        and mark["role"] == "evaporator"
-        for part in stream.get("segments") or (stream,)
-    ]
-    taken = np.broadcast_to(
-        np.sum([flow.get("values", [flow.get("value")]) for flow in flows], axis=0),
-        (len(scaled.period_ids),),
-    )
-    scale = np.ones(len(taken))
-    for name, period in scaled.period_ids.items():
+    """``run`` with its evaporators at exactly the cooling of ``scaled``, the
+    problem at the design's multiplier, that they serve (``at_exact_duties``)."""
+    cooling = []
+    for name in scaled.period_ids:
         direct = without_pocket_heat(
             scaled.target.direct_heat_integration(period_id=name)
         )
         # From the pinch down to the coldest end, where the duty is counted from.
         profile = direct.pt[ProblemTableLabel.H_NET_HOT]
-        served = profile - profile[-1]
-        nearest = served[np.argmin(np.abs(served - taken[period]))]
-        if abs(nearest - taken[period]) < _DUTY_TRACE * taken[period]:
-            scale[period] = nearest / taken[period]
-    return _trimmed(run, scale) if (scale != 1.0).any() else run
+        cooling.append(profile - profile[-1])
+    return at_exact_duties(replace(run, cooling=tuple(cooling)))
+
+
+def at_exact_duties(run: HeatPumpDesignCase) -> HeatPumpDesignCase:
+    """``run`` with its evaporators at exactly the ``cooling`` they serve.
+
+    A size stands for a duty at which that cooling bends or ends. The
+    evaporators come out a trace off it, 400.0004 kW of 400, from a load rounded
+    to six digits or from the search, and a solver finds no network that gives
+    them the rest.
+    Each level is brought to its own bend (``_levels_served``) and the rest of
+    the machine is scaled by their total, in each period by its own trace, but
+    for its air: what the evaporators draw on is no cooling they serve and
+    stays, and what a refrigerator rejects to takes the difference, for the heat
+    the process has of the condensers is as exact as its cooling.
+    """
+    if not run.cooling:
+        return run
+    duties, temperatures = _machine_duties(run, len(run.cooling))
+    if "evaporator" not in duties:
+        return run
+    evaporators = duties["evaporator"]
+    taken = np.array(list(evaporators.values()))
+    levels = np.array([temperatures[name] for name in evaporators])
+    drawn = duties.get("ambient_source", {})
+    exact = taken.copy()
+    for period, served in enumerate(run.cooling):
+        coldest_first = np.argsort(levels[:, period])
+        exact[coldest_first, period] = _levels_served(
+            taken[coldest_first, period],
+            served,
+            air=sum(duty[period] for duty in drawn.values()),
+        )
+    if (exact == taken).all():
+        return run
+    scale = _shares(exact.sum(axis=0), taken.sum(axis=0))
+    own = {
+        name: _shares(new, old)
+        for name, new, old in zip(evaporators, exact, taken, strict=True)
+    }
+    own |= {name: np.ones_like(scale) for name in drawn}
+    more = (scale - 1.0) * sum(duties["condenser"].values())
+    for name, duty in duties.get("ambient_sink", {}).items():
+        own[name] = _shares(duty + more, duty)
+    return _trimmed(run, scale, own)
+
+
+def _levels_served(taken, served, *, air: float) -> list[float]:
+    """``taken``, what each evaporator takes (kW) from the coldest up, with
+    each running sum at the duty of ``served``, the cooling there is from the
+    coldest end up to each temperature, that it lies within ``_DUTY_TRACE``
+    of. The first of it is the ``air`` (kW) they draw on."""
+    exact = []
+    reached = -air
+    for duty in taken:
+        total = reached + duty
+        nearest = served[np.argmin(np.abs(served - total))]
+        if reached < nearest and abs(nearest - total) < _DUTY_TRACE * total:
+            duty = nearest - reached
+        exact.append(duty)
+        reached += duty
+    return exact
+
+
+def _shares(new, old):
+    """``new`` over ``old`` in each period, 1 where ``old`` is nothing."""
+    return np.divide(new, old, out=np.ones_like(old), where=old > 0.0)
+
+
+def _machine_duties(run, periods: int):
+    """What each stream of ``run``'s machine carries (kW) in each of its
+    ``periods``, by the stream's role and name, and the temperature (degC)
+    each is supplied at, by its name."""
+
+    def each(quantity):
+        if isinstance(quantity, Mapping):
+            quantity = quantity.get("values", quantity.get("value"))
+        return np.array(np.broadcast_to(quantity, periods), dtype=float)
+
+    duties: dict[str, dict[str, np.ndarray]] = {}
+    temperatures = {}
+    for stream in run.case.to_problem_json()["streams"]:
+        mark = stream.get("heat_pump") or {}
+        if mark.get("machine") != run.record.machine:
+            continue
+        parts = stream.get("segments") or (stream,)
+        duties.setdefault(mark["role"], {})[stream["name"]] = sum(
+            each(part["heat_flow"]) for part in parts
+        )
+        temperatures[stream["name"]] = each(parts[0]["t_supply"])
+    return duties, temperatures
 
 
 _TRACE = 1e-3
@@ -880,12 +954,14 @@ def _freed(run, view, *, arguments, capital_budget=None, site=False):
     return freed_run, freed_view
 
 
-def _trimmed(run, scale):
+def _trimmed(run, scale, own=MappingProxyType({})):
     """``run`` with its machine's condenser, evaporator, ambient source and
     ambient sink streams at ``scale`` of their duty, a number or one for each
-    period, each segment alike; another machine's streams are left as they are.
-    The machine is recorded and priced at the largest."""
+    period, each segment alike; a stream that ``own`` names at that scale
+    instead. Another machine's streams are left as they are. The machine is
+    recorded and priced at the largest, its heat to air at its air stream's."""
     source = run.case.to_problem_json()
+    air = scale
     for record in source["streams"]:
         marked = record.get("heat_pump") or {}
         # The air the evaporators draw on may heat only them, and the air a
@@ -898,25 +974,33 @@ def _trimmed(run, scale):
             "ambient_sink",
         ):
             continue
+        share = own.get(record["name"], scale)
+        if marked["role"] == "ambient_sink":
+            air = share
         for part in (record, *(record.get("segments") or ())):
             flow = part.get("heat_flow")
             if flow is None:
                 continue
             part["heat_flow"] = (
-                {**flow, "values": (np.asarray(flow["values"]) * scale).tolist()}
+                {**flow, "values": (np.asarray(flow["values"]) * share).tolist()}
                 if "values" in flow
-                else {**flow, "value": flow["value"] * float(np.max(scale))}
+                else {**flow, "value": flow["value"] * float(np.max(share))}
             )
     case = type(run.case)(source, project_name=run.case.project_name)
     # The machine at its levels, smaller: its duties, work and costs scale
     # alike and its COP is unchanged.
     record = run.record.model_copy(
         update={
-            field: getattr(run.record, field) * float(np.max(scale)) for field in _SIZED
+            field: getattr(run.record, field)
+            * float(np.max(air if field in _REJECTED else scale))
+            for field in _SIZED
         }
         | {
             field: tuple(
-                (np.asarray(getattr(run.record, field)) * scale).tolist()
+                (
+                    np.asarray(getattr(run.record, field))
+                    * (air if field in _REJECTED else scale)
+                ).tolist()
                 if getattr(run.record, field)
                 else ()
             )
@@ -926,6 +1010,8 @@ def _trimmed(run, scale):
     )
     return replace(run, case=case, record=record)
 
+
+_REJECTED = ("rejected_heat", "rejected_heat_cost", "rejected_by_period")
 
 _SIZED = (
     "condenser_duty",
@@ -1302,6 +1388,7 @@ def with_heat_pumps(view, heat_pumps, *, costing=None, problem=None):
 __all__ = [
     "HeatPumpDesignCase",
     "ambient_year",
+    "at_exact_duties",
     "capped_heat_pump_streams",
     "design_with_heat_pump",
     "heat_pump_design_case",

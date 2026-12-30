@@ -17,8 +17,13 @@ from OpenPinch import PinchProblem
 from OpenPinch.analysis.heat_exchanger_networks.errors import WorkflowContractError
 from OpenPinch.analysis.heat_pumps import optimisation_adapter
 from OpenPinch.analysis.heat_pumps._multiperiod import carnot
+from OpenPinch.analysis.heat_pumps.design_point import (
+    design_point,
+    evaluate_design_point,
+)
 from OpenPinch.application._problem.accessors.design import DesignAccessor
 from OpenPinch.application.workflows import heat_pump_design
+from OpenPinch.application.workflows.heat_pump_free import run_at_point
 from OpenPinch.application.workflows.refrigerator_design import with_the_rest
 from OpenPinch.contracts.synthesis.result import (
     HeatExchangerNetworkSynthesisResult,
@@ -223,6 +228,129 @@ def test_a_machine_takes_exactly_the_cooling_that_its_load_stands_for(monkeypatc
     assert run.record.condenser_duty - run.record.work == pytest.approx(
         run.record.evaporator_duty, rel=1e-9
     )
+
+
+def _period_duties(stream):
+    flow = stream["heat_flow"]
+    return flow.get("values") or [flow["value"]]
+
+
+@pytest.mark.parametrize("periods", [("all",), ("day", "night")])
+def test_the_heat_a_machine_gives_the_process_stays_when_its_cooling_is_exact(
+    monkeypatch, periods
+):
+    """The condenser gives 120.7 kW to the process, all that it can take there,
+    and the rest to outside air. With the evaporator brought to exactly the
+    milk's cooling the air takes what the condenser gives more: were its heat
+    scaled with it, 120.70002 kW would be left for the process, and no network
+    was found over two periods (recheck of S5, 2026-12-31)."""
+    problem = _dairy(monkeypatch).to_problem_json()
+    for stream, duties in zip(problem["streams"], ([900.0, 600.0], [700.0, 300.0])):
+        stream["heat_flow"] = {"values": duties[: len(periods)], "unit": "kW"}
+    problem["options"] |= {"PROBLEM_PERIOD_IDS": list(periods)}
+    problem = PinchProblem(problem, project_name="Dairy")
+    run = _designed_around(problem)
+    source = run.case.to_problem_json()
+    flows = {
+        stream["name"]: _period_duties(stream)
+        for stream in source["streams"]
+        if stream.get("heat_pump")
+    }
+    for stream in source["streams"]:
+        if stream.get("heat_pump"):
+            left = [duty * (1.0 - 2e-7) for duty in flows[stream["name"]]]
+            stream["heat_flow"] = {"values": left, "unit": "kW"}
+    (condenser,) = [s for s in source["streams"] if s["name"] == "HP_H1"]
+    air = [duty - 120.7 for duty in _period_duties(condenser)]
+    source["streams"].append(
+        condenser
+        | {
+            "name": "AIR_C1",
+            "t_supply": 14.99,
+            "t_target": 15.0,
+            "heat_flow": {"values": air, "unit": "kW"},
+            "heat_pump": condenser["heat_pump"] | {"role": "ambient_sink"},
+        }
+    )
+    run = replace(
+        run,
+        case=PinchProblem(source, project_name="Dairy"),
+        record=run.record.model_copy(update={"rejected_by_period": tuple(air)}),
+    )
+
+    exact = heat_pump_design._at_the_cooling_served(run, problem)
+
+    now = {stream["name"]: _period_duties(stream) for stream in exact.record.streams}
+    assert now["HP_C1"] == pytest.approx(flows["HP_C1"], rel=1e-12)
+    assert [
+        given - rejected for given, rejected in zip(now["HP_H1"], now["AIR_C1"])
+    ] == pytest.approx([120.7] * len(periods), abs=1e-9)
+    assert list(exact.record.rejected_by_period) == pytest.approx(
+        now["AIR_C1"], rel=1e-12
+    )
+
+
+def test_each_level_takes_exactly_the_cooling_it_serves(monkeypatch):
+    """Of two evaporators the colder takes the milk's cooling up to where the
+    warm water parts from it, 576.410 kW, and the warmer the 152.479 kW left of
+    728.889. Their sum was exact, but 0.06 W of the one was the other's, and the
+    network was not evolved (recheck of S5, 2026-12-31)."""
+    problem = _dairy(monkeypatch)
+    run = _designed_around(problem)
+    source = run.case.to_problem_json()
+    (cold,) = [stream for stream in source["streams"] if stream["name"] == "HP_C1"]
+    warm = cold | {"name": "HP_C2", "t_supply": 12.0, "t_target": 12.01}
+    whole = cold["heat_flow"]["value"]
+    source["streams"].insert(0, warm)
+    cold["heat_flow"] = {"value": 576.4102564102564 + 6e-5, "unit": "kW"}
+    warm["heat_flow"] = {"value": whole - 576.4102564102564 - 6e-5, "unit": "kW"}
+    run = replace(run, case=PinchProblem(source, project_name="Dairy"))
+
+    exact = heat_pump_design._at_the_cooling_served(run, problem)
+
+    assert _duty(exact.case, "HP_C1") == pytest.approx(576.4102564102564, rel=1e-12)
+    assert _duty(exact.case, "HP_C2") == pytest.approx(
+        whole - 576.4102564102564, rel=1e-12
+    )
+
+
+def test_the_air_a_machine_draws_on_is_no_cooling_it_serves(monkeypatch):
+    """The evaporator takes 576.410 kW of the milk and 200 kW of air. The milk's
+    part is brought to exactly what there is and the air stays what it is."""
+    problem = _dairy(monkeypatch)
+    run = _designed_around(problem)
+    source = run.case.to_problem_json()
+    (evaporator,) = [s for s in source["streams"] if s["name"] == "HP_C1"]
+    evaporator["heat_flow"] = {"value": 776.4102564102564 + 1e-4, "unit": "kW"}
+    source["streams"].append(
+        evaporator
+        | {
+            "name": "AIR_H1",
+            "t_supply": 15.0,
+            "t_target": 14.99,
+            "heat_flow": {"value": 200.0, "unit": "kW"},
+            "heat_pump": evaporator["heat_pump"] | {"role": "ambient_source"},
+        }
+    )
+    run = replace(run, case=PinchProblem(source, project_name="Dairy"))
+
+    exact = heat_pump_design._at_the_cooling_served(run, problem)
+
+    assert _duty(exact.case, "HP_C1") == pytest.approx(776.4102564102564, rel=1e-12)
+    assert _duty(exact.case, "AIR_H1") == 200.0
+
+
+def test_a_machine_moved_with_its_network_takes_exactly_its_cooling(monkeypatch):
+    """A freed machine is moved to the duties a solver found, or stays at the
+    ones of its target. Two evaporators so moved took 0.06 W of each other's
+    cooling and rating refused their network (recheck of S5, 2026-12-31)."""
+    run = _designed_around(_dairy(monkeypatch), load={"fraction": 0.790807})
+    start = design_point(run.target)
+
+    moved = run_at_point(run, start, start, evaluate_design_point(start))
+
+    assert _duty(moved.case, "HP_C1") == pytest.approx(576.4102564102564, rel=1e-12)
+    assert moved.record.evaporator_duty == pytest.approx(576.4102564102564, rel=1e-12)
 
 
 def test_a_few_watts_left_of_the_cooling_are_the_machines(monkeypatch):

@@ -314,11 +314,13 @@ Heat exchanger networks
   multiplier can end dearer: 3 of the reviewed cases at 1.0 did, by 1.2 to
   2.3 %. More ``dt_cont_multipliers``, or a larger ``width`` and ``depth``, can
   win that back.
-- A heat pump's evaporators take exactly the cooling that its size stands for. A
-  load rounded to six digits, or the search, left them a trace off it, and no
-  solver finds a network for 400.0004 kW of cooling on a stream of 400: the
-  evolution of the design was skipped, a rating refused the design's own
-  network, and a refrigerator idle in one of two periods got none. Changed
+- A heat pump's evaporators take exactly the cooling that its size stands for,
+  each level its own. A load rounded to six digits, or the search, left them a
+  trace off it, and no solver finds a network for 400.0004 kW of cooling on a
+  stream of 400: the evolution of the design was skipped, a rating refused the
+  design's own network, and a refrigerator that gives its heat to cooling water
+  and is idle in one of two periods got none. (One that gives it to outside air
+  still gets none there, with a warning.) Changed
   results: 11 of 104 reviewed designs are 0.003 to 12.7 % cheaper (one with an
   ammonia refrigerator costs 392,449 $/y, 429,255 before), one is 0.015 %
   dearer.

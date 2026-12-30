@@ -1914,6 +1914,32 @@ def test_the_air_a_refrigerator_rejects_to_moves_to_the_cycles_air_duty():
         assert after["ambient_sink"][end] == before["ambient_sink"][end]
 
 
+def test_each_stream_moves_from_the_duty_it_has_in_the_case():
+    # A machine brought to exactly the cooling it serves has 1e-6 more of its
+    # evaporator and condenser than its target, and its air what makes up the
+    # difference. Moved to its target's point by one ratio, the condenser's,
+    # its air came out 1e-6 off, and with it the heat left for the process.
+    from dataclasses import replace
+
+    from OpenPinch.application.workflows.heat_pump_design import _trimmed
+    from tests.application.test_refrigeration_stream_case import (
+        _refrigerator_design_case,
+    )
+
+    run = _refrigerator_design_case()
+    start = design_point(run.target)
+    air = _marked(run.case)["ambient_sink"]["name"]
+    run = replace(_trimmed(run, 1.0 + 1e-6, {air: 1.0}), cooling=())
+
+    moved = _marked(run_at_point(run, start, start, evaluate_design_point(start)).case)
+
+    assert {role: stream["heat_flow"]["value"] for role, stream in moved.items()} == {
+        "condenser": pytest.approx(start.condensers[0].duty, rel=1e-9),
+        "evaporator": pytest.approx(start.evaporators[0].duty, rel=1e-9),
+        "ambient_sink": pytest.approx(start.air_duty, rel=1e-9),
+    }
+
+
 def test_a_refrigerators_moved_point_holds_its_evaporators_solved_duties():
     # A refrigerator's evaporators hold their duties, its condensers
     # following, so the point the network solved puts each evaporator at

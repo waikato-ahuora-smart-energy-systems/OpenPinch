@@ -64,6 +64,7 @@ from .heat_pump_design import (
     _costing,
     _most_exchangers,
     ambient_year,
+    at_exact_duties,
     capped_heat_pump_streams,
     rejecting_on,
 )
@@ -883,29 +884,22 @@ def run_at_point(
     compressor on the condenser duty (the largest over periods). The heat a
     refrigerator rejects to air costs each period's own rate at ``costing``,
     the design's costing group (the case's own when not given).
-    ``run.target`` stays the target at ``start``.
+    The evaporators come out at exactly the cooling they serve
+    (``at_exact_duties``), as in the case they are moved from. ``run.target``
+    stays the target at ``start``.
     """
     shared = isinstance(point, tuple)
     starts, points, performances = (
         (start, point, performance) if shared else ((start,), (point,), (performance,))
     )
     machine = run.record.machine
-    # Each side's streams scale by the cycle's duty over the duty the case
-    # holds them at: the start's, held as the record holds the machine (a
-    # trimmed run's case and record hold less than its target), both in
-    # kW, a ratio free of the units the case writes its heat flows in.
-    record = run.record
-    held = record.condenser_duty / max(_duty(one.condensers) for one in starts)
 
     # By level, then period: in each period a stream follows the level it
     # carries there (``_record_levels``; W12 rows 12.1 and 12.4, W12b).
     def scales(side) -> list[list[float]]:
         return [
             [
-                _ratio(
-                    getattr(new, side)[level].duty,
-                    getattr(old, side)[level].duty * held,
-                )
+                _ratio(getattr(new, side)[level].duty, getattr(old, side)[level].duty)
                 for old, new in zip(starts, performances, strict=True)
             ]
             for level in range(len(getattr(starts[0], side)))
@@ -925,36 +919,47 @@ def run_at_point(
         "condenser": (
             moves_of("condensers"),
             scales("condensers"),
+            [_duty(one.condensers) for one in starts],
             () if shared else performance.condenser_streams,
         ),
         "evaporator": (
             moves_of("evaporators"),
             scales("evaporators"),
+            [_duty(one.evaporators) for one in starts],
             () if shared else performance.evaporator_streams,
         ),
     }
     if any(one.air_duty > 0.0 for one in starts):
         # The air a heat pump's evaporator draws on, or a refrigerator's
         # condenser rejects to, stays at ambient temperature and carries
-        # the cycle's air duty, held as the case holds the rest of the
-        # machine.
+        # the cycle's air duty.
         moves[_air_role(starts[0])] = (
             [[0.0] * len(starts)],
             [
                 [
-                    _ratio(new.air_duty, old.air_duty * held)
+                    _ratio(new.air_duty, old.air_duty)
                     for old, new in zip(starts, performances, strict=True)
                 ]
             ],
+            [one.air_duty for one in starts],
             (),
         )
     source = run.case.to_problem_json()
-    for role, (by_level_shifts, by_level_scales, profiles) in moves.items():
+    for role, (by_level_shifts, by_level_scales, at_start, profiles) in moves.items():
         records = [
             record
             for record in source["streams"]
             if (record.get("heat_pump") or {}).get("machine") == machine
             and record["heat_pump"].get("role") == role
+        ]
+        heats = [_record_heats(record, len(starts)) for record in records]
+        # What the streams carry in the case over the start's duty, in kW, a
+        # ratio free of the units the case writes its heat flows in: a trimmed
+        # run's hold less than its target, and one at exact duties a trace
+        # more or less, its air a trace of its own.
+        held = [
+            _ratio(sum(heat[n] for heat in heats), duty)
+            for n, duty in enumerate(at_start)
         ]
         side = f"{role}s"
         taken = (
@@ -964,7 +969,7 @@ def run_at_point(
             if profiles
             else {}
         )
-        for record in records:
+        for record, heat in zip(records, heats, strict=True):
             if id(record) in taken:
                 # A segmented stream's shape changes with the point (a vapour
                 # compression condenser's desuperheat): the cycle's profile.
@@ -979,9 +984,9 @@ def run_at_point(
             )
             shifts = [by_level_shifts[level][n] for n, level in enumerate(levels)]
             # A period the stream is off in keeps the duty it has there.
-            runs = _runs(_record_heats(record, len(starts)))
+            runs = _runs(heat)
             scale = [
-                by_level_scales[level][n] if runs[n] else 1.0
+                by_level_scales[level][n] / held[n] if runs[n] else 1.0
                 for n, level in enumerate(levels)
             ]
             for part in (record, *(record.get("segments") or ())):
@@ -997,7 +1002,7 @@ def run_at_point(
                         [lambda value, f=f: value * f for f in scale],
                     )
     case = type(run.case)(source, project_name=run.case.project_name)
-    return replace(
+    moved = replace(
         run,
         case=case,
         record=_record_at(
@@ -1023,6 +1028,7 @@ def run_at_point(
             ),
         ),
     )
+    return at_exact_duties(moved)
 
 
 def _by_period(point, performance) -> tuple[tuple, tuple]:
