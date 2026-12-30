@@ -294,7 +294,10 @@ Heat exchanger networks
   beside 543,311 without it. The record
   holds it (``rejected_heat``, ``rejected_heat_cost``), a freed machine is moved
   with it in its cost, each period's heat at that period's price, and a target
-  of the machine's own case includes it.
+  of the machine's own case includes it. All of it is charged at one rate, that
+  of the cooler at the margin: where a cooler near ambient has a
+  ``maximum_heat_flow``, the target splits the heat over the coolers and the
+  network does not, so their bills can differ.
 - A network is designed around the machine its target finds. The design priced
   that target's heat and cooling at one average a side; it now bills each level
   at its own price, as ``problem.target`` does. Changed results where a case
