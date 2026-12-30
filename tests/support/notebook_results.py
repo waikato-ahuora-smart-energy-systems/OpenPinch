@@ -102,7 +102,9 @@ NOTEBOOK_RESULTS: dict[str, tuple[str, ...]] = {
         "area_cost.total_cost",
         "exergy.exergy_sources",
         "by_period(period_area_cost, 'area')",
-        "by_period(period_exergy, 'exergy_sources')",
+        # This site gives its surplus to cooling water, at ambient temperature,
+        # so it has no exergy source.
+        "by_period(period_exergy, 'exergy_sinks')",
         "[exergy_curve, exergy_loads]",
     ),
     "08_carnot_heat_pump_and_refrigeration.ipynb": (
@@ -419,7 +421,7 @@ NOTEBOOK_FIGURES: dict[str, tuple[tuple[str, str, float], ...]] = {
     "12_cogeneration.ipynb": (
         ("180 MW", "base.hot_utility_target / 1000", 0.005),
         ("14.0 MW", "default.work_target / 1000", 0.005),
-        ("$7.5 million/y", "default.power_value_change.value / 1e6", 0.01),
+        ("$8.1 million/y", "default.power_value_change.value / 1e6", 0.01),
         ("13.2 MW", "models['Sun-Smith'].work_target / 1000", 0.005),
         ("16.0 MW", "models['Varbanov large'].work_target / 1000", 0.005),
     ),
@@ -563,7 +565,7 @@ NOTEBOOK_FIGURES: dict[str, tuple[tuple[str, str, float], ...]] = {
             0.1,
         ),
         (
-            "$35/MWh",
+            "$30/MWh",
             "break_even['turbine ($/MWh)']",
             0.02,
         ),

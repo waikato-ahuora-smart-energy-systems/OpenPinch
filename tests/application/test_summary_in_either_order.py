@@ -80,7 +80,7 @@ def test_exergy_figures_stay_on_a_base_that_is_worked_out_again(call, ambient, k
 
     getattr(problem.target, call)(options=options)
 
-    assert before == ["259.31 kW"]
+    assert before == ["147.34 kW"]
     assert sources() == (before if kept else [])
     curves = GraphType.NLP_X.value in problem.master_zone.targets["Indirect"].graphs
     assert curves is kept

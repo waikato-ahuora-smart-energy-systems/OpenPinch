@@ -292,11 +292,11 @@ def _power_economics(
     """The turbine's value ($/y) and CO2 change (t/y) against no turbine.
 
     Its shaft work is worth ``POWER_ELE_PRICE`` with its carbon at
-    ``COSTING_ELE_EMISSION_FACTOR`` (as ORC power is); the extra boiler fuel,
-    the work over ``POWER_BOILER_EFFICIENCY``, is charged at the effective
-    price of the steam the turbine feeds at its top (its hottest stage's
-    utility) and emits at that utility's factor. The value is positive when
-    the turbine earns; the CO2 change is negative when it saves CO2.
+    ``COSTING_ELE_EMISSION_FACTOR`` (as ORC power is). The heat behind it
+    costs and emits what the steam the turbine feeds at its top (its hottest
+    stage's utility) does for a process: a price of steam is one of heat
+    delivered. The value is positive when the turbine earns; the CO2 change
+    is negative when it saves CO2.
     """
     costing, power = target.config.costing, target.config.power
     hottest = int(np.argmax(utility_data["stage_temperatures"]))
@@ -305,11 +305,11 @@ def _power_economics(
     steam_factor = accounted_emission_factor(steam, idx)
     carbon = float(costing.carbon_price)
     ele_factor = float(costing.ele_emission_factor)
-    fuel = float(work) / float(power.boiler_efficiency)
-    per_hour = float(work) * effective_price(
-        power.ele_price, ele_factor, carbon
-    ) - fuel * effective_price(steam_price, steam_factor, carbon)
-    kg_per_hour = fuel * steam_factor - float(work) * ele_factor
+    per_hour = float(work) * (
+        effective_price(power.ele_price, ele_factor, carbon)
+        - effective_price(steam_price, steam_factor, carbon)
+    )
+    kg_per_hour = float(work) * (steam_factor - ele_factor)
     hours = float(costing.annual_op_time)
     return (
         Value(per_hour * hours / 1000.0, "$/y"),

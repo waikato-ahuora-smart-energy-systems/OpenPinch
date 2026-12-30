@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import warnings
 from functools import partial
 from typing import Any, Iterable
 
@@ -20,6 +21,8 @@ from ..targeting.context import (
     prepare_enrichment_run,
     target_matches_requested_period,
 )
+from ..targeting.cooling_bill import without_pockets
+from .account import exergy_transfer, zones_left_out
 
 __all__ = [
     "apply_exergy_targeting",
@@ -32,9 +35,14 @@ __all__ = [
 _EXERGY_BASES = (
     TargetType.II.value,
     TargetType.IHP.value,
+    TargetType.IR.value,
     TargetType.DHP.value,
+    TargetType.DR.value,
+    TargetType.DORC.value,
     TargetType.DI.value,
 )
+# Those that stand on what the zones below give to and take from the mains.
+_SITE_BASES = (TargetType.II.value, TargetType.IHP.value, TargetType.IR.value)
 
 
 ################################################################################
@@ -293,20 +301,22 @@ def build_exergy_nlp_curves(
 
 
 def apply_exergy_targeting(
-    target: Any, *, dt_cont_multiplier: float = 1.0, zone: Any = None
+    target: Any, *, zone: Any, dt_cont_multiplier: float = 1.0
 ) -> Any:
     """Enrich one existing target with exergy graphs and scalar metrics.
+
+    ``zone`` is the zone the target belongs to. What is released and gained,
+    and so the ``ETE``, counts its process streams, the target's own utilities
+    and its machine's streams (``account.exergy_transfer``). The curves, and
+    the figures read from them, are the net load: a process's, a site's on its
+    mains, or what a machine leaves of either.
 
     Exergy uses real temperatures. Each interval of a shifted GCC or NLP curve
     is un-shifted by the CP-weighted contribution of the target zone's streams
     and utilities in it, so streams with their own ``dt_cont`` are un-shifted by
-    what they were shifted by. ``zone`` is the zone the target belongs to;
-    without it there is no stream data. Where no stream data covers an interval,
-    ``THERMAL_DT_CONT`` times the zone's ``dt_cont_multiplier`` is used.
-
-    Curves already on real temperatures are not moved: the Total Site utility
-    profiles (indirect and indirect heat-pump targets) and heat-pump stream
-    columns, whose streams carry no temperature contribution.
+    what they were shifted by. Where no stream covers an interval,
+    ``THERMAL_DT_CONT`` times the zone's ``dt_cont_multiplier`` is used. The
+    profiles of a site's mains are on real temperatures and are not moved.
     """
     spec = _resolve_target_exergy_spec(
         target, dt_cont_multiplier=dt_cont_multiplier, zone=zone
@@ -340,7 +350,17 @@ def apply_exergy_targeting(
     }
     target.exergy_sources = float(nlp_output["source_total"])
     target.exergy_sinks = float(nlp_output["sink_total"])
-    gained, released = _balanced_curve_exergy_transfer(target, spec)
+    gained, released = exergy_transfer(target, zone)
+    if target.type in _SITE_BASES and (left_out := zones_left_out(target, zone)):
+        warnings.warn(
+            f"{zone.address}: the exergy of this target does not balance and its "
+            "effectiveness can pass 1. "
+            + "; ".join(f"{address} holds streams of its own" for address in left_out)
+            + " beside its sub-zones, which a Total Site target leaves out and "
+            "exergy counts. Put them in a sub-zone.",
+            UserWarning,
+            stacklevel=2,
+        )
     target.exergy_released = released
     target.ETE = gained / released if released > tol else 0.0
     target.exergy_req_min = float(gcc_output[ProblemTableLabel.X_GCC.value][0])
@@ -453,186 +473,67 @@ def _resolve_target_exergy_spec(
             gcc_series=_first_available_column(pt, [ProblemTableLabel.H_NET_UT]),
             # The site utility profiles are built on real utility temperatures.
             gcc_is_real=True,
+            # What the processes give to the mains is their surplus, and what
+            # they take from them their deficit, as on a process.
             branches=[
-                ("hot", _optional_column(pt, ProblemTableLabel.H_HOT_UT), True),
-                ("cold", _optional_column(pt, ProblemTableLabel.H_COLD_UT), True),
+                ("hot", _optional_column(pt, ProblemTableLabel.H_COLD_UT), True),
+                ("cold", _optional_column(pt, ProblemTableLabel.H_HOT_UT), True),
             ],
             t_env=t_env,
             dt_cont_shift=dt_cont_shift,
             stream_shifts=stream_shifts,
         )
 
-    if target_type == TargetType.DHP.value:
-        pt = getattr(target, "pt", None)
-        if pt is None:
+    if target_type in (
+        TargetType.DHP.value,
+        TargetType.IHP.value,
+        TargetType.DR.value,
+        TargetType.IR.value,
+    ):
+        residual = getattr(target, "hpr_residual", None)
+        if residual is None:
             return None
+        # What the machine leaves of the load it stands on: the process's, on
+        # shifted temperatures, or the site's mains, on real ones.
+        profile = residual.profile
+        is_real = profile.temperature_basis == "real"
         return _make_target_spec(
-            temperatures=pt[ProblemTableLabel.T],
-            gcc_series=_first_available_column(
-                pt, [ProblemTableLabel.H_NET_W_AIR, ProblemTableLabel.H_NET_A]
-            ),
+            temperatures=profile.temperatures,
+            gcc_series=profile.net,
+            gcc_is_real=is_real,
             branches=[
-                ("hot", _optional_column(pt, ProblemTableLabel.H_NET_HOT)),
-                ("cold", _optional_column(pt, ProblemTableLabel.H_NET_COLD)),
-                ("hot", _optional_column(pt, ProblemTableLabel.H_HOT_UT)),
-                ("cold", _optional_column(pt, ProblemTableLabel.H_COLD_UT)),
-                # Heat-pump streams carry no temperature contribution, so
-                # their columns are already on real temperatures.
-                ("hot", _optional_column(pt, ProblemTableLabel.H_HOT_HP), True),
-                ("cold", _optional_column(pt, ProblemTableLabel.H_COLD_HP), True),
+                ("hot", profile.cooling, is_real),
+                ("cold", profile.heating, is_real),
             ],
             t_env=t_env,
             dt_cont_shift=dt_cont_shift,
             stream_shifts=stream_shifts,
         )
 
-    if target_type == TargetType.IHP.value:
-        pt = getattr(target, "pt", None)
-        if pt is None:
-            return None
+    if target_type == TargetType.DORC.value:
+        profiles = target.graphs[GraphType.NLP_ORC.value]
+        # What the ORC leaves of the surplus: at a temperature no more than is
+        # left further down, or it would have taken heat that is not there.
+        T = _to_float_array(profiles[ProblemTableLabel.T])
+        left = _to_float_array(
+            profiles[ProblemTableLabel.H_COLD_ORC]
+            - profiles[ProblemTableLabel.H_NET_HOT]
+        )
+        rising_T, rising_left = without_pockets(T[::-1], left[::-1])
+        grid, cooling = rising_T[::-1], rising_left[::-1]
+        heating = np.interp(
+            -grid, -T, _to_float_array(profiles[ProblemTableLabel.H_NET_COLD])
+        )
         return _make_target_spec(
-            temperatures=pt[ProblemTableLabel.T],
-            gcc_series=_first_available_column(
-                pt, [ProblemTableLabel.H_NET_UT, ProblemTableLabel.H_NET_HP]
-            ),
-            # Built on the Total Site utility profiles plus heat-pump streams
-            # with no temperature contribution: all on real temperatures.
-            gcc_is_real=True,
-            branches=[
-                ("hot", _optional_column(pt, ProblemTableLabel.H_HOT_UT), True),
-                ("cold", _optional_column(pt, ProblemTableLabel.H_COLD_UT), True),
-                ("hot", _optional_column(pt, ProblemTableLabel.H_HOT_HP), True),
-                ("cold", _optional_column(pt, ProblemTableLabel.H_COLD_HP), True),
-            ],
+            temperatures=grid,
+            gcc_series=heating + cooling,
+            branches=[("hot", cooling), ("cold", heating)],
             t_env=t_env,
             dt_cont_shift=dt_cont_shift,
             stream_shifts=stream_shifts,
         )
 
     return None
-
-
-def _balanced_curve_exergy_transfer(
-    target: Any, spec: dict[str, Any]
-) -> tuple[float, float]:
-    """Return the exergy gained and released across the BCC heat transfer (kW).
-
-    The Balanced Composite Curves are the process composites plus the
-    utilities (and any heat-pump streams), relative to ``ENV_TEMPERATURE``.
-    Above ambient the hot curve releases exergy and the cold curve gains it;
-    below ambient the roles swap, since cooling a stream there raises its
-    exergy. The ratio of gained to released exergy is the exergy transfer
-    effectiveness: at most 1, and the shortfall is the exergy destroyed in
-    heat transfer. A Direct Integration target uses its real-temperature
-    table. Other targets use their own table, un-shifted interval by interval
-    as the exergy curves are.
-    """
-    t_env = spec["t_env"]
-    pt_real = getattr(target, "pt_real", None)
-    real_columns = (
-        [
-            _optional_column(pt_real, label)
-            for label in (
-                ProblemTableLabel.H_HOT,
-                ProblemTableLabel.H_HOT_UT,
-                ProblemTableLabel.H_COLD,
-                ProblemTableLabel.H_COLD_UT,
-            )
-        ]
-        if pt_real is not None
-        else [None]
-    )
-    if all(column is not None for column in real_columns):
-        t_vals = _to_float_array(pt_real[ProblemTableLabel.T])
-        hot_curves = [(real_columns[0], 0.0), (real_columns[1], 0.0)]
-        cold_curves = [(real_columns[2], 0.0), (real_columns[3], 0.0)]
-    else:
-        pt = target.pt
-        t_vals = spec["temperatures"]
-        n_intervals = max(len(t_vals) - 1, 0)
-        if spec["gcc_is_real"]:
-            hot_offset = cold_offset = np.zeros(n_intervals, dtype=float)
-        else:
-            hot_offset = _interval_shifts(
-                spec.get("hot_shifts"), n_intervals, spec["dt_cont_shift"]
-            )
-            cold_offset = -_interval_shifts(
-                spec.get("cold_shifts"), n_intervals, spec["dt_cont_shift"]
-            )
-        # Heat-pump streams carry no temperature contribution.
-        hot_curves = [
-            (_optional_column(pt, ProblemTableLabel.H_HOT), hot_offset),
-            (_optional_column(pt, ProblemTableLabel.H_HOT_UT), hot_offset),
-            (_optional_column(pt, ProblemTableLabel.H_HOT_HP), 0.0),
-        ]
-        cold_curves = [
-            (_optional_column(pt, ProblemTableLabel.H_COLD), cold_offset),
-            (_optional_column(pt, ProblemTableLabel.H_COLD_UT), cold_offset),
-            (_optional_column(pt, ProblemTableLabel.H_COLD_HP), 0.0),
-        ]
-    gained = released = 0.0
-    for curves, is_hot in ((hot_curves, True), (cold_curves, False)):
-        for h_vals, offset in curves:
-            if h_vals is None:
-                continue
-            # Above ambient the hot curve releases and the cold curve gains;
-            # below ambient it is the other way round.
-            above, below = _curve_exergy_changes(t_vals, h_vals, offset, t_env)
-            if is_hot:
-                released += above
-                gained += below
-            else:
-                released += below
-                gained += above
-    return float(gained), float(released)
-
-
-def _curve_exergy_changes(
-    t_vals: np.ndarray,
-    h_vals: np.ndarray,
-    offset: np.ndarray | float,
-    t_env: float,
-) -> tuple[float, float]:
-    """Return the (above-ambient, below-ambient) exergy of a T-H curve, in kW.
-
-    Each interval contributes dH (1 - T0/T) integrated along it, which is
-    positive above ambient and negative below; intervals that cross ambient
-    are split there, and the below-ambient part is returned as a magnitude.
-    ``t_vals`` are in degC, falling down the table, and ``offset`` moves each
-    interval onto real temperatures. A linear segment is integrated exactly.
-    """
-    h_vals = np.nan_to_num(np.asarray(h_vals, dtype=float))
-    t_abs = np.asarray(t_vals, dtype=float) + C_to_K
-    t_upper = t_abs[:-1] + offset
-    t_lower = t_abs[1:] + offset
-    t_ref = t_env + C_to_K
-    delta_h = h_vals[:-1] - h_vals[1:]
-    above = below = 0.0
-    for t_u, t_l, d_h in zip(
-        np.broadcast_to(t_upper, delta_h.shape),
-        np.broadcast_to(t_lower, delta_h.shape),
-        delta_h,
-    ):
-        if abs(d_h) <= tol:
-            continue
-        span = t_u - t_l
-        if abs(span) <= tol:
-            pieces = [d_h * (1.0 - t_ref / t_u)]
-        else:
-            cp = d_h / span
-            hi, lo = max(t_u, t_l), min(t_u, t_l)
-            bounds = [hi, t_ref, lo] if lo < t_ref < hi else [hi, lo]
-            sign = 1.0 if span > 0 else -1.0
-            pieces = [
-                sign * cp * ((a - b) - t_ref * np.log(a / b))
-                for a, b in zip(bounds[:-1], bounds[1:])
-            ]
-        for piece in pieces:
-            if piece >= 0.0:
-                above += piece
-            else:
-                below -= piece
-    return float(above), float(below)
 
 
 def _zone_stream_shift_sources(

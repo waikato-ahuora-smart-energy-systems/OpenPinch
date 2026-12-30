@@ -62,9 +62,10 @@ capital, and ``"payback"`` on the installed capital over that annual saving,
 in years; ``"auto"`` and ``"total_annualised_cost"`` keep the annual cost
 change. An ORC is a target only if it saves at least 1 $/y on that basis: on
 the annual cost change, or on its operation under ``"operating_cost"`` and
-``"payback"``. ``ORC_CAPITAL_BUDGET`` ($) caps the installed capital under any
-objective: a design over it is never picked, and with none within it there is
-no ORC target. A shared multi-period ORC is ranked the same way on the
+``"payback"``. Where none does, the target is the case without an ORC: no
+stages, no power and no cost, with a warning and the reason in
+``no_machine_reason``. ``ORC_CAPITAL_BUDGET`` ($) caps the installed capital under any
+objective: a design over it is never picked. A shared multi-period ORC is ranked the same way on the
 year's costs. The two plots draw the last ORC target on the grand composite
 curve and on the net load profiles.
 
@@ -150,9 +151,16 @@ helps only where the curve below the pinch has a second temperature worth
 evaporating at. Per-period targets are each a machine sized to its period; a
 plant installs one machine, so cost the shared target.
 
+The change in cooling is the change of the case's whole utility bill, each
+utility at its own price, and the search sizes the ORC on it. An ORC that takes
+heat from steam you sell gives up that income, so it is often better colder and
+smaller, below the steam main. ``COSTING_ORC_COOLING_PRICE``, where set, prices
+all of the ORC's cooling alike instead.
+
 The heat the condensers reject is in the target's cold utility, cost and
 emissions, on the utility that rejects heat to ambient, so the cooling falls by
-the power only. A warning says when that utility returns too warm for
+the power only. It is not recovered into cold process streams, even where it is
+hot enough for one. A warning says when that utility returns too warm for
 ``ORC_T_COND``: water from 20 to 30 degC with 5 K on both sides needs a
 condenser at 40 degC, and one at 30 degC reports more power than such water
 allows.

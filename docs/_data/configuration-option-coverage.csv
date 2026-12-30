@@ -203,4 +203,3 @@ POWER_ETA_MECH,power,guide,guides/cogeneration-workflows.rst
 POWER_TURB_MODEL,power,internal,
 POWER_HIGH_P_COND_FLASH_ENABLED,power,guide,guides/cogeneration-workflows.rst
 POWER_ELE_PRICE,power,notebook,23_prices_objectives_and_carbon.ipynb
-POWER_BOILER_EFFICIENCY,power,guide,fundamentals/carbon-pricing-and-emissions.rst

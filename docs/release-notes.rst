@@ -16,9 +16,47 @@ Breaking changes and new refusals
   ``None`` is left out. A design with ``heat_pump=`` refuses a wrong option, or
   a cycle it does not know, before it designs anything; a site took one for a
   machine size without a network, and returned a design with no machine.
+- ``POWER_BOILER_EFFICIENCY`` is removed. A case stored with it still loads, with
+  a warning, and leaves it out; a call given it is refused.
+- ``carnot_orc`` and ``organic_rankine_cycle`` no longer raise
+  ``OrcTargetingError`` where no ORC pays. They return the case without one,
+  with a warning and the reason in ``no_machine_reason``; no stages, no power
+  and no cost change. A surplus too cold for an ORC and an unknown fluid still
+  raise.
 
 Changed results
 
+- The heat behind a turbine's power costs and emits what the same steam does for
+  a process. It was divided by ``POWER_BOILER_EFFICIENCY`` (0.85), so one kWh of
+  a main cost a turbine 17.6 % more, although a price of a hot utility is one of
+  heat delivered and pays for the boiler already. ``power_value_change`` is
+  higher: 187.3 kW of work from steam at 20 $/MWh is charged 31,085 $/y for
+  36,570, and the turbine of the packaged ``pulp_mill`` earns 8.12 million $/y for
+  7.51.
+- An ORC is sized on the utility bill it really changes, each utility at its own
+  price, for one period and for a machine shared by periods. The search priced
+  all the heat an ORC takes alike, so beside a steam main sold at 20 $/MWh it
+  chose one that lost 837,537 $/y of income, and the call was refused; it now
+  finds one below the main that saves 295,800 $/y. A case with one cooler does not
+  change, nor do the Carnot targets of the packaged cases; their simulated ones
+  move by 0.1 % or less.
+- Exergy is counted in one way for every target: the process streams of the zone
+  and of all zones below it, the utilities the target itself reports and the
+  streams of its machine, each at its real temperatures. A site's ``ETE`` left
+  out what its processes destroy inside themselves, a Region's came to 1.06, and
+  a heat pump's was read with the utilities of the case without it. ``ETE`` of a
+  site: ``pulp_mill`` 0.634 for 0.670, ``zonal_site`` 0.796 for 0.922,
+  ``chocolate_factory`` 0.700 for 0.857 and ``basic_pinch`` 0.771 for 0.452. The
+  exergy destroyed is now the one utility placement reports for the same
+  utilities. Direct targets do not change.
+- ``exergy_sources`` of a site is what its processes give to the utility mains and
+  ``exergy_sinks`` what they take, as on a process. The two were the other way
+  round: 85.5 and 10.9 MW on ``pulp_mill`` are now 10.9 and 85.5. After a heat
+  pump they, ``exergy_req_min`` and ``exergy_des_min`` belong to the load that the
+  heat pump leaves.
+- Where an ORC brings the cooling of a case back within the limit of its water,
+  a chiller beside it is priced at the water again, not at the cooler beyond the
+  limit.
 - The dt_cont multiplier scales the approach of a machine, ``HPR_DT_CONT``,
   ``HPR_DT_ENV_CONT`` and ``ORC_DT_CONT``, as it scales every stream's
   contribution, in a target, a design, a retrofit and the case
@@ -782,11 +820,21 @@ Turbines, ORC, vapour recompression and exergy
   right) or, with unit operations, on their summed use without heat recovery:
   the 16 processes of ``pulp_mill`` sum to 21,087 kW instead of 31,390. Exergy
   of ``basic_pinch`` was 0.77 or 0.45 by the call before, and an error on a
-  fresh problem; it is 0.45. Name a heat pump's or refrigerator's target to
+  fresh problem; it is the site's, 0.77 as counted now. Name a heat pump's or refrigerator's target to
   stand on it. Both now also take ``include_subzones=True`` on any site or
   region, where they could raise.
 - The year of an all-periods cogeneration run counts a period without turbine
   work as 0 kW. The yearly summary and the Excel export raised an error.
+- ``exergy`` takes the target of a refrigerator, on the process or on the utility
+  system, and of an ORC as ``base_target``; it refused both. The target of an ORC
+  holds its machine's streams in ``orc_hot_streams`` and ``orc_cold_streams``.
+- ``exergy`` warns where a zone below the top one holds streams of its own beside
+  its sub-zones. A Total Site target leaves them out, so the exergy does not
+  balance and ``ETE`` can pass 1.
+- Exergy targeted in one period only is left out of the year's row. The summary
+  with ``include_weighted_average=True`` and the export raised an error.
+- ``energy_transfer`` says why it cannot stand on a machine's target: its diagram
+  leaves a machine's streams out.
 - The exergetic figures show their turning point at ambient temperature. The
   point was dropped where it lay on one line with its neighbours. No number
   moves.

@@ -576,8 +576,14 @@ class DirectOrcTarget(GraphBackedTarget, UtilitySummaryTarget):
     orc_power_value: float
     orc_cooling_cost_change: float
     orc_total_annualized_cost_change: float
+    # The condensers' heat, and what the evaporators take along their profiles,
+    # on real temperatures.
+    orc_hot_streams: StreamCollection = Field(default_factory=StreamCollection)
+    orc_cold_streams: StreamCollection = Field(default_factory=StreamCollection)
     # The CO2 change against no ORC (t/y): negative when it saves CO2.
     orc_emissions_change: Any = None
+    # Why the target has no machine: it is then the case without an ORC.
+    no_machine_reason: Optional[str] = None
 
 
 AnyTargetModel = (

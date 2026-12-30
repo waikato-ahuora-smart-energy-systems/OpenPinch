@@ -1,12 +1,10 @@
-"""A cogeneration target's power credit and extra boiler fuel (adoption plan
-row 13, gap 20, decision 1).
+"""A cogeneration target's power credit and the heat behind it (adoption plan
+row 13, gap 20, decision 1; row S6.1 of 0.14.0).
 
 The turbine's shaft work is worth ``POWER_ELE_PRICE`` at its effective
-price (carbon at ``COSTING_ELE_EMISSION_FACTOR``), as ORC power is. Raising
-the turbine's inlet steam burns extra boiler fuel, the shaft work over
-``POWER_BOILER_EFFICIENCY``, charged at the effective price of the steam
-the turbine feeds at its top (its hottest stage's utility) and accounted at
-that utility's factor.
+price (carbon at ``COSTING_ELE_EMISSION_FACTOR``), as ORC power is. The heat
+behind it costs and emits what the steam the turbine feeds at its top (its
+hottest stage's utility) does for a process.
 """
 
 from __future__ import annotations
@@ -68,9 +66,14 @@ def turbine_of_100_kw(monkeypatch):
     monkeypatch.setattr(pca, "_result_with_utility_indices", lambda r, _i: r)
 
 
-def test_power_is_credited_less_the_extra_boiler_fuel(turbine_of_100_kw):
-    # 100 kW at the default 100 $/MWh, less 100 / 0.85 kW of fuel at the
-    # top steam's 20 $/MWh, over 1000 h.
+def test_the_heat_behind_the_power_costs_what_the_steam_costs_a_process(
+    turbine_of_100_kw,
+):
+    # Row S6.1, decided by the user on 30 December 2026: a price of steam is
+    # a price of heat delivered and pays for the boiler already, so the
+    # turbine's heat is no longer divided by a boiler efficiency of 0.85.
+    # 100 kW at the default 100 $/MWh, less 100 kW of heat at the top
+    # steam's 20 $/MWh, over 1000 h.
     target = _target(
         {"COSTING_ANNUAL_OP_TIME": 1000.0},
         _steam("LPS", 130.0, price=5.0),
@@ -80,15 +83,16 @@ def test_power_is_credited_less_the_extra_boiler_fuel(turbine_of_100_kw):
     out = pca.get_power_cogeneration_above_pinch(target)
 
     assert _amount(out.power_value_change) == pytest.approx(
-        (100.0 * 100.0 - 100.0 / 0.85 * 20.0) * 1000.0 / 1000.0
+        (100.0 * 100.0 - 100.0 * 20.0) * 1000.0 / 1000.0
     )
 
 
-def test_the_turbines_co2_change_is_its_fuel_less_the_grid_power_it_displaces(
+def test_the_turbines_co2_change_is_its_steams_less_the_grid_power_it_displaces(
     turbine_of_100_kw,
 ):
-    # Fuel: 100 / 0.85 kW at the top steam's 0.2 kg/kWh; grid: 100 kW at
-    # 0.5 kg/kWh; over 1000 h, in t/y.
+    # Row S6.1: the 100 kW of heat behind the power emits the top steam's own
+    # 0.2 kg/kWh, not that over a boiler efficiency; grid: 100 kW at 0.5
+    # kg/kWh; over 1000 h, in t/y.
     target = _target(
         {"COSTING_ANNUAL_OP_TIME": 1000.0, "COSTING_ELE_EMISSION_FACTOR": 0.5},
         _steam("MPS", 180.0, price=20.0, factor=0.2),
@@ -97,7 +101,7 @@ def test_the_turbines_co2_change_is_its_fuel_less_the_grid_power_it_displaces(
     out = pca.get_power_cogeneration_above_pinch(target)
 
     assert _amount(out.power_emissions_change) == pytest.approx(
-        (100.0 / 0.85 * 0.2 - 100.0 * 0.5) * 1000.0 / 1000.0
+        (100.0 * 0.2 - 100.0 * 0.5) * 1000.0 / 1000.0
     )
 
 

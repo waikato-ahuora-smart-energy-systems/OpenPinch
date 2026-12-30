@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import re
+import warnings
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
@@ -661,11 +662,18 @@ CONFIG_FIELD_SPECS: dict[str, ConfigurationFieldSpec] = {
     "POWER_TURB_MODEL": _spec(str, TurbineModel.MEDINA_FLORES.value, "power", "turb_model", enum_cls=TurbineModel),
     "POWER_HIGH_P_COND_FLASH_ENABLED": _spec(bool, False, "power", "high_p_cond_flash_enabled"),
     "POWER_ELE_PRICE": _spec(float, 100.0, "power", "ele_price", numeric_min=0.0),
-    "POWER_BOILER_EFFICIENCY": _spec(float, 0.85, "power", "boiler_efficiency", numeric_min=0.0, numeric_max=1.0, positive=True),
 }
 # fmt: on
 
 INTERNAL_METHOD_OPTION_KEYS = frozenset({"HPR_TYPE", "ORC_MODEL", "POWER_TURB_MODEL"})
+# Options that are gone but that a stored case may still hold, and what holds
+# instead: such a case loads without them, with a warning.
+REMOVED_OPTIONS = {
+    "POWER_BOILER_EFFICIENCY": (
+        "the heat behind a turbine's power costs the steam's own price, "
+        "which pays for the boiler already"
+    ),
+}
 # What the price of steam reads in a case with a turbine
 # (POWER_TURBINE_WORK_ENABLED), besides the options fixed when it is loaded.
 STEAM_PRICE_OPTION_KEYS = frozenset(
@@ -739,6 +747,13 @@ def _validate_configuration_options(
     if not isinstance(options, dict):
         raise ValueError("Configuration options must be provided as a dict.")
 
+    for name in REMOVED_OPTIONS.keys() & options.keys():
+        warnings.warn(
+            f"{name} is no longer an option and is left out: {REMOVED_OPTIONS[name]}.",
+            UserWarning,
+            stacklevel=2,
+        )
+    options = {key: v for key, v in options.items() if key not in REMOVED_OPTIONS}
     supported = (
         CONFIG_FIELD_SPECS if allow_method_selectors else USER_CONFIG_FIELD_SPECS
     )

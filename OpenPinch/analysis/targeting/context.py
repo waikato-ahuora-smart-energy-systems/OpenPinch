@@ -108,11 +108,13 @@ def normalize_base_target_type(
     supported: tuple[str, ...],
     *,
     service: str,
+    reason: str = "",
 ) -> str | None:
     """Validate an explicit base-target override against ``supported``.
 
     ``service`` names the calling analysis in the error message, e.g.
-    ``"exergy"`` renders ``"Unsupported exergy base_target_type ..."``.
+    ``"exergy"`` renders ``"Unsupported exergy base_target_type ..."``, and
+    ``reason`` ends it with why the others do not serve.
     """
     if base_target_type is None:
         return None
@@ -122,7 +124,7 @@ def normalize_base_target_type(
         supported_text = ", ".join(supported)
         raise ValueError(
             f"Unsupported {service} base_target_type "
-            f"{normalized!r}. Supported types: {supported_text}."
+            f"{normalized!r}. Supported types: {supported_text}. {reason}".rstrip()
         )
     return normalized
 

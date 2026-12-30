@@ -1415,13 +1415,5 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
             "carbon at COSTING_ELE_EMISSION_FACTOR."
         ),
     ),
-    "POWER_BOILER_EFFICIENCY": FieldText(
-        "Turbine boiler efficiency", None,
-        (
-            "Efficiency of the boiler that raises a turbine's extra steam: the "
-            "turbine's shaft work over this is the extra fuel, charged at the price "
-            "and factor of the hottest steam the turbine feeds."
-        ),
-    ),
 }
 # fmt: on
