@@ -258,6 +258,17 @@ more than that, with a warning that names the sum, and ``"payback"`` divides
 that sum by the yearly saving. The exchangers stay in the network's
 ``capital_cost``, so the total annual cost pays for them once.
 
+``HPR_OBJECTIVE`` says what the networks are ranked on. Under ``"auto"`` and
+``"total_annualised_cost"`` it is the total annual cost. Under
+``"operating_cost"`` it is the operating cost a year ($/y), the electricity
+and the heat rejected to air in it, for the networks with a heat pump and
+without: the plant that costs least to run is selected. Under ``"payback"``
+(years) and ``"least_work"`` (kW of work per kW of duty) the networks without
+a heat pump have no value and rank after those that have. Under all three a
+heat pump network that costs no less to run than the cheapest without one is
+left out, with a warning. A network's ``summary_metrics`` hold the value as
+``heat_pump_objective``, with its name and unit.
+
 The network names the heat pump's condenser and evaporator streams, which
 the problem does not hold: the design added them to a case of its own. The
 machine carries them (``NetworkHeatPump.streams``, the stream input records

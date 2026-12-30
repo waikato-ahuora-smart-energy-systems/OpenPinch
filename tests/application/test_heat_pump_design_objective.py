@@ -2,9 +2,9 @@
 
 Decision 3 of 2026-12-15 and Q2 of the adoption work plan: total annual
 cost ranks on the network's total annual cost; "operating_cost" on the
-network's operating cost over the heat pump's duty; "least_work" on its
-work over its duty; "payback" on its record capital over the network's
-annual saving against the network without a heat pump.
+network's operating cost a year (user 2026-12-27); "least_work" on the heat
+pump's work over its duty; "payback" on its installed capital over the
+network's annual saving against the network without a heat pump.
 """
 
 from __future__ import annotations
@@ -46,10 +46,8 @@ def test_payback_is_the_machines_capital_over_the_networks_saving():
     assert value == pytest.approx(4.0)
 
 
-@pytest.mark.parametrize(("refrigeration", "duty"), [(False, 500.0), (True, 350.0)])
-def test_operating_cost_is_the_networks_over_the_heat_pumps_duty(refrigeration, duty):
-    # A heat pump's duty is its condenser's; a refrigerator's, its
-    # evaporator's.
+@pytest.mark.parametrize("refrigeration", [False, True])
+def test_operating_cost_is_the_networks_a_year(refrigeration):
     network = HeatExchangerNetwork(utility_cost=300_000.0, total_annual_cost=500_000.0)
 
     value = network_objective(
@@ -60,7 +58,7 @@ def test_operating_cost_is_the_networks_over_the_heat_pumps_duty(refrigeration, 
         refrigeration=refrigeration,
     )
 
-    assert value == pytest.approx(300_000.0 / duty)
+    assert value == pytest.approx(300_000.0)
 
 
 def test_least_work_is_the_heat_pumps_work_over_its_duty():
@@ -155,9 +153,12 @@ def _outcome(task_id, *, utility, total, exchangers=()):
     )
 
 
-def _ranked_view(monkeypatch, objective, runs, plain_total=450_000.0, **kwargs):
+def _ranked_view(
+    monkeypatch, objective, runs, plain_total=450_000.0, more_plain=(), **kwargs
+):
     """The view of a design without a heat pump (400,000 $/y to run, at a
-    total of ``plain_total``) and ``runs``' heat pump networks, each a
+    total of ``plain_total``, and ``more_plain``'s networks, each a (utility,
+    total)) and ``runs``' heat pump networks, each a
     (record, utility, total) before its machine and, where given, the
     installed cost of the exchangers on it, ranked on ``objective``;
     with ranking and selection by the real ranking key."""
@@ -181,7 +182,13 @@ def _ranked_view(monkeypatch, objective, runs, plain_total=450_000.0, **kwargs):
     monkeypatch.setattr(design, "capped_heat_pump_streams", lambda case: set())
     plain = SimpleNamespace(
         result=SimpleNamespace(
-            ranked_networks=(_outcome("plain", utility=400_000.0, total=plain_total),)
+            ranked_networks=(
+                _outcome("plain", utility=400_000.0, total=plain_total),
+                *(
+                    _outcome(f"plain-{index}", utility=utility, total=total)
+                    for index, (utility, total) in enumerate(more_plain)
+                ),
+            )
         )
     )
     pairs = [
@@ -224,9 +231,40 @@ def test_a_design_selects_the_heat_pump_network_that_pays_back_soonest(monkeypat
     assert result.network.heat_pumps == (cheap,)
 
 
+def test_operating_cost_selects_the_network_that_costs_least_to_run(monkeypatch):
+    # 261,250 $/y with 750 kW of heat pump, 241,986 $/y with 300 kW, each
+    # machine's 120,000 $/y of electricity in it. Over the machines' duty the
+    # first scored better (348 against 807 $/(kW y)) and won, though the plant
+    # costs more to run (user 2026-12-27).
+    large = _record(condenser_duty=750.0)
+    small = _record(condenser_duty=300.0)
+
+    result = _ranked_view(
+        monkeypatch,
+        "operating_cost",
+        [(large, 141_250.0, 400_000.0), (small, 121_986.0, 400_000.0)],
+    )
+
+    assert result.network.heat_pumps == (small,)
+
+
+def test_operating_cost_ranks_the_networks_without_a_heat_pump_on_theirs(monkeypatch):
+    # No heat pump network saves: the dearer of the two without one, 10,000
+    # $/y more in all, costs 20,000 $/y less to run.
+    with pytest.warns(UserWarning, match="do not save"):
+        result = _ranked_view(
+            monkeypatch,
+            "operating_cost",
+            [(_record(), 300_000.0, 400_000.0)],
+            more_plain=[(380_000.0, 460_000.0)],
+        )
+
+    assert result.network.utility_cost == 380_000.0
+
+
 @pytest.mark.parametrize(
     ("objective", "unit"),
-    [("payback", "y"), ("operating_cost", "$/(kW y)"), ("least_work", "kW/kW")],
+    [("payback", "y"), ("operating_cost", "$/y"), ("least_work", "kW/kW")],
 )
 def test_a_ranked_heat_pump_network_names_its_objective_and_unit(
     monkeypatch, objective, unit
@@ -244,16 +282,16 @@ def test_a_ranked_heat_pump_network_names_its_objective_and_unit(
 
 
 def test_a_refrigerators_networks_rank_on_its_evaporator_duty(monkeypatch):
-    # 270,000 $/y to run over the refrigerator's 350 kW of evaporator duty.
+    # 150 kW of work over the refrigerator's 350 kW of evaporator duty.
     result = _ranked_view(
         monkeypatch,
-        "operating_cost",
+        "least_work",
         [(_record(), 150_000.0, 400_000.0)],
         refrigeration=True,
     )
 
     assert result.network.summary_metrics["heat_pump_objective"] == pytest.approx(
-        270_000.0 / 350.0
+        150.0 / 350.0
     )
 
 

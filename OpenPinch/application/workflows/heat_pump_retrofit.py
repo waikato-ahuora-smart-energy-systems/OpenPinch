@@ -352,29 +352,35 @@ def heat_pump_step(
 
 
 def retrofit_objective(objective: str, design) -> float:
-    """A heat pump retrofit design's value on ``objective`` (adoption row
-    5): under "payback" its own payback, its capital over its savings
-    against the existing network (infinite where it saves nothing); under
-    "operating_cost" its utility cost (the machine's electricity included)
-    over its heat pumps' condenser duty; under "least_work" their work over
-    that duty."""
+    """A retrofit design's value on ``objective`` (adoption row 5): under
+    "payback" its own payback, its capital over its savings against the
+    existing network (infinite where it saves nothing); under
+    "operating_cost" its utility cost a year (a heat pump's electricity
+    included; user 2026-12-27); under "least_work" its heat pumps' work over
+    their condenser duty."""
     if objective == "payback":
         years = design.payback_years
         return float("inf") if years is None else float(years)
+    if objective == "operating_cost":
+        return float(design.utility_cost)
     machines = design.network.heat_pumps
     duty = sum(float(machine.condenser_duty) for machine in machines)
-    if objective == "least_work":
-        return sum(float(machine.work) for machine in machines) / duty
-    return float(design.utility_cost) / duty
+    return sum(float(machine.work) for machine in machines) / duty
+
+
+# HPR_OBJECTIVE values that keep another design at a step than the best net
+# annual benefit.
+_HEAT_PUMP_OBJECTIVES = frozenset({"payback", "operating_cost", "least_work"})
 
 
 def _best(designs, objective: str):
     """The design one number of steps keeps: under "payback" the one that
     pays back soonest (a design that saves nothing never does); under
-    "operating_cost" and "least_work", which a design without a heat pump
-    has no value on, the heat pump design best on it among those that cost
-    less to run than every design without one (row 3's rule, asked
-    2026-12-15); otherwise, or with none, the best net annual benefit.
+    "operating_cost" the one that costs least to run; under "least_work",
+    which a design without a heat pump has no value on, the heat pump design
+    best on it among those that cost less to run than every design without
+    one (row 3's rule, asked 2026-12-15); otherwise, or with none, the best
+    net annual benefit.
     Scores alike to nine significant digits tie, as in the ranking of
     designs (``outcome_ranking_key``): the better net annual benefit wins."""
 
@@ -382,9 +388,9 @@ def _best(designs, objective: str):
         value = retrofit_objective(objective, design)
         return float(f"{value:.9g}"), -design.net_annual_benefit
 
-    if objective == "payback":
+    if objective in ("payback", "operating_cost"):
         return min(designs, key=score)
-    if objective in ("operating_cost", "least_work"):
+    if objective == "least_work":
         plain = [d for d in designs if not d.network.heat_pumps]
         cheapest = min((float(d.utility_cost) for d in plain), default=float("inf"))
         saving = [
@@ -403,9 +409,10 @@ def joined(base, *sized, objective: str = "auto") -> HeatExchangerNetworkRetrofi
 
     A heat pump step is its search's first step, so that search's design
     after ``n`` further steps stands at step ``n + 1``. Each number of
-    steps keeps the design with the best net annual benefit; the
-    candidates of all are counted and their failed solves added step by
-    step.
+    steps keeps the design best on ``objective`` (``_best``) and, under an
+    objective other than cost, the base search's own design after it where
+    that is another; the candidates of all are counted and their failed
+    solves added step by step.
     """
 
     results = ((base, 0), *((result, 1) for result in sized))
@@ -417,7 +424,14 @@ def joined(base, *sized, objective: str = "auto") -> HeatExchangerNetworkRetrofi
             for result, offset in results
             if step - offset < len(result.frontier)
         ]
-        frontier.append(_best(designs, objective))
+        kept = _best(designs, objective)
+        frontier.append(kept.model_copy(update={"steps": step}))
+        if objective in _HEAT_PUMP_OBJECTIVES and step < len(base.frontier):
+            # The objective may keep a design that loses money where the
+            # search without the heat pump found one that does not.
+            plain = base.frontier[step]
+            if plain is not kept:
+                frontier.append(plain.model_copy(update={"steps": step}))
     # A search that ran out of candidates also counts the failures of the
     # last depth it tried, which gave no design: its failed solves can run
     # one step past its frontier.
@@ -428,6 +442,7 @@ def joined(base, *sized, objective: str = "auto") -> HeatExchangerNetworkRetrofi
         for index, count in enumerate(result.failed_solves):
             failed[index + offset] += int(count)
     return HeatExchangerNetworkRetrofitResult(
+        objective=objective,
         frontier=mark_dominated(frontier),
         evaluated_designs=sum(result.evaluated_designs for result, _ in results),
         failed_solves=tuple(failed),
@@ -559,4 +574,6 @@ def retrofit_with_heat_pump(
                 UserWarning,
                 stacklevel=2,
             )
-    return joined(base, *sized, objective=objective) if sized else base
+    if not sized and objective not in _HEAT_PUMP_OBJECTIVES:
+        return base
+    return joined(base, *sized, objective=objective)

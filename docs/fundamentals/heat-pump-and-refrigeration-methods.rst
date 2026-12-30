@@ -170,6 +170,12 @@ fixed.
        heat pump.
      - Fixed
 
+**In a network.** A network designed or retrofitted with a heat pump is chosen
+on the same objective, counted for the whole plant: under
+``"operating_cost"`` its operating cost a year ($/y), since a network's cost
+over its heat pump's duty would favour the larger machine where the plant
+costs more to run. See :doc:`../guides/heat-pumps-in-network-design`.
+
 **What fixes the load.** ``"least_work"`` and ``"payback"`` fix the load
 themselves; any objective does with ``HPR_ENFORCE_HEATING_DUTY``. Heating a
 design leaves unserved is then penalised, as a refrigerator's unserved

@@ -897,7 +897,7 @@ _NETWORK_OBJECTIVES = frozenset({"payback", "operating_cost", "least_work"})
 # The unit of each one's network value.
 _NETWORK_OBJECTIVE_UNITS = {
     "payback": "y",
-    "operating_cost": "$/(kW y)",
+    "operating_cost": "$/y",
     "least_work": "kW/kW",
 }
 
@@ -910,21 +910,38 @@ def network_objective(
     baseline_operating: float,
     refrigeration: bool = False,
 ) -> float:
-    """A heat pump network's value on ``objective`` (Q2 of the adoption
-    work plan): under "payback" the machine's installed capital, the
-    exchangers on its streams in it, over the
-    network's annual saving on its operating cost (``utility_cost``, the
-    machine's electricity included) against ``baseline_operating``, the
-    network without a heat pump; under "operating_cost" that operating cost
-    over the machine's duty (its condenser's, a refrigerator's
-    evaporator's); under "least_work" its work over that duty."""
+    """A heat pump network's value on ``objective``: under "operating_cost"
+    its operating cost a year (``utility_cost``, the machine's electricity
+    included; user 2026-12-27); under "payback" the machine's installed
+    capital, the exchangers on its streams in it, over the network's annual
+    saving on that cost against ``baseline_operating``, the network without a
+    heat pump; under "least_work" the machine's work over its duty (its
+    condenser's, a refrigerator's evaporator's)."""
     operating = float(network.utility_cost)
     duty = float(record.evaporator_duty if refrigeration else record.condenser_duty)
     if objective == "operating_cost":
-        return operating / duty
+        return operating
     if objective == "least_work":
         return float(record.work) / duty
     return record.installed_capital_cost / (float(baseline_operating) - operating)
+
+
+def _ranked_on(objective: str, network, value: float | None):
+    """``network`` with its ``value`` on ``objective``, that objective's name
+    and its unit in its ``summary_metrics``; with no value, marked to rank
+    after the networks that have one."""
+    ranked = (
+        {RANKED_AFTER_HEAT_PUMPS: True}
+        if value is None
+        else {
+            HEAT_PUMP_OBJECTIVE: float(value),
+            "heat_pump_objective_name": objective,
+            "heat_pump_objective_unit": _NETWORK_OBJECTIVE_UNITS[objective],
+        }
+    )
+    return network.model_copy(
+        update={"summary_metrics": dict(network.summary_metrics) | ranked}
+    )
 
 
 def heat_pump_design_view(
@@ -982,7 +999,8 @@ def heat_pump_design_view(
     ranked = list(ranked_networks(result))
     plain_count = len(ranked)
     # Under payback, operating cost or least work, a heat pump network ranks
-    # on that value against the cheapest network to run without one.
+    # on that value, and only if it costs less to run than every network
+    # without one.
     on_objective = objective in _NETWORK_OBJECTIVES
     baseline = min(
         (
@@ -1019,23 +1037,16 @@ def heat_pump_design_view(
                 continue
             kept += 1
             if on_objective:
-                network = network.model_copy(
-                    update={
-                        "summary_metrics": dict(network.summary_metrics)
-                        | {
-                            HEAT_PUMP_OBJECTIVE: network_objective(
-                                objective,
-                                network,
-                                machine,
-                                baseline_operating=baseline,
-                                refrigeration=refrigeration,
-                            ),
-                            "heat_pump_objective_name": objective,
-                            "heat_pump_objective_unit": _NETWORK_OBJECTIVE_UNITS[
-                                objective
-                            ],
-                        }
-                    }
+                network = _ranked_on(
+                    objective,
+                    network,
+                    network_objective(
+                        objective,
+                        network,
+                        machine,
+                        baseline_operating=baseline,
+                        refrigeration=refrigeration,
+                    ),
                 )
             ranked.append(
                 outcome.model_copy(
@@ -1064,17 +1075,18 @@ def heat_pump_design_view(
             UserWarning,
             stacklevel=2,
         )
-    if on_objective and len(ranked) > plain_count:
-        # A network without a heat pump has no value on the objective: it
-        # ranks after every heat pump network, on its own cost.
+    to_run = objective == "operating_cost"
+    if to_run or (on_objective and len(ranked) > plain_count):
+        # A network without a heat pump costs something to run too. It has no
+        # value on the other objectives: it ranks after every heat pump
+        # network, on its own cost.
         ranked[:plain_count] = [
             outcome.model_copy(
                 update={
-                    "network": outcome.network.model_copy(
-                        update={
-                            "summary_metrics": dict(outcome.network.summary_metrics)
-                            | {RANKED_AFTER_HEAT_PUMPS: True}
-                        }
+                    "network": _ranked_on(
+                        objective,
+                        outcome.network,
+                        outcome.network.utility_cost if to_run else None,
                     )
                 }
             )

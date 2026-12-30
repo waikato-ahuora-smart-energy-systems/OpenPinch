@@ -99,6 +99,9 @@ class HeatExchangerNetworkRetrofitDesign(BaseModel):
     net_annual_benefit: float
     payback_years: float | None = None
     dominated: bool = False
+    # The search steps it took, where they are not its place in the frontier:
+    # a retrofit with a heat pump can hold two designs of one step.
+    steps: int | None = None
     # The network's utility emissions (t/y), beside its utility cost; None
     # when the search was run without the problem's emission factors.
     utility_emissions: float | None = None
@@ -112,7 +115,10 @@ class HeatExchangerNetworkRetrofitResult(BaseModel):
     """Retrofit search result: the best design for each number of steps.
 
     ``frontier[n]`` is the design after ``n`` steps that the search found
-    best by net annual benefit; ``frontier[0]`` is the existing network. A
+    best by net annual benefit; ``frontier[0]`` is the existing network. With
+    a heat pump and an ``objective`` of "payback", "operating_cost" or
+    "least_work", a step holds the design best on that and then, where it is
+    another, the best without the heat pump: ``steps`` of each says its step. A
     step is one structural change with the area additions it keeps (the
     structure strategy) or one modification (the stepwise strategy), so
     ``modification_count`` can exceed ``n``.
@@ -128,17 +134,27 @@ class HeatExchangerNetworkRetrofitResult(BaseModel):
     frontier: tuple[HeatExchangerNetworkRetrofitDesign, ...] = Field(min_length=1)
     evaluated_designs: int = 0
     failed_solves: tuple[int, ...] = ()
+    # The HPR_OBJECTIVE a retrofit with a heat pump kept each step's design
+    # on; None for a search without one.
+    objective: str | None = None
 
     @property
     def selected(self) -> HeatExchangerNetworkRetrofitDesign:
         """The design with the best net annual benefit, fewest steps on a
-        tie."""
+        tie. Under "operating_cost" the one that costs least to run, alike to
+        nine significant digits a tie, which the best net annual benefit
+        breaks first."""
 
-        best = max(
-            range(len(self.frontier)),
-            key=lambda n: (self.frontier[n].net_annual_benefit, -n),
-        )
-        return self.frontier[best]
+        def rank(n):
+            design = self.frontier[n]
+            to_run = (
+                float(f"{design.utility_cost:.9g}")
+                if self.objective == "operating_cost"
+                else 0.0
+            )
+            return to_run, -design.net_annual_benefit, n
+
+        return self.frontier[min(range(len(self.frontier)), key=rank)]
 
     def frame(self) -> pd.DataFrame:
         """One row per frontier step (0 is the existing network): its
@@ -165,7 +181,7 @@ class HeatExchangerNetworkRetrofitResult(BaseModel):
         return pd.DataFrame(
             [
                 {
-                    "steps": n,
+                    "steps": n if design.steps is None else design.steps,
                     "structural_changes": sum(
                         m.kind not in _NOT_STRUCTURAL for m in design.modifications
                     ),

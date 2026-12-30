@@ -5,8 +5,8 @@ design best on the objective, the search's moves still made on net annual
 benefit (as Q3 keeps a free heat pump's). "auto" and total annual cost keep
 the best net annual benefit; "payback" takes a design's own payback, its
 capital over its savings against the existing network; "operating_cost" its
-utility cost (the machine's electricity included) over the heat pump's
-condenser duty; "least_work" the machine's work over that duty.
+utility cost a year (the machine's electricity included, user 2026-12-27);
+"least_work" the machine's work over its condenser duty.
 """
 
 from __future__ import annotations
@@ -54,7 +54,7 @@ def _design(*, utility, savings, capital, machine=None):
     ("objective", "value"),
     [
         ("payback", 600_000.0 / 200_000.0),
-        ("operating_cost", 300_000.0 / 500.0),
+        ("operating_cost", 300_000.0),
         ("least_work", 150.0 / 500.0),
     ],
 )
@@ -90,6 +90,93 @@ def test_a_step_under_payback_keeps_the_design_that_pays_back_soonest():
     result = joined(_result(existing, match), _result(pumped), objective="payback")
 
     assert result.frontier[1].network == match.network
+
+
+def test_a_retrofit_ranked_on_operating_cost_keeps_the_plain_searchs_design():
+    # The heat pump's design costs 9,222 $/y less to run and loses 77,597 $/y
+    # in all, the plain one gains 45,211. The step held the first alone, and
+    # the existing network, the better of the two left in net benefit, was
+    # selected (user 2026-12-27).
+    from OpenPinch.application.workflows.heat_pump_retrofit import joined
+
+    existing = _design(utility=200_000.0, savings=0.0, capital=0.0)
+    match = _design(utility=112_990.0, savings=87_010.0, capital=417_990.0)
+    pumped = _design(
+        utility=103_768.0, savings=96_232.0, capital=1_738_290.0, machine=_machine()
+    )
+
+    result = joined(
+        _result(existing, match), _result(pumped), objective="operating_cost"
+    )
+
+    assert [design.utility_cost for design in result.frontier] == [
+        200_000.0,
+        103_768.0,
+        112_990.0,
+    ]
+
+
+def test_a_retrofit_ranked_on_operating_cost_selects_the_cheapest_to_run():
+    # The rule that keeps each step's design selects among them too. A larger
+    # heat pump costs less per kW of its duty and more to run.
+    from OpenPinch.application.workflows.heat_pump_retrofit import joined
+
+    existing = _design(utility=500_000.0, savings=0.0, capital=0.0)
+    small = _design(
+        utility=241_986.0,
+        savings=258_014.0,
+        capital=3_000_000.0,
+        machine=_machine(condenser_duty=300.0),
+    )
+    large = _design(
+        utility=261_250.0,
+        savings=238_750.0,
+        capital=1_000_000.0,
+        machine=_machine(condenser_duty=750.0),
+    )
+
+    result = joined(
+        _result(existing), _result(large), _result(small), objective="operating_cost"
+    )
+
+    assert result.selected.utility_cost == 241_986.0
+
+
+def test_a_retrofits_table_counts_the_steps_of_each_design():
+    # The first step holds two designs, the heat pump's and the plain
+    # search's; the second, the plain search's alone.
+    from OpenPinch.application.workflows.heat_pump_retrofit import joined
+
+    existing = _design(utility=500_000.0, savings=0.0, capital=0.0)
+    match = _design(utility=350_000.0, savings=150_000.0, capital=100_000.0)
+    second = _design(utility=340_000.0, savings=160_000.0, capital=150_000.0)
+    pumped = _design(
+        utility=300_000.0, savings=200_000.0, capital=900_000.0, machine=_machine()
+    )
+
+    result = joined(
+        _result(existing, match, second), _result(pumped), objective="least_work"
+    )
+
+    assert list(result.frame()["steps"]) == [0, 1, 1, 2]
+
+
+def test_a_design_is_not_dominated_by_another_of_its_own_step():
+    # The plain search's design gains less a year than the heat pump's of the
+    # same step, not than one from an earlier step.
+    from OpenPinch.application.workflows.heat_pump_retrofit import joined
+
+    existing = _design(utility=500_000.0, savings=0.0, capital=0.0)
+    match = _design(utility=350_000.0, savings=150_000.0, capital=400_000.0)
+    pumped = _design(
+        utility=300_000.0, savings=200_000.0, capital=500_000.0, machine=_machine()
+    )
+
+    result = joined(
+        _result(existing, match), _result(pumped), objective="operating_cost"
+    )
+
+    assert [design.dominated for design in result.frontier] == [False, False, False]
 
 
 def test_a_step_under_least_work_keeps_the_heat_pump_that_saves():
@@ -228,6 +315,18 @@ def test_design_retrofit_holds_the_heat_pump_to_the_calls_objective_and_budget(
     )
 
     assert (asked["objective"], asked["capital_budget"]) == ("payback", 1e5)
+
+
+def test_a_retrofit_whose_heat_pumps_are_left_out_is_still_on_the_objective(
+    monkeypatch,
+):
+    with pytest.warns(UserWarning, match="over the capital budget"):
+        searched, asked = _retrofit(
+            monkeypatch, objective="operating_cost", capital_budget=1.0
+        )
+
+    assert not searched
+    assert asked == {"objective": "operating_cost"}
 
 
 def test_a_retrofit_joins_its_searches_on_the_objective_it_is_asked(monkeypatch):

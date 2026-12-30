@@ -318,6 +318,17 @@ Heat exchanger networks
   the budget the same way. The machine's record has the new
   ``exchanger_capital_cost`` and ``installed_capital_cost`` ($). Costs and
   designs without a budget or a payback do not change.
+- ``HPR_OBJECTIVE`` ``"operating_cost"`` selects the network that costs least
+  to run, in $/y. It ranked on that cost over the heat pump's duty, so a
+  network of 261,250 $/y with 750 kW of heat pump beat one of 241,986 $/y with
+  300 kW. The networks without a heat pump are ranked on theirs with the rest.
+  A retrofit keeps and selects its designs by the same rule: it kept each
+  step's on the objective and then selected on net annual benefit, which could
+  return the existing network where the search had found a retrofit worth
+  45,188 $/y. Under ``"operating_cost"``, ``"payback"`` and ``"least_work"`` its
+  ``frontier`` now holds the designs without the heat pump too, so a step can
+  have two (``steps`` of each design), and the result has the new
+  ``objective``. ``"auto"`` and ``"total_annualised_cost"`` do not change.
 - A site design with ``levels="placed"`` reports the CO2 of every network it
   ranks at the factors of the levels that network was designed on. All took
   the selected count's: a network on the case's given levels came to 0 t/y, and
