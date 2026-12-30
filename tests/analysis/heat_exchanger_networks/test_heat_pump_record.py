@@ -16,6 +16,7 @@ from OpenPinch.analysis.heat_exchanger_networks.heat_pump_cost import (
     heat_pump_record,
     network_with_heat_pumps,
 )
+from OpenPinch.analysis.targeting.utilities import AmbientRates
 from OpenPinch.domain.heat_exchanger_network import HeatExchangerNetwork
 from OpenPinch.domain.stream import Stream
 
@@ -81,7 +82,7 @@ def test_the_heat_a_refrigerator_rejects_to_air_is_in_the_utility_cost():
         costing=COSTING,
         cost_per_kw=200.0,
         refrigeration=True,
-        ambient=((20.0, 0.0),),
+        ambient=(AmbientRates((), (20.0, 0.0)),),
     )
     network = network_with_heat_pumps(
         HeatExchangerNetwork(

@@ -12,6 +12,7 @@ from typing import Any
 
 import numpy as np
 
+from ...analysis.heat_exchanger_networks.costing import rejected_heat_on
 from ...analysis.heat_exchanger_networks.errors import WorkflowContractError
 from ...analysis.heat_exchanger_networks.heat_pump_cost import (
     heat_pump_record,
@@ -25,7 +26,7 @@ from ...analysis.heat_exchanger_networks.solver.arrays import heat_pump_stream_r
 from ...analysis.heat_pumps.cycles.registry import cycle_spec
 from ...analysis.heat_pumps.design_point import design_point, period_points
 from ...analysis.machine_approach import machine_multiplier
-from ...analysis.targeting.utilities import ambient_rates
+from ...analysis.targeting.utilities import AmbientRates, ambient_rates
 from ...contracts.hpr import (
     HPRFailureSummary,
     HprLevels,
@@ -961,7 +962,8 @@ def heat_pump_design_view(
     ``plain`` is the problem's design without a heat pump and ``runs`` pairs
     each heat pump case with the view of its design. Every network of a
     heat pump design takes the case's machine record and its annual cost
-    (``network_with_heat_pumps``) and is ranked on that total among the
+    (``network_with_heat_pumps``), its heat to outside air in the room that
+    network leaves (``rejecting_on``), and is ranked on that total among the
     rest. The view is ``plain``, its result holding them all and the
     cheapest selected.
 
@@ -1022,7 +1024,9 @@ def heat_pump_design_view(
                 dropped += 1
                 continue
             network = network_with_heat_pumps(
-                outcome.network, (run.record,), costing=costing
+                outcome.network,
+                rejecting_on(outcome.network, (run.record,), costing, problem),
+                costing=costing,
             )
             (machine,) = network.heat_pumps
             if capital_budget is not None and machine.installed_capital_cost > float(
@@ -1158,10 +1162,31 @@ def heat_pump_network_case(problem, network):
     return type(problem)(source, project_name=problem.project_name)
 
 
-def with_heat_pumps(view, heat_pumps, *, costing=None):
+def ambient_year(problem) -> tuple[dict[str, float], tuple[AmbientRates, ...]]:
+    """The weight of each period of ``problem`` by its id, and what heat to
+    outside air costs in each, as its targets book it (``ambient_rates``)."""
+    root = problem._require_prepared_root_zone()
+    weights = dict(zip(problem.period_ids, root.weights, strict=True))
+    return weights, ambient_rates(root.cold_utilities, root.config, len(weights))
+
+
+def rejecting_on(network, heat_pumps, costing, problem):
+    """``heat_pumps`` with their heat to outside air at what it costs beside
+    ``network``'s own coolers, in the room they leave under the limits of
+    ``problem``'s ambient coolers (``costing.rejected_heat_on``); as they
+    are recorded without a ``problem``."""
+    machines = tuple(heat_pumps)
+    if problem is None or not any(one.rejected_by_period for one in machines):
+        return machines
+    return rejected_heat_on(network, machines, costing, *ambient_year(problem))
+
+
+def with_heat_pumps(view, heat_pumps, *, costing=None, problem=None):
     """``view`` with ``heat_pumps`` recorded on every network of it, their
     annual cost in its total and, at its ``costing``, what the exchangers on
-    their streams cost installed (``network_with_heat_pumps``)."""
+    their streams cost installed (``network_with_heat_pumps``); at the
+    ``problem`` it was designed on, their heat to outside air costs what it
+    does beside each network's own coolers (``rejecting_on``)."""
     from ...analysis.heat_exchanger_networks.results.selection import (
         ranked_networks,
         select_network,
@@ -1170,7 +1195,8 @@ def with_heat_pumps(view, heat_pumps, *, costing=None):
     result = view.result
     ranked = []
     for outcome in ranked_networks(result):
-        network = network_with_heat_pumps(outcome.network, heat_pumps, costing=costing)
+        machines = rejecting_on(outcome.network, heat_pumps, costing, problem)
+        network = network_with_heat_pumps(outcome.network, machines, costing=costing)
         ranked.append(
             outcome.model_copy(
                 update={
@@ -1186,11 +1212,13 @@ def with_heat_pumps(view, heat_pumps, *, costing=None):
 
 __all__ = [
     "HeatPumpDesignCase",
+    "ambient_year",
     "capped_heat_pump_streams",
     "design_with_heat_pump",
     "heat_pump_design_case",
     "heat_pump_design_view",
     "heat_pump_network_case",
     "heat_pump_request",
+    "rejecting_on",
     "with_heat_pumps",
 ]

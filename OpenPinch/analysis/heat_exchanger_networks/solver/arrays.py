@@ -19,10 +19,10 @@ from ...economics import compute_capital_recovery_factor
 from ...targeting.utilities import (
     _UNMET_DEMAND_ABS_TOL,
     CHILLER,
-    _outside_air_duty,
     accounted_emission_factor,
     ambient_rates,
     is_default_utility,
+    outside_air_duty,
 )
 from ..indexing import ordered_mapping_keys
 from ..prepared_problem import PreparedProblem
@@ -1248,7 +1248,7 @@ def _default_duties(
                 if n not in indices
             )
             if side == "cold":
-                left -= _outside_air_duty(zone, target.period_idx)
+                left -= outside_air_duty(zone, target.period_idx)
             by_period.append(left if left > _UNMET_DEMAND_ABS_TOL else 0.0)
         if any(by_period):
             duties.update({sides[side][n][0]: by_period for n in indices})

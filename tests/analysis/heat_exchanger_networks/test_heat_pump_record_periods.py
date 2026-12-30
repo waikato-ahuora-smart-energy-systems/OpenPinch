@@ -14,6 +14,7 @@ import pytest
 from OpenPinch.analysis.heat_exchanger_networks.heat_pump_cost import (
     heat_pump_record,
 )
+from OpenPinch.analysis.targeting.utilities import AmbientRates
 from OpenPinch.domain.stream import Stream
 
 COSTING = SimpleNamespace(
@@ -115,7 +116,7 @@ def test_a_call_prices_the_rejected_heat_at_its_own_rejector_and_weights():
     year = {"turndown": 0.0, "base": 0.9, "peak": 0.1}
 
     (machine,) = priced_heat_pumps(
-        [record], COSTING, year, ambient=((5.0, 0.0), (5.0, 0.0), (5.0, 0.0))
+        [record], COSTING, year, ambient=(AmbientRates((), (5.0, 0.0)),) * 3
     )
     (kept,) = priced_heat_pumps([record], COSTING, year)
 
@@ -202,7 +203,7 @@ def test_heat_rejected_to_air_costs_each_periods_price_for_its_share():
         cost_per_kw=200.0,
         period_weights={"low": 0.25, "high": 0.75},
         refrigeration=True,
-        ambient=((20.0, 0.02), (10.0, 0.04)),
+        ambient=(AmbientRates((), (20.0, 0.02)), AmbientRates((), (10.0, 0.04))),
     )
 
     assert record.rejected_by_period == (300.0, 600.0)

@@ -12,6 +12,7 @@ from ..economics import (
     effective_electricity_price,
     effective_price,
 )
+from ..targeting.utilities import AmbientRates
 from .reporting.accounts import exchangers_on_machine
 
 
@@ -132,7 +133,7 @@ def heat_pump_record(
     cost_per_kw: float,
     period_weights=None,
     refrigeration: bool = False,
-    ambient: Sequence[tuple[float, float]] = (),
+    ambient: Sequence[AmbientRates] = (),
 ) -> NetworkHeatPump:
     """A heat pump target as the machine a network records.
 
@@ -148,8 +149,9 @@ def heat_pump_record(
     ``COSTING_SERVICE_LIFE``. The condenser and evaporator are exchangers
     of the network, priced there. A refrigerator's COP (``refrigeration``)
     is its cooling over its work, over several periods too, and the heat its
-    condensers reject to air costs ``ambient``, the case's price and emission
-    factor of heat to ambient in each period (``ambient_rates``).
+    condensers reject to air costs what the case's ``ambient`` rates in each
+    period (``ambient_rates``) make it alone; a network that uses the same
+    coolers prices it again (``costing.priced_heat_pumps``).
     """
     work = float(target.hpr_work)
     condenser = _duty(target.hpr_hot_streams)
@@ -239,7 +241,12 @@ def heat_pump_record(
         refrigeration=refrigeration,
         asked_load=max(getattr(details, "asked_loads", None) or (), default=None),
         **periods,
-        **rejected_heat_terms(rejected, shares, ambient, costing),
+        **rejected_heat_terms(
+            rejected,
+            shares,
+            tuple(rates.rate(heat) for rates, heat in zip(ambient, rejected)),
+            costing,
+        ),
     )
 
 

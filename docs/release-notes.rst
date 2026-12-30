@@ -294,10 +294,13 @@ Heat exchanger networks
   beside 543,311 without it. The record
   holds it (``rejected_heat``, ``rejected_heat_cost``), a freed machine is moved
   with it in its cost, each period's heat at that period's price, and a target
-  of the machine's own case includes it. All of it is charged at one rate, that
-  of the cooler at the margin: where a cooler near ambient has a
-  ``maximum_heat_flow``, the target splits the heat over the coolers and the
-  network does not, so their bills can differ.
+  of the machine's own case includes it. Where a cooler near ambient has a
+  ``maximum_heat_flow``, the heat takes the room that the network's own coolers
+  leave under it, the cheapest cooler first, and the rest leaves at the price of
+  heat beyond the limits, as the target books it: with 800 kW of water at
+  8 $/MWh, a refrigerator that rejects 719 kW beside 169 kW of the network's own
+  costs 363,530 $/y with its network, 617,746 without it. The design, a rating,
+  a duty optimisation and a retrofit all charge it so.
 - A network is designed around the machine its target finds. The design priced
   that target's heat and cooling at one average a side; it now bills each level
   at its own price, as ``problem.target`` does. Changed results where a case

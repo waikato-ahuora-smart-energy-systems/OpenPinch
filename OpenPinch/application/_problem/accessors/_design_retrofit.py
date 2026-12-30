@@ -483,7 +483,10 @@ class _RetrofitDesign:
 
         from functools import partial
 
-        from ....analysis.heat_exchanger_networks.costing import priced_heat_pumps
+        from ....analysis.heat_exchanger_networks.costing import (
+            priced_heat_pumps,
+            rejected_heat_on,
+        )
         from ....analysis.heat_exchanger_networks.heat_pump_cost import (
             network_with_component_electricity,
             network_with_heat_pumps,
@@ -495,8 +498,10 @@ class _RetrofitDesign:
             RetrofitSettings,
             run_retrofit_search,
         )
-        from ....analysis.targeting.utilities import ambient_rates
-        from ...workflows.heat_pump_design import heat_pump_network_case
+        from ...workflows.heat_pump_design import (
+            ambient_year,
+            heat_pump_network_case,
+        )
         from ...workflows.heat_pump_retrofit import retrofit_with_heat_pump
         from ..targeting.state import commit_problem, snapshot_problem
 
@@ -580,17 +585,10 @@ class _RetrofitDesign:
         with temporary_zone_configuration(root, configuration):
             # Its machines at the annual cost they have at the call's
             # settings, as its exchangers and utilities are rated.
+            machine_costing = isolated.master_zone.config.costing
+            year = ambient_year(isolated)
             machines = priced_heat_pumps(
-                existing.heat_pumps,
-                isolated.master_zone.config.costing,
-                dict(
-                    zip(isolated.period_ids, isolated.master_zone.weights, strict=True)
-                ),
-                ambient_rates(
-                    isolated.master_zone.cold_utilities,
-                    isolated.master_zone.config,
-                    len(isolated.master_zone.weights),
-                ),
+                existing.heat_pumps, machine_costing, *year, existing
             )
             existing = existing.model_copy(update={"heat_pumps": machines})
             _warn_of_forbidden_units(
@@ -722,8 +720,15 @@ class _RetrofitDesign:
         # keeps the machine, and its streams with it, ahead of any machine
         # the retrofit's own heat pump step recorded. Its utility cost
         # includes the machine's electricity and heat to air, as a heat pump
-        # step's does.
+        # step's does: that air at what it costs beside the design's coolers,
+        # whose difference the search has in the design's utility cost.
         bought = sum(machine.operating_cost for machine in existing.heat_pumps)
+
+        def kept(network):
+            return rejected_heat_on(
+                network, existing.heat_pumps, machine_costing, *year
+            )
+
         pumped = result.model_copy(
             update={
                 "frontier": tuple(
@@ -731,10 +736,10 @@ class _RetrofitDesign:
                         update={
                             "utility_cost": design.utility_cost + bought,
                             "network": network_with_heat_pumps(
-                                design.network, existing.heat_pumps
+                                design.network, kept(design.network)
                             ).model_copy(
                                 update={
-                                    "heat_pumps": existing.heat_pumps
+                                    "heat_pumps": kept(design.network)
                                     + design.network.heat_pumps
                                 }
                             ),

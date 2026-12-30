@@ -252,7 +252,9 @@ class _DutyDesign:
                 dict(zip(self._problem.period_ids, root.weights, strict=True)),
                 ambient_rates(root.cold_utilities, root.config, len(root.weights)),
             )
-        return with_heat_pumps(view, machines, costing=costing)
+            return with_heat_pumps(
+                view, machines, costing=costing, problem=self._problem
+            )
 
     def _optimise_duties(
         self,

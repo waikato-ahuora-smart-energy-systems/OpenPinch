@@ -231,8 +231,11 @@ electricity cost, compressor capital) and its total annual cost is
 
 The heat to outside air (``rejected_heat``) is what a refrigerator's
 condensers reject to its ``ambient_sink``. It costs what the case pays to
-reject heat to ambient, as in the target; heat its condensers give to cooling
-water is an exchanger's duty and is in the utility cost already.
+reject heat to ambient, as in the target: under a cooler's
+``maximum_heat_flow`` it takes the room the network's own coolers leave, and
+what is beyond the limits costs what other cooling there does. Heat its
+condensers give to cooling water is an exchanger's duty and is in the utility
+cost already.
 
 ``utility_cost`` holds the network's utilities, the machine's electricity and
 that heat, and ``capital_cost`` the network's own exchangers; the

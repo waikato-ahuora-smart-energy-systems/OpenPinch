@@ -226,6 +226,88 @@ def test_the_loop_prices_heat_to_air_by_period_at_its_designs_options(monkeypatc
     assert moved[0] == pytest.approx(run.record.rejected_heat_cost * 4000.0 / 8300.0)
 
 
+def _limited_water(monkeypatch):
+    """The refrigerator of ``_air_priced_by_period`` with 1,500 kW of water,
+    of which its best network's own cooler takes 300 kW in the first period:
+    1,341 kW to air has 1,200 kW of room there, and 804 kW all it needs in
+    the second."""
+    from dataclasses import replace
+
+    from OpenPinch.application.workflows import heat_pump_free
+    from OpenPinch.domain.enums import HeatExchangerKind
+
+    run = _air_priced_by_period()
+    source = run.case.to_problem_json()
+    source["utilities"][0]["maximum_heat_flow"] = {"value": 1500.0, "unit": "kW"}
+    run = replace(run, case=type(run.case)(source, project_name="Works"))
+    utilities = run.case._require_prepared_root_zone().cold_utilities
+    (water,) = [key for key, one in utilities.items() if one.name == "CW"]
+    cooler = SimpleNamespace(
+        kind=HeatExchangerKind.COLD_UTILITY,
+        source_stream="Plant.H1",
+        sink_stream=water,
+        stage=None,
+        area=10.0,
+        period_states=[
+            SimpleNamespace(period_id=period, duty=duty, active=True)
+            for period, duty in zip(run.case.period_ids, (300.0, 0.0), strict=True)
+        ],
+    )
+    network = SimpleNamespace(total_annual_cost=1000.0, exchangers=[cooler])
+    monkeypatch.setattr(
+        heat_pump_free,
+        "ranked_networks",
+        lambda result: [SimpleNamespace(network=network)],
+    )
+    return run
+
+
+def test_the_free_solve_pays_what_the_last_kw_to_air_costs(monkeypatch):
+    # 100 $/MWh beyond the water's limit in the first period, the water's 20
+    # in the second, over 8,300 h.
+    from OpenPinch.application.workflows import heat_pump_free
+
+    run = _limited_water(monkeypatch)
+    seen = {}
+    monkeypatch.setattr(
+        heat_pump_free, "free_heat_pump_point", lambda *_args, **kw: seen.update(kw)
+    )
+
+    heat_pump_free.free_heat_pump(
+        run,
+        SimpleNamespace(result=None),
+        arguments={"options": {"HENS_HEAT_PUMP_FREE": True}},
+    )
+
+    assert seen["rejection_prices"] == pytest.approx((830.0, 166.0))
+
+
+def test_the_loop_compares_networks_at_the_room_each_leaves_the_machine(monkeypatch):
+    # Half a year of 1,200 kW at 10 $/MWh with 140.8 kW at 100, and half of
+    # 804.5 kW at 20: the machine alone has all of the water to itself.
+    from OpenPinch.application.workflows import heat_pump_free
+
+    run = _limited_water(monkeypatch)
+    compared = []
+
+    def looped(start, incumbent, **_settings):
+        compared.append(incumbent.cost)
+        return SimpleNamespace(network=None)
+
+    monkeypatch.setattr(heat_pump_free, "run_outer_loop", looped)
+
+    heat_pump_free.free_heat_pump(
+        run,
+        SimpleNamespace(result=None),
+        arguments={"options": {"HENS_HEAT_PUMP_FREE": True}},
+    )
+
+    first, second = run.record.rejected_by_period
+    air = (1200.0 * 10.0 + (first - 1200.0) * 100.0 + second * 20.0) / 2.0 * 8.3
+    alone = run.record.annual_cost - run.record.rejected_heat_cost
+    assert compared == pytest.approx([1000.0 + alone + air])
+
+
 def test_a_refrigerator_grows_to_all_its_cooling_and_no_further():
     # At 0.8 of its cooling it may grow by a quarter, on its evaporator; its
     # condenser takes that and the work, whose share moves with the

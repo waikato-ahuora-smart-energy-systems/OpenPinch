@@ -14,6 +14,7 @@ import warnings
 from dataclasses import replace
 from functools import cmp_to_key
 
+from ...analysis.heat_exchanger_networks.costing import marginal_rates
 from ...analysis.heat_exchanger_networks.errors import WorkflowContractError
 from ...analysis.heat_exchanger_networks.heat_pump_cost import (
     rejected_heat_terms,
@@ -51,7 +52,6 @@ from ...analysis.heat_pumps.outer_loop import (
     OuterLoopSettings,
     run_outer_loop,
 )
-from ...analysis.targeting.utilities import ambient_rates
 from ...contracts.hpr_design_point import HeatPumpDesignLevel
 from ...domain.configuration import Configuration, tol
 from ...domain.enums import HeatExchangerKind, HeatPumpAndRefrigerationCycle
@@ -63,7 +63,9 @@ from .heat_pump_design import (
     HeatPumpDesignCase,
     _costing,
     _most_exchangers,
+    ambient_year,
     capped_heat_pump_streams,
+    rejecting_on,
 )
 from .site_levels import site_cost
 
@@ -411,18 +413,23 @@ def _moved(
 
     def installed(record, network):
         """``record`` with what the exchangers of ``network`` on its streams
-        cost, which HPR_CAPITAL_BUDGET holds too (user 2026-12-27)."""
+        cost, which HPR_CAPITAL_BUDGET holds too (user 2026-12-27), and its
+        heat to outside air at what it costs beside that network's coolers."""
+        (machine,) = rejecting_on(network, (record,), costing, run.case)
         if capital_budget is None:
-            return record
-        return with_exchanger_capital(network, (record,), costing)[0]
+            return machine
+        return with_exchanger_capital(network, (machine,), costing)[0]
 
     def ranked_cost(cost, record, network):
-        """``cost`` ($/y) with what ``record``'s machine is over the budget by
-        priced out of reach: the design leaves such a machine out, so the loop
-        takes any network that fits before it."""
+        """``cost`` ($/y), which holds ``record``'s annual cost, at what the
+        machine costs on ``network`` (``installed``) and with what it is over
+        the budget by priced out of reach: the design leaves such a machine
+        out, so the loop takes any network that fits before it."""
+        machine = installed(record, network)
+        cost += machine.annual_cost - record.annual_cost
         if capital_budget is None:
             return cost
-        over = installed(record, network).installed_capital_cost - float(capital_budget)
+        over = machine.installed_capital_cost - float(capital_budget)
         return cost + _OVER_BUDGET_PRICE * max(over, 0.0)
 
     incumbent = replace(incumbent, cost=ranked_cost(incumbent.cost, run.record, check))
@@ -433,7 +440,8 @@ def _moved(
 
     def solve_free(point, performance, model, temperature_range, size_range):
         moved = placed(point, performance)
-        record = installed(moved.record, solved_checks[-1] if solved_checks else check)
+        on_network = solved_checks[-1] if solved_checks else check
+        record = installed(moved.record, on_network)
         # A machine shared over periods moves one point per period.
         shared = isinstance(point, tuple)
         points, performances, models = (
@@ -575,7 +583,12 @@ def _moved(
                 capital_price=record.annual_capital_cost / record.condenser_duty,
                 air=air_box,
                 rejection_prices=(
-                    rejection_prices(_air_rates(moved.case), costing)
+                    rejection_prices(
+                        marginal_rates(
+                            on_network, (record,), *ambient_year(moved.case)
+                        ),
+                        costing,
+                    )
                     if record.rejected_heat > 0.0
                     else ()
                 ),
@@ -981,20 +994,18 @@ def run_at_point(
             refrigeration=starts[0].duty == "refrigeration",
             rejected=tuple(one.air_duty for one in points),
             air=(
-                _air_rates(run.case),
+                tuple(
+                    rates.rate(one.air_duty)
+                    for rates, one in zip(
+                        ambient_year(run.case)[1], points, strict=True
+                    )
+                ),
                 run.case._require_prepared_root_zone().config.costing
                 if costing is None
                 else costing,
             ),
         ),
     )
-
-
-def _air_rates(case) -> tuple[tuple[float, float], ...]:
-    """What heat to outside air costs in each period of ``case``, as its
-    target books it (``ambient_rates``)."""
-    root = case._require_prepared_root_zone()
-    return ambient_rates(root.cold_utilities, root.config, len(case.period_ids) or 1)
 
 
 def _by_period(point, performance) -> tuple[tuple, tuple]:

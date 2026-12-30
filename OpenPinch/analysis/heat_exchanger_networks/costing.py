@@ -12,7 +12,7 @@ a 1,000 h/y seed winning a 4,000 h/y call (review finding 41).
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -21,6 +21,7 @@ import numpy as np
 from ...domain.enums import HeatExchangerKind
 from ...domain.heat_exchanger_network import HeatExchangerNetwork, NetworkHeatPump
 from ..economics import effective_electricity_price
+from ..targeting.utilities import AmbientRates
 from .heat_pump_cost import rejected_heat_terms, with_exchanger_capital
 from .solver.arrays import PreparedSolverArrays, annual_cost_scales
 
@@ -149,7 +150,7 @@ def network_costs(
                 per_period[n] += utility_cost(duties[n, u], price=float(prices[n][u]))
     utility = weighted_mean(values["period_weights"], per_period)
     machines = priced_heat_pumps(
-        network.heat_pumps, costing, _weights(arrays), _ambient(arrays)
+        network.heat_pumps, costing, _weights(arrays), _ambient(arrays), network
     )
     bought = sum(machine.operating_cost for machine in machines)
     bought += _electricity_cost(network.process_component_work, costing)
@@ -192,7 +193,7 @@ def _weights(arrays: PreparedSolverArrays) -> dict[str, float]:
     }
 
 
-def _ambient(arrays: PreparedSolverArrays) -> tuple[tuple[float, float], ...] | None:
+def _ambient(arrays: PreparedSolverArrays) -> tuple[AmbientRates, ...] | None:
     """What heat to outside air costs in each period of the arrays' case
     (``ambient_rates``), in their order."""
     return arrays.configuration.get("ambient_rates")
@@ -223,16 +224,20 @@ def priced_heat_pumps(
     heat_pumps: Iterable[NetworkHeatPump],
     costing: Any,
     weights: Mapping[str, float] | None = None,
-    ambient: Sequence[tuple[float, float]] | None = None,
+    ambient: Sequence[AmbientRates] | None = None,
+    network: HeatExchangerNetwork | None = None,
 ) -> tuple[NetworkHeatPump, ...]:
     """``heat_pumps`` with their electricity, rejected heat and annual capital
     restated at ``costing``: a stored machine keeps its work and its heat to
     air in each period and its installed capital, and costs what they cost at
     the settings of the call that reads it, over a year of its case's
-    ``weights`` (``_at_weights``). Its heat to air costs ``ambient``, that
-    case's price and emission factor in each period (``ambient_rates``);
-    without them, those it was recorded at."""
+    ``weights`` (``_at_weights``). Its heat to air costs what that case's
+    ``ambient`` rates in each period (``ambient_rates``) make it beside the
+    coolers of ``network``, the one it is on; without them, what it was
+    recorded at."""
     machines = []
+    heat_pumps = tuple(heat_pumps)
+    rates = _booked_rates(heat_pumps, weights, ambient, network)
     for given in heat_pumps:
         machine = _at_weights(given, weights)
         electricity, annual_capital = _machine_costs(machine, costing)
@@ -241,11 +246,96 @@ def priced_heat_pumps(
                 update={
                     "electricity_cost": electricity,
                     "annual_capital_cost": annual_capital,
-                    **_rejected_heat(machine, costing, weights, ambient),
+                    **_rejected_heat(machine, costing, weights, rates),
                 }
             )
         )
     return tuple(machines)
+
+
+def rejected_heat_on(
+    network: HeatExchangerNetwork,
+    heat_pumps: Sequence[NetworkHeatPump],
+    costing: Any,
+    weights: Mapping[str, float],
+    ambient: Sequence[AmbientRates],
+) -> tuple[NetworkHeatPump, ...]:
+    """``heat_pumps`` with only their heat to air priced again, as
+    ``priced_heat_pumps`` prices it on ``network``."""
+    rates = _booked_rates(heat_pumps, weights, ambient, network)
+    return tuple(
+        machine.model_copy(update=_rejected_heat(machine, costing, weights, rates))
+        for machine in heat_pumps
+    )
+
+
+def air_cost_beside(
+    network: HeatExchangerNetwork,
+    heat_pumps: Sequence[NetworkHeatPump],
+    arrays: PreparedSolverArrays,
+    costing: Any,
+) -> float:
+    """What the heat ``heat_pumps`` reject to air costs on ``network`` over
+    what they record ($/y), at the case of ``arrays``."""
+    if not any(machine.rejected_by_period for machine in heat_pumps):
+        return 0.0
+    priced = rejected_heat_on(
+        network, heat_pumps, costing, _weights(arrays), _ambient(arrays)
+    )
+    return sum(
+        after.rejected_heat_cost - before.rejected_heat_cost
+        for after, before in zip(priced, heat_pumps, strict=True)
+    )
+
+
+def marginal_rates(
+    network: HeatExchangerNetwork,
+    heat_pumps: Sequence[NetworkHeatPump],
+    weights: Mapping[str, float],
+    ambient: Sequence[AmbientRates],
+) -> tuple[tuple[float, float], ...]:
+    """The price and emission factor of the last kW that ``heat_pumps`` reject
+    to air on ``network`` in each period of ``ambient``."""
+    return _booked_rates(
+        heat_pumps, weights, ambient, network, rate=AmbientRates.marginal
+    )
+
+
+def _booked_rates(
+    heat_pumps: Sequence[NetworkHeatPump],
+    weights: Mapping[str, float] | None,
+    ambient: Sequence[AmbientRates] | None,
+    network: HeatExchangerNetwork | None,
+    rate: Callable = AmbientRates.rate,
+) -> tuple[tuple[float, float], ...]:
+    """The price and emission factor of the heat ``heat_pumps`` reject to air
+    in each period of ``ambient``, all of it together, in the room that
+    ``network``'s own coolers leave under each ambient cooler's limit: the
+    mean, or as ``rate`` has it."""
+    if not ambient or not any(machine.rejected_by_period for machine in heat_pumps):
+        return ()
+    if weights is None and any(machine.period_ids for machine in heat_pumps):
+        # No order of the case's periods to meet a machine's by.
+        return ()
+    heat = [0.0] * len(ambient)
+    for machine in heat_pumps:
+        places = _places(machine, weights) if machine.period_ids else [0]
+        for n, rejected in zip(places, machine.rejected_by_period):
+            heat[n] += rejected
+    names = list(weights or ())
+    coolers = [key for rates in ambient for key, *_rest in rates.coolers]
+    carried: list[dict[str, float]] = [{} for _ in ambient]
+    for exchanger in network.exchangers if network is not None else ():
+        if exchanger.kind != HeatExchangerKind.COLD_UTILITY:
+            continue
+        # A hand-written network names its utility without the key's prefix.
+        named = exchanger.sink_stream
+        sink = next((key for key in coolers if key.endswith(f".{named}")), named)
+        for n, state in enumerate(exchanger.period_states):
+            period = str(state.period_id)
+            duties = carried[names.index(period) if period in names else n]
+            duties[sink] = duties.get(sink, 0.0) + float(state.duty)
+    return tuple(map(rate, ambient, heat, carried))
 
 
 def _rejected_heat(
@@ -326,7 +416,11 @@ def priced_network(
             "heat_pumps": with_exchanger_capital(
                 network,
                 priced_heat_pumps(
-                    network.heat_pumps, costing, _weights(arrays), _ambient(arrays)
+                    network.heat_pumps,
+                    costing,
+                    _weights(arrays),
+                    _ambient(arrays),
+                    network,
                 ),
                 costing,
             ),

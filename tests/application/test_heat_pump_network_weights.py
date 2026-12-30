@@ -73,7 +73,7 @@ def test_a_rating_prices_the_machine_at_the_problems_weights(
     monkeypatch.setattr(
         heat_pump_design,
         "with_heat_pumps",
-        lambda view, machines, costing=None: kept.extend(machines) or view,
+        lambda view, machines, costing=None, **_kw: kept.extend(machines) or view,
     )
 
     _problem(weights).design.optimise_duties(_network(), objective="cost")
@@ -96,7 +96,7 @@ def test_a_call_prices_the_exchangers_on_the_machine_at_its_own_costing(monkeypa
     monkeypatch.setattr(
         heat_pump_design,
         "with_heat_pumps",
-        lambda view, machines, costing=None: asked.append(costing) or view,
+        lambda view, machines, costing=None, **_kw: asked.append(costing) or view,
     )
 
     _problem([0.5, 0.5]).design.optimise_duties(
@@ -143,7 +143,7 @@ def test_a_call_prices_the_machines_heat_to_air_at_the_problems_rejector(monkeyp
     monkeypatch.setattr(
         heat_pump_design,
         "with_heat_pumps",
-        lambda view, machines, costing=None: kept.extend(machines) or view,
+        lambda view, machines, costing=None, **_kw: kept.extend(machines) or view,
     )
 
     problem = _problem([0.9, 0.1])

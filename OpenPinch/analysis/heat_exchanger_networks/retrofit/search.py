@@ -34,6 +34,7 @@ from ...economics import compute_capital_recovery_factor
 from ...machine_approach import machine_multiplier, scaled_approaches
 from ...parallelism import supported_workers
 from ..context import ensure_target_results
+from ..costing import air_cost_beside
 from ..duty_optimisation import (
     DEFAULT_FEASIBILITY_APPROACH,
     WARM_START_IPOPT_OPTIONS,
@@ -1241,7 +1242,8 @@ class _Evaluator:
         # Solves that did not converge, or whose network failed its checks.
         self.failures = 0
         self._count_lock = threading.Lock()
-        costing = config.costing
+        self.machines = existing.heat_pumps
+        self.costing = costing = config.costing
         self.area_coeff = float(costing.hx_area_coeff)
         self.area_exp = float(costing.hx_area_exp)
         self.recovery_factor = float(
@@ -1585,6 +1587,11 @@ class _Evaluator:
             if self.heat_pump is not None:
                 # The machine's electricity, a constant of the step.
                 utility_cost += float(self.heat_pump.record.electricity_cost)
+            # What the plant's machines pay for their heat to air beside this
+            # design's coolers over what they record beside the existing ones.
+            utility_cost += air_cost_beside(
+                solved, self.machines, self.arrays, self.costing
+            )
             if self.base_utility_cost is None:
                 self.base_utility_cost = utility_cost
             savings = self.base_utility_cost - utility_cost
