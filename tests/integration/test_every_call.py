@@ -187,12 +187,7 @@ TABLE: dict[str, dict[str, tuple[str, ...]]] = {
     "cogeneration_models": {},
     "exergy": {},
     "energy_transfer": {},
-    "utility_placement": {
-        # Row S7.5, both: it fails on a process that is the whole case, and
-        # does not find a unit that every other call finds.
-        "Utility allocation adapter failed": ("process",),
-        "was not found in this PinchProblem": ("a unit",),
-    },
+    "utility_placement": {},
 }
 # These give a temperature difference and a list of loads, no balance to check.
 NO_BALANCE = ("heat_recovery_dt_min", "hpr_load_kinks")

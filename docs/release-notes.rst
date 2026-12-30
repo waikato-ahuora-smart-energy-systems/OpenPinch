@@ -52,6 +52,14 @@ Changed results
   because the zone's utility row held 0 kW; with one unit operation around the
   same streams it worked. That base row of such a call now holds the zone's own
   utilities. Total Site calls still give such a zone no utility row.
+- A period, or a zone, in which nothing runs counts as zero.
+  ``heat_exchanger_area_and_cost`` gives it 0 m2, 0 units and no capital; it
+  raised "Composite curve arrays cannot be empty". ``utility_placement`` places
+  the levels for the other periods and says so, and a heat pump or refrigerator
+  on the utility system of a site that is off in one period has nothing to serve
+  in it; both failed. No other figure moves.
+- ``utility_placement`` works on a process that is the whole case and takes a zone
+  by its address below the case, ``zone="Plant/O1"``, as every other call does.
 - Under ``HPR_OBJECTIVE`` ``"payback"`` the penalty for load a design leaves
   comes off its annual saving, as a shared machine's already did; it was added
   as years at the service life. A Carnot refrigerator under ``"payback"`` or
@@ -60,8 +68,7 @@ Changed results
   cooling was left whole on brine at 2.5 years; it is served, at 8.7 years.
   The Carnot search under ``"payback"`` also starts from the least-work design,
   and finds a heat pump of one level each side for the whole load of
-  ``basic_pinch`` (42.4 years)
-  where it found none.
+  ``basic_pinch`` (42.4 years) where it found none.
 - ``direct_heat_integration``, ``heat_exchanger_area_and_cost`` and
   ``energy_transfer`` answer on a region and a community with
   ``include_subzones=True``, with a row for every zone. They raised

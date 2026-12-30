@@ -51,6 +51,7 @@ from ..targeting.cascade import (
     get_utility_heat_cascade,
 )
 from ..targeting.context import (
+    add_total_site_target_without_heat,
     place_name,
     wanted_of_the_mains,
     without_pocket_heat,
@@ -301,6 +302,8 @@ def _compute_single_period_hpr_target(
     caller knows of none (``no_machine_because``)."""
     idx, period_id = get_period_index(period_ids=zone.period_ids, args=args)
     is_refrigeration = not (is_heat_pumping)
+    if not is_direct and TargetType.II.value not in zone.targets:
+        add_total_site_target_without_heat(zone)
     base_target = without_turbine(
         zone.targets[TargetType.DI.value if is_direct else TargetType.II.value]
     )

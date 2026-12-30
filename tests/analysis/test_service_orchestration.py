@@ -233,7 +233,7 @@ def test_indirect_heat_integration_service_records_total_process_and_site_target
         ),
     ],
 )
-def test_hpr_services_remove_stale_target_when_solver_returns_none(
+def test_hpr_services_replace_the_target_of_an_earlier_call(
     monkeypatch,
     service_name: str,
     stale_target_type: str,
@@ -243,18 +243,20 @@ def test_hpr_services_remove_stale_target_when_solver_returns_none(
     zone = _make_zone()
     zone.add_target(_make_target(zone, base_target_type))
     zone.add_target(_make_target(zone, stale_target_type))
+    # A search that finds nothing gives the case without a machine (S7.3).
+    solved = _make_target(zone, stale_target_type)
 
     monkeypatch.setattr(
         svc,
         compute_attr,
-        lambda target_zone, is_heat_pumping, args=None: None,
+        lambda target_zone, is_heat_pumping, args=None: solved,
     )
 
     out = getattr(svc, service_name)(zone)
 
     assert out is zone
     assert base_target_type in zone.targets
-    assert stale_target_type not in zone.targets
+    assert zone.targets[stale_target_type] is solved
 
 
 @pytest.mark.parametrize(

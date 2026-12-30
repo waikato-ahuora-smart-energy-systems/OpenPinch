@@ -431,17 +431,9 @@ def execute_targeting(
     try:
         return zone.targets[target_id]
     except KeyError as exc:
-        if target_id in {
-            TargetType.DHP.value,
-            TargetType.IHP.value,
-            TargetType.DR.value,
-            TargetType.IR.value,
-            TargetType.DORC.value,
+        if target_id == TargetType.II.value:
             # A site with no heat in the period (a shutdown) has no Total
             # Site target; reports count that period as zero.
-            TargetType.II.value,
-        }:
-            # A zero selected/available service produces no HPR or ORC target.
             return None
         raise RuntimeError(
             f"Targeting did not produce target {target_id!r} for zone {zone.name!r}."

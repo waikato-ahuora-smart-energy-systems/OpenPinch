@@ -161,6 +161,9 @@ def get_area_targets(
 
     Th, Hh = clean_composite_curve_ends(T_vals, H_hot_bal)
     Tc, Hc = clean_composite_curve_ends(T_vals, H_cold_bal)
+    if not (Th.size and Tc.size):
+        # Nothing runs in this zone or period, so nothing exchanges heat.
+        return 0.0
 
     tdf = get_temperature_driving_forces(Th, Hh, Tc, Hc)
     Q_i: np.ndarray = np.asarray(tdf["dh_vals"], dtype=float)

@@ -38,6 +38,7 @@ from ...analysis.utility_placement.normalization import (
 from ...analysis.utility_placement.profiles import (
     coordinate_bounds,
     load_profiles,
+    process_entropy_slices,
     target_snapshot,
 )
 from ...analysis.utility_placement.replay import (
@@ -183,6 +184,13 @@ def _resolve_placement_zone(problem: "PinchProblem", zone: str | Zone | None) ->
     address_matches = tuple(
         candidate for candidate in zones if candidate.address == selector
     )
+    if not address_matches:
+        # An address under the root, as every other call takes one.
+        address_matches = tuple(
+            candidate
+            for candidate in zones
+            if candidate.address == f"{root.name}/{selector}"
+        )
     if len(address_matches) == 1:
         return address_matches[0]
     name_matches = tuple(candidate for candidate in zones if candidate.name == selector)
@@ -730,6 +738,17 @@ def _period_selection(
     return selected
 
 
+def _zone_at(root: Zone, address: str | None) -> Zone | None:
+    """The zone of ``root``'s tree with this full address.
+
+    ``Zone.get_subzone`` reads a path from below ``root`` first, so a process
+    that is the whole case and holds a zone of its own name gave that one.
+    """
+    return next(
+        (zone for zone in _walk_zones(root) if zone.address == address), None
+    ) or root.get_subzone(address)
+
+
 def _snapshot_from_target(
     isolated: "PinchProblem",
     request: UtilityPlacementRequest,
@@ -743,7 +762,7 @@ def _snapshot_from_target(
     basis = residual_basis(isolated)
     if basis is not None:
         return _residual_placement_snapshot(basis.data)
-    analysis_zone = isolated.master_zone.get_subzone(request.zone)
+    analysis_zone = _zone_at(isolated.master_zone, request.zone)
     if analysis_zone is None:
         raise PlacementContextError(
             code="unknown_zone",
@@ -782,7 +801,7 @@ def _bound_supports(isolated, request, scope, period_id, target, snapshot):
         hot, cold = snapshot.hot_load_profile, snapshot.cold_load_profile
     else:
         hot, cold = load_profiles(target.pt)
-    zone = isolated.master_zone.get_subzone(request.zone)
+    zone = _zone_at(isolated.master_zone, request.zone)
     if scope is UtilityPlacementBaseTarget.DIRECT or not any(
         map(_settles_its_own_zones, zone.subzones.values())
     ):
@@ -836,7 +855,7 @@ def _extract_period(
     )
     level_approach = isolated.master_zone.config.thermal.dt_cont
     largest_multiplier = _largest_dt_cont_multiplier(
-        isolated.master_zone.get_subzone(request.zone)
+        _zone_at(isolated.master_zone, request.zone)
     )
     return PlacementPeriodInput(
         period_id=period_id,
@@ -904,13 +923,52 @@ def _level_reaches(problem: "PinchProblem", zone: str | None) -> tuple[float, fl
     return hottest + approach, coldest - approach
 
 
+def _running_periods(
+    problem: "PinchProblem", request: UtilityPlacementRequest
+) -> tuple[str, ...]:
+    """The selected periods in which a stream of the zone carries heat.
+
+    A period in which nothing runs needs no utility, so it says nothing of
+    where a level should lie; a warning names it. A residual case holds its
+    load beside its streams, so its periods all stand.
+    """
+    from .residual_utility import residual_basis
+
+    selected = _period_selection(problem, request)
+    if residual_basis(problem) is not None:
+        return selected
+    zone = _resolve_placement_zone(problem, request.zone)
+    running = tuple(
+        period_id
+        for period_id in selected
+        if process_entropy_slices(zone, problem.period_ids[period_id])
+    )
+    if not running:
+        raise PlacementContextError(
+            code="nothing_runs",
+            message=(
+                f"No stream of {zone.address} carries heat in period "
+                f"{', '.join(map(repr, selected))}: there is no utility to place."
+            ),
+        )
+    idle = [repr(period_id) for period_id in selected if period_id not in running]
+    if idle:
+        warnings.warn(
+            f"Nothing runs in period {', '.join(idle)} of {zone.address}: the "
+            "utilities are placed for the other periods.",
+            UserWarning,
+            stacklevel=2,
+        )
+    return running
+
+
 def build_problem_placement_context(
     problem: "PinchProblem",
     request: UtilityPlacementRequest,
 ) -> tuple[TemplateBlueprintSet, UtilityPlacementContext]:
     """Build a detached context by targeting only isolated problem copies."""
     scope = _resolved_scope(request)
-    period_ids = _period_selection(problem, request)
+    period_ids = _running_periods(problem, request)
     normalized = request.model_copy(
         update={"base_target": scope, "period_ids": period_ids}
     )
@@ -1102,7 +1160,7 @@ class _ExactTargetReplayAdapter:
         for period_id in self.request.period_ids:
             args = {"period_id": period_id}
             for address in self._direct_profile_addresses():
-                zone = self._prepared_problem._master_zone.get_subzone(address)
+                zone = _zone_at(self._prepared_problem._master_zone, address)
                 profiles[(period_id, zone.address)] = (
                     prepare_direct_integration_profile(zone, args)
                 )
@@ -1112,7 +1170,7 @@ class _ExactTargetReplayAdapter:
         if self.request.base_target is UtilityPlacementBaseTarget.DIRECT:
             return ()
         selected_address = self._target_zone_addresses[0]
-        selected = self._prepared_problem._master_zone.get_subzone(selected_address)
+        selected = _zone_at(self._prepared_problem._master_zone, selected_address)
         addresses = tuple(zone.address for zone in _trading_zones(selected))
         return addresses or (selected_address,)
 
@@ -1122,7 +1180,7 @@ class _ExactTargetReplayAdapter:
         profiles = {}
         for period_id in self.request.period_ids:
             for address in self._aggregate_profile_addresses():
-                zone = self._prepared_problem._master_zone.get_subzone(address)
+                zone = _zone_at(self._prepared_problem._master_zone, address)
                 profiles[(period_id, address)] = prepare_utility_load_profile(
                     zone,
                     self._prepared_profiles[(period_id, address)],
@@ -1191,7 +1249,7 @@ class _ExactTargetReplayAdapter:
         master = candidate._master_zone
         hot_utilities, cold_utilities = self._candidate_utility_collections(utilities)
         for address in self._target_zone_addresses:
-            zone = master.get_subzone(address)
+            zone = _zone_at(master, address)
             zone.hot_utilities = hot_utilities.copy(deep=True)
             zone.cold_utilities = cold_utilities.copy(deep=True)
             for utilities in (zone.hot_utilities, zone.cold_utilities):
