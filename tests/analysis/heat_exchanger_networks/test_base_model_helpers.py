@@ -832,6 +832,24 @@ def test_utility_approach_equations_skip_streams_inactive_in_a_period(inactive_b
     assert all(model.m.equations)
 
 
+def test_a_solution_is_settled_before_it_is_read(monkeypatch):
+    # A solver may report values its own balances contradict: a model puts
+    # them right between the solve and the post-processing that reads them.
+    model = _model()
+    _set_success_diagnostics(model)
+    monkeypatch.setattr(
+        base_execution.backend, "solve_pyomo_model", _solve_reporting_fake_options
+    )
+    model.m = _FakeModel(solve_status=1, objective=1.0)
+    order = []
+    model.settle_solution = lambda: order.append("settled")
+    model.get_post_process = lambda: order.append("read")
+
+    model.optimise(print_output=False)
+
+    assert order == ["settled", "read"]
+
+
 def test_setting_a_plain_number_slot_to_another_value_is_refused():
     # A disallowed match's slot is a plain number. Dropping a different
     # value silently lost the warm-start outlet temperatures that evolution

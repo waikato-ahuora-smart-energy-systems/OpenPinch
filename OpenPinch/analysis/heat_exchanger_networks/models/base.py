@@ -106,6 +106,11 @@ class BaseHeatExchangerNetworkModel(ABC):
     def get_post_process(self) -> None:
         """Extract solved arrays after a successful concrete solve."""
 
+    def settle_solution(self) -> None:
+        """Put right solved values that the model's own balances contradict,
+        before they are read; a model keeps its solver's values unless it
+        overrides this."""
+
     def _utility_cost_value(
         self,
         side: str,

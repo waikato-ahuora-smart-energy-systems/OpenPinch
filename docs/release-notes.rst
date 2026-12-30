@@ -545,6 +545,12 @@ Heat exchanger networks
   vapour that arrives saturated there; it was refused as input. A design takes
   the stream in at its first segment with heat in that period, and out at its
   last.
+- A thermal derivative network over several periods is kept where the solver
+  reports a wrong temperature for a stream that passes a stage unchanged ("hot
+  stream reaches an exchanger at 565 where it is at 589.986"). The network was
+  thrown away and the pinch design came back alone; its temperatures are now
+  read from its duties. Of two such two-period cases, one goes from 219,707 to
+  215,150 $/y and one from 253,840 to 243,135 $/y.
 
 0.13.1 (2026-12-28)
 -------------------

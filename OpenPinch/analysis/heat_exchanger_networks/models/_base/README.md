@@ -40,6 +40,7 @@ The parent imports `alpha`, `approach`, `execution`, `parameters` and `piecewise
 - `_set_value` clamps to variable bounds; a parameter (a fixed `PyomoModel` variable) takes the value unclamped and stays fixed, without Pyomo's domain and bound check. [values.py:_set_value]
 - A plain-number slot (a disallowed match's) keeps its number: `_set_value` and `_assign_value` accept that number or `None` and raise `ValueError` for any other value. [values.py:_check_constant]
 - `_assign_value` writes a value unclamped and unvalidated onto a Pyomo variable or parameter, leaving a parameter fixed; warm starts, amalgamation, evolution moves and stage reduction write values only through it or `_set_value`. [values.py:_assign_value]
+- A model whose solve passed has its `settle_solution` called, then its `get_post_process`. [execution.py:_solve_and_post_process]
 - The solve loop calls `solve_pyomo_model` and judges success, a negative objective and the logged objective from the `SolverRun` status and objective value. [execution.py:_solve_and_post_process]
 - A relaxed match (a fixed parameter) whose fixed end misses its approach forces the unit's duty to zero. [approach.py:_set_terminal_approach_equations, _is_parameter]
 

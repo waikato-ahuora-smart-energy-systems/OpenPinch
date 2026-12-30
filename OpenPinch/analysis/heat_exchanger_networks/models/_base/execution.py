@@ -196,6 +196,7 @@ def _solve_and_post_process(model, print_output: bool) -> None:
         )
 
     if model.mSuccess:
+        model.settle_solution()
         model.get_post_process()
         if print_output:
             model.output_to_cmd_line()
