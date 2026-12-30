@@ -198,13 +198,13 @@ class NetworkHeatPump(BaseModel):
 
     @property
     def installed_capital_cost(self) -> float:
-        """What the whole machine costs installed, $: its own parts and the
+        """What the whole machine costs installed ($), its own parts and the
         exchangers on its streams, as a target counts it."""
         return self.capital_cost + self.exchanger_capital_cost
 
     @property
     def operating_cost(self) -> float:
-        """What the machine adds to the network's utility cost, $/y: its
+        """What the machine adds to the network's utility cost ($/y), its
         electricity and the heat it rejects to air."""
         return self.electricity_cost + self.rejected_heat_cost
 

@@ -404,6 +404,8 @@ NOTEBOOK_FIGURES: dict[str, tuple[tuple[str, str, float], ...]] = {
     "10_multiperiod_heat_pumps.ipynb": (
         ("229 kW", "work_table.loc['water heat pump with MVR (kW)', 'base']", 0.05),
         ("214 kW", "work_table.loc['water heat pump with MVR (kW)', 'peak']", 0.05),
+        ("468 kW", "period_table[1]['heat still from steam (kW)']", 0.05),
+        ("1,026 kW", "period_table[2]['heat still from steam (kW)']", 0.05),
         ("139 kW", "work_table.loc['Carnot refrigerator (kW)', 'turndown']", 0.05),
         ("279 kW", "work_table.loc['Carnot refrigerator (kW)', 'peak']", 0.05),
     ),
