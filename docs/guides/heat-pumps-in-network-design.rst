@@ -248,6 +248,16 @@ condenser capacity. Left at 0, ``heat_pump_cost`` raises a warning that the
 compressor is free, also where the target's own capital is used and the
 warning does not apply.
 
+A target counts the whole machine, its condensers and evaporators in it. So
+do the budget and the payback of a network:
+``NetworkHeatPump.installed_capital_cost`` ($) is the machine's own
+``capital_cost`` and the installed cost of the exchangers on its streams
+(``exchanger_capital_cost``), an exchanger that joins two of them counted
+once. ``HPR_CAPITAL_BUDGET`` leaves out every network whose machine costs
+more than that, with a warning that names the sum, and ``"payback"`` divides
+that sum by the yearly saving. The exchangers stay in the network's
+``capital_cost``, so the total annual cost pays for them once.
+
 The network names the heat pump's condenser and evaporator streams, which
 the problem does not hold: the design added them to a case of its own. The
 machine carries them (``NetworkHeatPump.streams``, the stream input records
@@ -423,7 +433,10 @@ the default objective, which its target does not price, keeps
 ``heat_pump_cost`` per kW of condenser. Its COP and ``load_fraction`` are
 those of its useful side, the condensers of a heat pump and the evaporators
 of a refrigerator, whose size is the one a pass bounds. A step to a machine
-over ``HPR_CAPITAL_BUDGET``, or under its turndown in a period, is refused.
+over ``HPR_CAPITAL_BUDGET`` with the exchangers on its streams, or under its
+turndown in a period, is refused. A machine that starts over the budget is
+brought down to it where a network fits around the smaller one, also at a
+higher yearly cost, since the design leaves out one that is over.
 The loop runs CoolProp's cycle, whichever model the target used
 (``free.backend``), and a machine targeted on TESPy says so in a warning.
 

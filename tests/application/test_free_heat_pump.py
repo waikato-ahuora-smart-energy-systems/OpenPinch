@@ -425,6 +425,93 @@ def test_a_moved_point_past_the_machines_limits_is_not_solved_on_the_network(
     assert solve_fixed(start, evaluate_design_point(start)) is None
 
 
+def _checks_within(monkeypatch, run, first, solved, *, capital_budget):
+    """What the loop is given for ``run`` freed on ``first`` within
+    ``capital_budget``, each check of it solving to ``solved``: the start it
+    has to beat and the check."""
+    from types import SimpleNamespace
+
+    from OpenPinch.application.workflows import heat_pump_free
+
+    monkeypatch.setattr(
+        heat_pump_free,
+        "ranked_networks",
+        lambda result: [SimpleNamespace(network=result)],
+    )
+    design = type(run.case.design)
+    monkeypatch.setattr(
+        design,
+        "_optimise_duties",
+        lambda *args, **kwargs: SimpleNamespace(result=solved),
+    )
+    monkeypatch.setattr(design, "_design_approach", lambda *args: {})
+    given = []
+
+    def loop(point, today, *, solve_fixed, **kwargs):
+        given.append((today, solve_fixed))
+        return SimpleNamespace(network=None)
+
+    monkeypatch.setattr(heat_pump_free, "run_outer_loop", loop)
+    heat_pump_free.free_heat_pump(
+        run,
+        SimpleNamespace(result=first),
+        arguments={},
+        capital_budget=capital_budget,
+    )
+    return given[0]
+
+
+@pytest.mark.parametrize(("share", "kept"), [(0.5, True), (1.5, False)])
+def test_a_solved_check_whose_machine_is_over_its_budget_with_its_exchangers_is_refused(
+    monkeypatch, share, kept
+):
+    # The machine alone is within twice its capital: the exchangers the solved
+    # network puts on its streams are what take it past.
+    from types import SimpleNamespace
+
+    run = _half_load_run()
+    capital = run.record.capital_cost
+    _today, solve_fixed = _checks_within(
+        monkeypatch,
+        run,
+        SimpleNamespace(total_annual_cost=1000.0, exchangers=[]),
+        SimpleNamespace(
+            total_annual_cost=900.0,
+            exchangers=_exchangers_worth(run, share * capital),
+            source_metadata={},
+        ),
+        capital_budget=2.0 * capital,
+    )
+    start = design_point(run.target)
+
+    assert (solve_fixed(start, evaluate_design_point(start)) is not None) is kept
+
+
+def test_a_dearer_network_within_the_budget_beats_a_start_over_it(monkeypatch):
+    # The design leaves a machine over its budget out, so one that fits is
+    # worth its higher yearly cost.
+    from types import SimpleNamespace
+
+    run = _half_load_run()
+    capital = run.record.capital_cost
+    today, solve_fixed = _checks_within(
+        monkeypatch,
+        run,
+        SimpleNamespace(
+            total_annual_cost=1000.0, exchangers=_exchangers_worth(run, 1.1 * capital)
+        ),
+        SimpleNamespace(
+            total_annual_cost=5000.0,
+            exchangers=_exchangers_worth(run, 0.9 * capital),
+            source_metadata={},
+        ),
+        capital_budget=2.0 * capital,
+    )
+    start = design_point(run.target)
+
+    assert solve_fixed(start, evaluate_design_point(start)).cost < today.cost
+
+
 def test_a_tespy_machine_is_moved_on_coolprop_and_says_so(monkeypatch):
     # The loop has one evaluator, CoolProp's cycle: the record names it, and
     # a machine a TESPy target sized warns that it is moved on another model.
@@ -1135,6 +1222,102 @@ def test_the_loop_grows_the_machine_no_further_than_its_capital_budget(monkeypat
     )
 
     assert boxes[0][1] == pytest.approx(1.1, rel=1e-3)
+
+
+def _exchangers_worth(run, installed):
+    """Two exchangers, one on a condenser and one on an evaporator of
+    ``run``'s machine, of ``installed`` $ in all."""
+    from types import SimpleNamespace
+
+    from OpenPinch.domain.enums import HeatExchangerKind
+
+    costing = run.case._require_prepared_root_zone().config.costing
+    area = ((0.5 * installed - costing.hx_unit_cost) / costing.hx_area_coeff) ** (
+        1.0 / costing.hx_area_exp
+    )
+    hot, cold = (
+        f"{str(stream['zone']).split('/')[1]}.{stream['name']}"
+        for role in ("_H", "_C")
+        for stream in run.record.streams
+        if role in stream["name"]
+    )
+    return [
+        SimpleNamespace(
+            kind=HeatExchangerKind.RECOVERY,
+            source_stream=source,
+            sink_stream=sink,
+            stage=1,
+            period_states=(SimpleNamespace(duty=10.0, active=True),),
+            area=area,
+        )
+        for source, sink in ((hot, "Plant.C"), ("Plant.H", cold))
+    ]
+
+
+def test_the_loop_grows_the_machine_with_its_exchangers_within_the_budget(monkeypatch):
+    # The exchangers on its streams cost as much as the machine: 2.2 times its
+    # own capital leaves a tenth to grow by, as 1.1 times does without them.
+    from types import SimpleNamespace
+
+    from OpenPinch.application.workflows import heat_pump_free
+
+    run = _half_load_run()
+    network = SimpleNamespace(
+        total_annual_cost=1000.0,
+        exchangers=_exchangers_worth(run, run.record.capital_cost),
+    )
+    monkeypatch.setattr(
+        heat_pump_free,
+        "ranked_networks",
+        lambda result: [SimpleNamespace(network=network)],
+    )
+    boxes = []
+
+    def free_point(problem, topology, **kwargs):
+        boxes.append(kwargs["condenser"][2])
+
+    monkeypatch.setattr(heat_pump_free, "free_heat_pump_point", free_point)
+
+    heat_pump_free.free_heat_pump(
+        run,
+        SimpleNamespace(result=None),
+        arguments={"options": {"HENS_HEAT_PUMP_FREE": True}},
+        capital_budget=2.2 * run.record.capital_cost,
+    )
+
+    assert boxes[0][1] == pytest.approx(1.1, rel=1e-3)
+
+
+def test_a_machine_over_its_budget_is_brought_a_little_under_it(monkeypatch):
+    # An exchanger costs less than in proportion to its size, so a machine 5 %
+    # over that shrinks by 5 % is still over: the pass may keep no more than
+    # 98 % of the budget's share.
+    from types import SimpleNamespace
+
+    from OpenPinch.application.workflows import heat_pump_free
+
+    network = SimpleNamespace(total_annual_cost=1000.0, exchangers=[])
+    monkeypatch.setattr(
+        heat_pump_free,
+        "ranked_networks",
+        lambda result: [SimpleNamespace(network=network)],
+    )
+    boxes = []
+    monkeypatch.setattr(
+        heat_pump_free,
+        "free_heat_pump_point",
+        lambda *args, **kwargs: boxes.append(kwargs["condenser"][2]),
+    )
+    run = _half_load_run()
+
+    heat_pump_free.free_heat_pump(
+        run,
+        SimpleNamespace(result=None),
+        arguments={"options": {"HENS_HEAT_PUMP_FREE": True}},
+        capital_budget=run.record.capital_cost / 1.05,
+    )
+
+    assert boxes[0][1] == pytest.approx(0.98 / 1.05)
 
 
 def test_a_machine_over_its_budget_at_its_smallest_is_held_there(monkeypatch):

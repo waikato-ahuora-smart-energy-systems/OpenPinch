@@ -206,6 +206,44 @@ def test_a_repriced_heat_pump_records_its_new_costs():
     assert _check_cost_consistency(priced) == []
 
 
+def test_a_repriced_heat_pump_records_what_the_exchangers_on_its_streams_cost():
+    # At the call's prices, whatever it recorded before: 5,500 $ and 100 m^2 at
+    # 150 $/m^2, at a recovery factor of 1.
+    problem = _four_stream_at(4000.0)
+    machine = NetworkHeatPump(
+        machine="HP1",
+        cycle="carnot",
+        condenser_duty=600.0,
+        evaporator_duty=450.0,
+        work=150.0,
+        cop=4.0,
+        electricity_cost=15_000.0,
+        capital_cost=50_000.0,
+        annual_capital_cost=50_000.0,
+        exchanger_capital_cost=1.0,
+        streams=({"zone": "Site/Process A", "name": "Raw Milk"},),
+    )
+    recovery, *others = _NETWORK.exchangers
+    network = _NETWORK.model_copy(
+        update={
+            "heat_pumps": (machine,),
+            "exchangers": (
+                recovery.model_copy(update={"capital_cost": 1.0}),
+                *others,
+            ),
+        }
+    )
+
+    priced = priced_network(
+        network,
+        problem_to_solver_arrays(problem, 10.0),
+        problem.master_zone.config.costing,
+    )
+
+    (repriced,) = priced.heat_pumps
+    assert repriced.exchanger_capital_cost == pytest.approx(20_500.0, rel=1e-12)
+
+
 def test_a_repriced_network_keeps_its_process_components_electricity():
     # The network records 25 kW of a process component's compressor; priced
     # again it kept the record and lost the cost (review of 0.13.0, V-18).

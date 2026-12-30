@@ -9,6 +9,8 @@ annual saving against the network without a heat pump.
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 
 from OpenPinch.application.workflows.heat_pump_design import network_objective
@@ -114,7 +116,24 @@ def test_heat_pump_networks_rank_on_their_objective_ahead_of_plain_ones():
     ]
 
 
-def _outcome(task_id, *, utility, total):
+# 1 $/m2 of exchanger, installed.
+A_DOLLAR_A_M2 = SimpleNamespace(hx_unit_cost=0.0, hx_area_coeff=1.0, hx_area_exp=1.0)
+
+
+def _exchangers(installed):
+    """Two exchangers on the streams of machine HP, of ``installed`` $ in all."""
+    return tuple(
+        SimpleNamespace(
+            source_stream=source,
+            sink_stream=sink,
+            area=installed / 2.0,
+            period_states=(),
+        )
+        for source, sink in (("P.H1", "P.HP_C1"), ("P.HP_H1", "P.C1"))
+    )
+
+
+def _outcome(task_id, *, utility, total, exchangers=()):
     import dataclasses
     from types import SimpleNamespace
 
@@ -128,7 +147,9 @@ def _outcome(task_id, *, utility, total):
         def model_copy(self, update):
             return dataclasses.replace(self, **update)
 
-    network = HeatExchangerNetwork(utility_cost=utility, total_annual_cost=total)
+    network = HeatExchangerNetwork(
+        utility_cost=utility, total_annual_cost=total
+    ).model_copy(update={"exchangers": exchangers})
     return Outcome(
         network=network, task=SimpleNamespace(task_id=task_id), objective_value=total
     )
@@ -137,7 +158,8 @@ def _outcome(task_id, *, utility, total):
 def _ranked_view(monkeypatch, objective, runs, plain_total=450_000.0, **kwargs):
     """The view of a design without a heat pump (400,000 $/y to run, at a
     total of ``plain_total``) and ``runs``' heat pump networks, each a
-    (record, utility, total) before its machine, ranked on ``objective``;
+    (record, utility, total) before its machine and, where given, the
+    installed cost of the exchangers on it, ranked on ``objective``;
     with ranking and selection by the real ranking key."""
     from types import SimpleNamespace
 
@@ -168,12 +190,17 @@ def _ranked_view(monkeypatch, objective, runs, plain_total=450_000.0, **kwargs):
             SimpleNamespace(
                 result=SimpleNamespace(
                     ranked_networks=(
-                        _outcome(f"pump-{index}", utility=utility, total=total),
+                        _outcome(
+                            f"pump-{index}",
+                            utility=utility,
+                            total=total,
+                            exchangers=_exchangers(*installed) if installed else (),
+                        ),
                     )
                 )
             ),
         )
-        for index, (record, utility, total) in enumerate(runs)
+        for index, (record, utility, total, *installed) in enumerate(runs)
     ]
     return design.heat_pump_design_view(
         None, plain, pairs, objective=objective, **kwargs
@@ -241,6 +268,7 @@ def _view_asked(
 
     import OpenPinch.application.workflows.heat_pump_design as design
     from OpenPinch.domain.configuration import Configuration
+    from OpenPinch.domain.zone import Zone
 
     asked = {}
     monkeypatch.setattr(design, "_require_heat_pump_stream_support", lambda p: None)
@@ -249,10 +277,10 @@ def _view_asked(
         "heat_pump_design_view",
         lambda problem, plain, runs, **kwargs: asked.update(kwargs),
     )
-    config = Configuration(options=config_options or {})
+    root = Zone(name="P", config=Configuration(options=config_options or {}))
     problem = SimpleNamespace(
         design=SimpleNamespace(heat_exchanger_network=lambda **_kwargs: None),
-        _require_prepared_root_zone=lambda: SimpleNamespace(config=config),
+        _require_prepared_root_zone=lambda: root,
     )
     design.design_with_heat_pump(
         problem,
@@ -289,6 +317,19 @@ def test_a_design_ranks_on_the_objective_and_budget_its_call_asks(monkeypatch):
     )
 
     assert (asked["objective"], asked["capital_budget"]) == ("payback", 1e5)
+
+
+def test_a_design_prices_the_exchangers_of_its_heat_pumps_at_its_own_costing(
+    monkeypatch,
+):
+    # The networks' costing: the call's settings, not those of the machine.
+    asked = _view_asked(
+        monkeypatch,
+        {"options": {"COSTING_SERVICE_LIFE": 5}},
+        call_options={"COSTING_SERVICE_LIFE": 10},
+    )
+
+    assert asked["costing"].service_life == 10
 
 
 def test_a_design_frees_each_heat_pump_within_the_budget_it_asks(monkeypatch):
@@ -394,3 +435,47 @@ def test_a_heat_pump_over_the_capital_budget_is_not_designed(monkeypatch):
         )
 
     assert result.network.heat_pumps == (cheap,)
+
+
+def test_a_heat_pump_pays_back_the_exchangers_on_its_streams_too(monkeypatch):
+    # 400,000 $ of machine and 80,000 of exchangers on its streams, over a
+    # saving of 130,000 $/y.
+    streams = tuple({"zone": "Site/P", "name": name} for name in ("HP_H1", "HP_C1"))
+
+    result = _ranked_view(
+        monkeypatch,
+        "payback",
+        [(_record(streams=streams), 150_000.0, 400_000.0, 80_000.0)],
+        costing=A_DOLLAR_A_M2,
+    )
+
+    assert result.network.summary_metrics["heat_pump_objective"] == pytest.approx(
+        480_000.0 / 130_000.0
+    )
+
+
+def test_a_budget_holds_the_exchangers_on_the_heat_pumps_streams_too(monkeypatch):
+    # As a target counts it (user 2026-12-27): 211,381 $ of machine and
+    # 211,477 of exchangers on its streams are over 330,000.
+    streams = tuple({"zone": "Site/P", "name": name} for name in ("HP_H1", "HP_C1"))
+    machine = _record(
+        capital_cost=211_381.0, annual_capital_cost=21_138.0, streams=streams
+    )
+
+    def ranked(budget):
+        return _ranked_view(
+            monkeypatch,
+            "auto",
+            [(machine, 150_000.0, 200_000.0, 211_477.0)],
+            capital_budget=budget,
+            costing=A_DOLLAR_A_M2,
+        )
+
+    with pytest.warns(UserWarning, match=r"422,858.*330,000"):
+        over = ranked(330_000.0)
+    within = ranked(430_000.0)
+
+    assert over.network.heat_pumps == ()
+    assert within.network.heat_pumps[0].installed_capital_cost == pytest.approx(
+        422_858.0
+    )

@@ -73,13 +73,38 @@ def test_a_rating_prices_the_machine_at_the_problems_weights(
     monkeypatch.setattr(
         heat_pump_design,
         "with_heat_pumps",
-        lambda view, machines: kept.extend(machines) or view,
+        lambda view, machines, costing=None: kept.extend(machines) or view,
     )
 
     _problem(weights).design.optimise_duties(_network(), objective="cost")
 
     (machine,) = kept
     assert machine.electricity_cost == pytest.approx(electricity, rel=1e-12)
+
+
+def test_a_call_prices_the_exchangers_on_the_machine_at_its_own_costing(monkeypatch):
+    # What they cost installed is their yearly cost over the recovery factor
+    # the call solved the network at.
+    from OpenPinch.application.workflows import heat_pump_design
+
+    asked = []
+    monkeypatch.setattr(
+        DesignAccessor,
+        "_optimise_duties",
+        lambda *_args, **_kwargs: SimpleNamespace(result=SimpleNamespace()),
+    )
+    monkeypatch.setattr(
+        heat_pump_design,
+        "with_heat_pumps",
+        lambda view, machines, costing=None: asked.append(costing) or view,
+    )
+
+    _problem([0.5, 0.5]).design.optimise_duties(
+        _network(), objective="cost", options={"COSTING_SERVICE_LIFE": 7}
+    )
+
+    (costing,) = asked
+    assert costing.service_life == 7
 
 
 def test_a_call_prices_the_machines_heat_to_air_at_the_problems_rejector(monkeypatch):
@@ -118,7 +143,7 @@ def test_a_call_prices_the_machines_heat_to_air_at_the_problems_rejector(monkeyp
     monkeypatch.setattr(
         heat_pump_design,
         "with_heat_pumps",
-        lambda view, machines: kept.extend(machines) or view,
+        lambda view, machines, costing=None: kept.extend(machines) or view,
     )
 
     problem = _problem([0.9, 0.1])

@@ -37,6 +37,9 @@ class HeatPumpStep:
     # A shared design over several periods: each condenser and evaporator
     # by name, the stream in each period (None where it is off).
     in_periods: Mapping[str, tuple] | None = None
+    # The most the machine may cost ($, HPR_CAPITAL_BUDGET) with the new
+    # exchangers on its streams; None for no limit.
+    capital_budget: float | None = None
 
 
 @dataclass(frozen=True)

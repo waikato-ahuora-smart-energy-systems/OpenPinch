@@ -153,7 +153,7 @@ def _retrofit(monkeypatch, **held):
 
     def search(problem, existing, settings, **arguments):
         if "heat_pump" in arguments:
-            searched.append(arguments["heat_pump"].record.load_fraction)
+            searched.append(arguments["heat_pump"])
         return base
 
     def step(*args, load_fraction=None, **kwargs):
@@ -190,7 +190,15 @@ def test_a_heat_pump_size_over_the_capital_budget_is_not_searched(monkeypatch):
     with pytest.warns(UserWarning, match=r"800,000.*500,000"):
         searched, _asked = _retrofit(monkeypatch, capital_budget=500_000.0)
 
-    assert searched == [0.5]
+    assert [step.record.load_fraction for step in searched] == [0.5]
+
+
+def test_a_retrofits_search_holds_the_heat_pump_to_the_capital_budget(monkeypatch):
+    # With the new exchangers on its streams, whose cost only the search
+    # knows.
+    searched, _asked = _retrofit(monkeypatch, capital_budget=900_000.0)
+
+    assert [step.capital_budget for step in searched] == [900_000.0, 900_000.0]
 
 
 def test_design_retrofit_holds_the_heat_pump_to_the_calls_objective_and_budget(

@@ -21,7 +21,7 @@ import numpy as np
 from ...domain.enums import HeatExchangerKind
 from ...domain.heat_exchanger_network import HeatExchangerNetwork, NetworkHeatPump
 from ..economics import effective_electricity_price
-from .heat_pump_cost import rejected_heat_terms
+from .heat_pump_cost import rejected_heat_terms, with_exchanger_capital
 from .solver.arrays import PreparedSolverArrays, annual_cost_scales
 
 __all__ = [
@@ -294,7 +294,8 @@ def priced_network(
     law's (``network_costs``); an exchanger that records a capital cost gets
     its own at the same prices, so the network's capital is still its
     exchangers' sum; each heat pump records its electricity and annual
-    capital at the same costing, so the total is still the sum of its parts.
+    capital at the same costing, so the total is still the sum of its parts,
+    and what the exchangers on its streams cost installed.
     """
     costs = network_costs(network, arrays, costing)
     values = arrays.arrays
@@ -313,11 +314,15 @@ def priced_network(
                 }
             )
         exchangers.append(exchanger)
+    network = network.model_copy(update={"exchangers": tuple(exchangers)})
     return network.model_copy(
         update={
-            "exchangers": tuple(exchangers),
-            "heat_pumps": priced_heat_pumps(
-                network.heat_pumps, costing, _weights(arrays), _ambient(arrays)
+            "heat_pumps": with_exchanger_capital(
+                network,
+                priced_heat_pumps(
+                    network.heat_pumps, costing, _weights(arrays), _ambient(arrays)
+                ),
+                costing,
             ),
             "process_component_electricity_cost": _electricity_cost(
                 network.process_component_work, costing

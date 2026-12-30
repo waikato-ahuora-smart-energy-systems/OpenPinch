@@ -15,6 +15,7 @@ from dataclasses import replace
 from functools import cmp_to_key
 
 from ...analysis.heat_exchanger_networks.errors import WorkflowContractError
+from ...analysis.heat_exchanger_networks.heat_pump_cost import with_exchanger_capital
 from ...analysis.heat_exchanger_networks.models.free_heat_pump import (
     free_heat_pump_point,
     site_duty_network,
@@ -55,6 +56,7 @@ from .._problem.arguments import temporary_zone_configuration
 from .case_derivation import heat_pump_stream_records, level_spanning
 from .heat_pump_design import (
     HeatPumpDesignCase,
+    _costing,
     _most_exchangers,
     capped_heat_pump_streams,
 )
@@ -106,6 +108,11 @@ def design_hens(case, arguments):
     return case.design._effective_hens(_configuration(case, arguments))
 
 
+# What each $ a machine costs over HPR_CAPITAL_BUDGET adds to a network's
+# yearly cost in the loop alone ($/y): more than any network saves by it.
+_OVER_BUDGET_PRICE = 100.0
+# The share of its budget a machine over it is shrunk towards in a pass.
+_BUDGET_AIM = 0.98
 # The least scale a free evaporator's box goes down to: its duty must stay
 # above zero, whatever the lift a pass allows.
 _LEAST_EVAPORATOR_SCALE = 1e-3
@@ -392,9 +399,32 @@ def _moved(
         # alone are free (user 2026-12-17).
         settings = replace(settings, temperature_range=0.0)
 
+    costing = _costing(run.case, configuration)
+    # Each solved check's network, the start a failed check is tried again
+    # from.
+    solved_checks = []
+
+    def installed(record, network):
+        """``record`` with what the exchangers of ``network`` on its streams
+        cost, which HPR_CAPITAL_BUDGET holds too (user 2026-12-27)."""
+        if capital_budget is None:
+            return record
+        return with_exchanger_capital(network, (record,), costing)[0]
+
+    def ranked_cost(cost, record, network):
+        """``cost`` ($/y) with what ``record``'s machine is over the budget by
+        priced out of reach: the design leaves such a machine out, so the loop
+        takes any network that fits before it."""
+        if capital_budget is None:
+            return cost
+        over = installed(record, network).installed_capital_cost - float(capital_budget)
+        return cost + _OVER_BUDGET_PRICE * max(over, 0.0)
+
+    incumbent = replace(incumbent, cost=ranked_cost(incumbent.cost, run.record, check))
+
     def solve_free(point, performance, model, temperature_range, size_range):
         moved = run_at_point(run, start, point, performance)
-        record = moved.record
+        record = installed(moved.record, solved_checks[-1] if solved_checks else check)
         # A machine shared over periods moves one point per period.
         shared = isinstance(point, tuple)
         points, performances, models = (
@@ -601,13 +631,15 @@ def _moved(
         )
         return moved_points if shared else moved_points[0]
 
-    # Each solved check's network, the start a failed check is tried again
-    # from.
-    solved_checks = []
+    def over_budget(record, network):
+        return _over_budget(
+            installed(record, network), installed(run.record, check), capital_budget
+        )
 
     def solve_fixed(point, performance):
         moved = run_at_point(run, start, point, performance)
         if _over_budget(moved.record, run.record, capital_budget):
+            # Without its exchangers already: no network is solved.
             return None
         if turndown_gap(*_by_period(point, performance)) > _TURNDOWN_TOLERANCE:
             return None
@@ -639,11 +671,13 @@ def _moved(
                     )
             except (WorkflowContractError, ValueError):
                 return None
-            if network is None:
+            if network is None or over_budget(moved.record, network):
                 return None
             return FixedSolve(
                 network=(moved, network),
-                cost=site_cost(network) + moved.record.annual_cost,
+                cost=ranked_cost(
+                    site_cost(network) + moved.record.annual_cost, moved.record, network
+                ),
             )
 
         def optimised(start_network):
@@ -669,12 +703,18 @@ def _moved(
                 return None
         network = ranked_networks(fixed.result)[0].network
         solved_checks.append(network)
+        if over_budget(moved.record, network):
+            return None
         # Solved at the multiplier times the approach share, which it records
         # for a later rating; the ranking shows the call's (G-HENS-4).
         network.source_metadata["design_dt_cont_multiplier"] = float(run.multiplier)
         return FixedSolve(
             network=(moved, fixed),
-            cost=network.total_annual_cost + moved.record.annual_cost,
+            cost=ranked_cost(
+                network.total_annual_cost + moved.record.annual_cost,
+                moved.record,
+                network,
+            ),
         )
 
     outcome = run_outer_loop(
@@ -697,7 +737,11 @@ def _moved(
         # It starts from the network's seed, not from the duty re-solve
         # that kept the point, so it may cost more than the start: then
         # the start is kept (Codex review of #823).
-        if outcome is None or outcome.cost >= incumbent.cost:
+        if outcome is None:
+            return None
+        moved, evolved = outcome.network
+        network = ranked_networks(evolved.result)[0].network
+        if ranked_cost(outcome.cost, moved.record, network) >= incumbent.cost:
             return None
     kept_run, kept_view = outcome.network
     if outcome.reason is not None and outcome.passes <= 1:
@@ -937,12 +981,14 @@ def _by_period(point, performance) -> tuple[tuple, tuple]:
 
 
 def _over_budget(record, start, capital_budget) -> bool:
-    """Whether a checked point's machine costs more than ``capital_budget``
+    """Whether a checked point's machine costs more than ``capital_budget``,
+    the exchangers on its streams in it where ``record`` holds their cost,
     and is no cheaper than the ``start``'s, which a start already over the
     budget moves away from."""
-    if capital_budget is None or record.capital_cost <= float(capital_budget):
+    installed = record.installed_capital_cost
+    if capital_budget is None or installed <= float(capital_budget):
         return False
-    return record.capital_cost >= start.capital_cost
+    return installed >= start.installed_capital_cost
 
 
 def _largest_sizes(
@@ -953,14 +999,18 @@ def _largest_sizes(
 
     Its useful side, the condensers or a refrigerator's evaporators, grows
     by ``size_range``, never above the full load, nor over
-    ``capital_budget`` with its capital taken as going with its size. The
+    ``capital_budget`` with its capital, the exchangers on its streams in it,
+    taken as going with its size. The
     other side follows it and the work, whose share of the heat moves with
     the temperatures by up to ``spread``."""
     useful = 1.0 + size_range
     if record.load_fraction:
         useful = min(useful, 1.0 / record.load_fraction)
-    if capital_budget is not None and record.capital_cost > 0.0:
-        useful = min(useful, float(capital_budget) / float(record.capital_cost))
+    if capital_budget is not None and record.installed_capital_cost > 0.0:
+        within = float(capital_budget) / record.installed_capital_cost
+        # An exchanger costs less than in proportion to its size, so a machine
+        # shrunk by as much as it is over would still be over.
+        useful = min(useful, within if within >= 1.0 else _BUDGET_AIM * within)
         # Below its smallest size the box closes there; the design leaves
         # out a machine still over the budget.
         useful = max(useful, 1.0 - size_range)

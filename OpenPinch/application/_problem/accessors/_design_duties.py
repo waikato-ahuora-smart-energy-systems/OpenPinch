@@ -6,6 +6,7 @@ every period.
 from __future__ import annotations
 
 import warnings
+from copy import copy
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Mapping, Sequence
 
@@ -244,13 +245,14 @@ class _DutyDesign:
         _runtime, configuration = split_runtime_and_configuration_options(options)
         root = self._problem._require_prepared_root_zone()
         with temporary_zone_configuration(root, configuration):
+            costing = copy(root.config.costing)
             machines = priced_heat_pumps(
                 network.heat_pumps,
-                root.config.costing,
+                costing,
                 dict(zip(self._problem.period_ids, root.weights, strict=True)),
                 ambient_rates(root.cold_utilities, root.config, len(root.weights)),
             )
-        return with_heat_pumps(view, machines)
+        return with_heat_pumps(view, machines, costing=costing)
 
     def _optimise_duties(
         self,

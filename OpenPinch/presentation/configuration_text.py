@@ -894,8 +894,10 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
         (
             "The most installed capital a heat pump may have, whatever "
             "HPR_OBJECTIVE ranks the designs: capital over it is penalised, "
-            "and a final design over it is not a target. Only the heat pump's "
-            "own capital counts. Empty for no limit."
+            "and a final design over it is not a target. The heat pump's own "
+            "capital counts, its condensers and evaporators in it: in a heat "
+            "exchanger network, the exchangers on its streams. Empty for no "
+            "limit."
         ),
     ),
     "HPR_U_TWO_PHASE": FieldText(

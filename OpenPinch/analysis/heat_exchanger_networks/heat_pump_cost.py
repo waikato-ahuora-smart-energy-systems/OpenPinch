@@ -7,23 +7,59 @@ from types import SimpleNamespace
 
 from ...domain.heat_exchanger_network import HeatExchangerNetwork, NetworkHeatPump
 from ..economics import (
+    compute_capital_cost,
     compute_capital_recovery_factor,
     effective_electricity_price,
     effective_price,
 )
+from .reporting.accounts import exchangers_on_machine
+
+
+def with_exchanger_capital(
+    network: HeatExchangerNetwork, heat_pumps: Sequence[NetworkHeatPump], costing
+) -> tuple[NetworkHeatPump, ...]:
+    """``heat_pumps`` with the installed cost ($) of ``network``'s exchangers
+    on each one's streams: each one's area at the ``COSTING_HX_*`` prices of
+    ``costing``, the network's own, a utility exchanger's as another's. It is
+    in the network's capital already, so no yearly cost of a machine holds
+    it."""
+    return tuple(
+        machine.model_copy(
+            update={
+                "exchanger_capital_cost": sum(
+                    compute_capital_cost(
+                        float(exchanger.area or 0.0),
+                        1,
+                        costing.hx_unit_cost,
+                        costing.hx_area_coeff,
+                        costing.hx_area_exp,
+                    ).value
+                    for exchanger in exchangers_on_machine(network, machine)
+                )
+            }
+        )
+        for machine in heat_pumps
+    )
 
 
 def network_with_heat_pumps(
-    network: HeatExchangerNetwork, heat_pumps: Sequence[NetworkHeatPump]
+    network: HeatExchangerNetwork,
+    heat_pumps: Sequence[NetworkHeatPump],
+    *,
+    costing=None,
 ) -> HeatExchangerNetwork:
     """``network`` with ``heat_pumps`` recorded on it and their annual cost
     (electricity and annualised capital) in its total.
 
     The utility cost includes the machines' electricity, a purchased
     utility as a retrofit's designs count it, and the heat they reject to
-    air; the capital cost stays the network's own exchangers'.
+    air; the capital cost stays the network's own exchangers'. With the
+    network's ``costing`` each machine records what those on its streams cost
+    installed (``with_exchanger_capital``); without, it keeps its record's.
     """
     machines = tuple(heat_pumps)
+    if costing is not None:
+        machines = with_exchanger_capital(network, machines, costing)
     added = sum(machine.annual_cost for machine in machines)
     bought = sum(machine.operating_cost for machine in machines)
     total = network.total_annual_cost

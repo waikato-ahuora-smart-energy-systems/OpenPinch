@@ -310,6 +310,14 @@ Heat exchanger networks
   ``design.view()`` have ``asked_load`` and ``load`` (kW), a refrigerator's its
   cooling, and ``design.ranking()`` the columns ``heat_pump_asked_load_kW`` and
   ``heat_pump_load_kW``. No design changes.
+- ``HPR_CAPITAL_BUDGET`` and ``HPR_OBJECTIVE`` ``"payback"`` count a heat pump's
+  condensers and evaporators in a network, as a target does: the exchangers on
+  its streams. They counted the compressors alone, so a machine of 211,381 $
+  with 211,477 $ of exchangers passed a budget of 330,000 $; it is now left
+  out, and the warning names 422,858 $. The free heat pump and a retrofit hold
+  the budget the same way. The machine's record has the new
+  ``exchanger_capital_cost`` and ``installed_capital_cost`` ($). Costs and
+  designs without a budget or a payback do not change.
 - A site design with ``levels="placed"`` reports the CO2 of every network it
   ranks at the factors of the levels that network was designed on. All took
   the selected count's: a network on the case's given levels came to 0 t/y, and

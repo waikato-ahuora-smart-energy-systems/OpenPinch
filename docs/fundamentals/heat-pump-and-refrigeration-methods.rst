@@ -195,7 +195,9 @@ capital, in $, under any objective: capital over it is a feasibility penalty,
 its relative excess counted as a duty violation of the same share of the
 target, and a final design over it is not a target. A shared multi-period
 vapour compression machine is installed within the budget, every size
-scaled down alike where its peak machine is over it.
+scaled down alike where its peak machine is over it. The condensers and
+evaporators count, in a target and in a network, where they are the exchangers
+on the machine's streams.
 
 **The summed year.** A shared multi-period design's year is never an average
 of per-period ratios. A per-kW objective is the year's cost over the year's

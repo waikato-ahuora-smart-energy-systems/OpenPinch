@@ -527,6 +527,9 @@ def retrofit_with_heat_pump(
             }
             step = replace(
                 step,
+                capital_budget=(
+                    None if capital_budget is None else float(capital_budget)
+                ),
                 record=step.record.model_copy(
                     update={
                         "streams": tuple(

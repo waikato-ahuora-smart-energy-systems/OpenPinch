@@ -163,6 +163,9 @@ class NetworkHeatPump(BaseModel):
     # The share its design asked for, which a search can fall short of;
     # None when no share was asked (the configuration's load).
     asked_load_fraction: float | None = None
+    # The installed cost ($) of the network's exchangers on its streams, which
+    # the network's own capital holds; 0 for a network stored without it.
+    exchanger_capital_cost: float = 0.0
     # Whether the machine serves cooling, so its load is its evaporators'.
     refrigeration: bool = False
     # The load (kW) its target was asked to serve, the largest of any period:
@@ -192,6 +195,12 @@ class NetworkHeatPump(BaseModel):
         """The load (kW) it serves here, the largest of any period: the heat of
         its condensers, or the cooling of a refrigerator's evaporators."""
         return self.evaporator_duty if self.refrigeration else self.condenser_duty
+
+    @property
+    def installed_capital_cost(self) -> float:
+        """What the whole machine costs installed, $: its own parts and the
+        exchangers on its streams, as a target counts it."""
+        return self.capital_cost + self.exchanger_capital_cost
 
     @property
     def operating_cost(self) -> float:
