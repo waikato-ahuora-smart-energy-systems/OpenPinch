@@ -471,3 +471,54 @@ def test_an_orc_that_takes_part_of_the_surplus_leaves_the_hottest_of_it():
     left = exergy(500.0, 160.0, 135.0) + exergy(1000.0, 110.0, 60.0)
     assert target.exergy_sources == pytest.approx(left, rel=1e-3)
     assert target.exergy_des_min == pytest.approx(left, rel=1e-3)
+
+
+def test_exergy_warns_where_a_site_target_leaves_out_streams_of_the_zone_itself():
+    # Process A holds two units and a stream of its own. Its Total Site target
+    # leaves that stream out and the account counts it: 1,000 kW hot against
+    # 1,900 kW cold, and an effectiveness of 1.23 (review of #879).
+    from OpenPinch import PinchProblem
+
+    def stream(zone, name, supply, target, heat):
+        return {
+            "zone": zone,
+            "name": name,
+            "t_supply": supply,
+            "t_target": target,
+            "heat_flow": heat,
+            "dt_cont": 5.0,
+        }
+
+    def utility(name, kind, supply, target, price):
+        return {
+            "name": name,
+            "type": kind,
+            "t_supply": supply,
+            "t_target": target,
+            "price": price,
+        }
+
+    units = [{"name": name, "type": "Unit Operation"} for name in ("U1", "U2")]
+    process = {"name": "A", "type": "Process Zone", "children": units}
+    problem = PinchProblem(
+        {
+            "streams": [
+                stream("Top/A/U1", "H1", 200.0, 100.0, 1000.0),
+                stream("Top/A/U2", "C1", 50.0, 150.0, 300.0),
+                stream("Top/A", "C2", 50.0, 150.0, 900.0),
+            ],
+            "utilities": [
+                utility("HPS", "Hot", 280.0, 279.0, 40.0),
+                utility("LPS", "Both", 125.0, 124.0, 30.0),
+                utility("CW", "Cold", 20.0, 30.0, 2.0),
+            ],
+            "zone_tree": {"name": "Top", "type": "Site", "children": [process]},
+        },
+        project_name="Top",
+    )
+    base = problem.target.indirect_heat_integration(zone="A")
+
+    with pytest.warns(UserWarning, match="Top/A.* streams of its own"):
+        target = problem.target.exergy(base_target=base, zone="A")
+
+    assert target.ETE > 1.0

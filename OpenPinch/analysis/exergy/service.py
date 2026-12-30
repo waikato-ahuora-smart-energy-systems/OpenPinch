@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import warnings
 from functools import partial
 from typing import Any, Iterable
 
@@ -21,7 +22,7 @@ from ..targeting.context import (
     target_matches_requested_period,
 )
 from ..targeting.cooling_bill import without_pockets
-from .account import exergy_transfer
+from .account import exergy_transfer, zones_left_out
 
 __all__ = [
     "apply_exergy_targeting",
@@ -40,6 +41,8 @@ _EXERGY_BASES = (
     TargetType.DORC.value,
     TargetType.DI.value,
 )
+# Those that stand on what the zones below give to and take from the mains.
+_SITE_BASES = (TargetType.II.value, TargetType.IHP.value, TargetType.IR.value)
 
 
 ################################################################################
@@ -348,6 +351,16 @@ def apply_exergy_targeting(
     target.exergy_sources = float(nlp_output["source_total"])
     target.exergy_sinks = float(nlp_output["sink_total"])
     gained, released = exergy_transfer(target, zone)
+    if target.type in _SITE_BASES and (left_out := zones_left_out(target, zone)):
+        warnings.warn(
+            f"{zone.address}: the exergy of this target does not balance and its "
+            "effectiveness can pass 1. "
+            + "; ".join(f"{address} holds streams of its own" for address in left_out)
+            + " beside its sub-zones, which a Total Site target leaves out and "
+            "exergy counts. Put them in a sub-zone.",
+            UserWarning,
+            stacklevel=2,
+        )
     target.exergy_released = released
     target.ETE = gained / released if released > tol else 0.0
     target.exergy_req_min = float(gcc_output[ProblemTableLabel.X_GCC.value][0])

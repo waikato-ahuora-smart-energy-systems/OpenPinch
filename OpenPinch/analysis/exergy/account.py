@@ -15,7 +15,11 @@ from ...domain.configuration import C_to_K
 from ...domain.stream_collection import StreamCollection
 from ..utility_placement.thermodynamics import stream_entropy_change
 
-__all__ = ["exergy_transfer"]
+__all__ = ["exergy_transfer", "zones_left_out"]
+
+# The share of its heat by which an account may be out of balance: a target's
+# grid merges close temperatures, which moves up to 5e-5 of it.
+_UNBALANCED = 1e-3
 
 
 def exergy_transfer(target: Any, zone: Any) -> tuple[float, float]:
@@ -27,9 +31,7 @@ def exergy_transfer(target: Any, zone: Any) -> tuple[float, float]:
     exergy. What is released and not gained is destroyed.
     """
     ambient = float(target.config.environment.temperature) + C_to_K
-    machine_hot, machine_cold = _machine_streams(target)
-    hot = (zone.hot_streams, target.hot_utilities, machine_hot)
-    cold = (zone.cold_streams, target.cold_utilities, machine_cold)
+    hot, cold = _sides(target, zone)
     gained = released = 0.0
     for collections, is_hot in ((hot, True), (cold, False)):
         for duty, supply, end in _slices(collections, target.period_idx):
@@ -40,6 +42,46 @@ def exergy_transfer(target: Any, zone: Any) -> tuple[float, float]:
                 else:
                     gained += exergy
     return gained, released
+
+
+def zones_left_out(target: Any, zone: Any) -> list[str]:
+    """The zones, ``zone`` and those below it, with streams of their own beside
+    their sub-zones, where the hot and the cold heat of ``target``'s account
+    differ: a Total Site target leaves those streams out."""
+    hot, cold = (
+        sum(duty for duty, _, _ in _slices(side, target.period_idx))
+        for side in _sides(target, zone)
+    )
+    if abs(hot - cold) <= _UNBALANCED * max(hot, cold):
+        return []
+    return _zones_with_streams_of_their_own(zone)
+
+
+def _zones_with_streams_of_their_own(zone: Any) -> list[str]:
+    if not zone.subzones:
+        return []
+    below = {
+        id(stream)
+        for part in zone.subzones.values()
+        for stream in (*part.hot_streams, *part.cold_streams)
+    }
+    own = any(
+        id(stream) not in below for stream in (*zone.hot_streams, *zone.cold_streams)
+    )
+    return [zone.address] * own + [
+        address
+        for part in zone.subzones.values()
+        for address in _zones_with_streams_of_their_own(part)
+    ]
+
+
+def _sides(target: Any, zone: Any) -> tuple[tuple, tuple]:
+    """The hot and the cold streams that the account of ``target`` counts."""
+    machine_hot, machine_cold = _machine_streams(target)
+    return (
+        (zone.hot_streams, target.hot_utilities, machine_hot),
+        (zone.cold_streams, target.cold_utilities, machine_cold),
+    )
 
 
 def _machine_streams(target: Any) -> tuple:

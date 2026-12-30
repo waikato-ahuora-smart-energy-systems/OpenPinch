@@ -38,7 +38,8 @@ Changed results
   all the heat an ORC takes alike, so beside a steam main sold at 20 $/MWh it
   chose one that lost 837,537 $/y of income, and the call was refused; it now
   finds one below the main that saves 295,800 $/y. A case with one cooler does not
-  change, and none of the packaged cases does.
+  change, nor do the Carnot targets of the packaged cases; their simulated ones
+  move by 0.1 % or less.
 - Exergy is counted in one way for every target: the process streams of the zone
   and of all zones below it, the utilities the target itself reports and the
   streams of its machine, each at its real temperatures. A site's ``ETE`` left
@@ -827,6 +828,11 @@ Turbines, ORC, vapour recompression and exergy
 - ``exergy`` takes the target of a refrigerator, on the process or on the utility
   system, and of an ORC as ``base_target``; it refused both. The target of an ORC
   holds its machine's streams in ``orc_hot_streams`` and ``orc_cold_streams``.
+- ``exergy`` warns where a zone below the top one holds streams of its own beside
+  its sub-zones. A Total Site target leaves them out, so the exergy does not
+  balance and ``ETE`` can pass 1.
+- Exergy targeted in one period only is left out of the year's row. The summary
+  with ``include_weighted_average=True`` and the export raised an error.
 - ``energy_transfer`` says why it cannot stand on a machine's target: its diagram
   leaves a machine's streams out.
 - The exergetic figures show their turning point at ambient temperature. The

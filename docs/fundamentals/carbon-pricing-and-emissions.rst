@@ -130,6 +130,6 @@ the carbon price. Across periods each is a weighted mean, as the costs are.
        cooling it relieves, less the grid CO2 its power displaces. Negative
        when it saves CO2.
    * - ``power_emissions_change`` (cogeneration targets)
-     - The change against no turbine: its extra boiler fuel at the factor of
-       the hottest steam it feeds, less the grid CO2 its power displaces.
+     - The change against no turbine: the heat behind its power at the factor
+       of the hottest steam it feeds, less the grid CO2 its power displaces.
        Negative when it saves CO2.

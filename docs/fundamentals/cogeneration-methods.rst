@@ -32,18 +32,19 @@ temperature that was used. The workflow estimates:
 - the turbine's value against no turbine, as ``power_value_change`` ($/y)
 - its CO2 change against no turbine, as ``power_emissions_change`` (t/y)
 
-The turbine's shaft work is worth ``POWER_ELE_PRICE`` at its effective
-price, with its carbon at ``COSTING_ELE_EMISSION_FACTOR``, as ORC power is.
-The turbine's steam must carry the heat that becomes work as well. That heat
-costs and emits what it does for a process: the effective price and the factor
-of the steam the turbine feeds at its top, its hottest stage's utility. The
-price of a hot utility is a price of heat delivered, so it already pays for the
-boiler and its losses. So ``power_value_change`` is the power credit less the
-cost of that heat, positive when the turbine earns, and
-``power_emissions_change`` is the heat's CO2 less the grid CO2 the power
-displaces, negative when it saves CO2. Both are over
-``COSTING_ANNUAL_OP_TIME``; across periods each is summed over the year at the
-period weights.
+The turbine's shaft work is worth ``POWER_ELE_PRICE`` at its effective price,
+with its carbon at ``COSTING_ELE_EMISSION_FACTOR``, as ORC power is. The
+turbine's steam must carry the heat that becomes work as well. That heat costs
+and emits what it does for a process: the effective price and the factor of the
+steam the turbine feeds at its top, its hottest stage's utility. The price of a
+hot utility is a price of heat delivered, so it already pays for the boiler and
+its losses. That price holds even where the main is already at its
+``maximum_heat_flow``, although the next kWh of heat then comes from a dearer
+utility. So ``power_value_change`` is the power credit less the cost of that
+heat, positive when the turbine earns, and ``power_emissions_change`` is the
+heat's CO2 less the grid CO2 the power displaces, negative when it saves CO2.
+Both are over ``COSTING_ANNUAL_OP_TIME``; across periods each is summed over the
+year at the period weights.
 
 This is a thermodynamic screening and targeting workflow, not a full plant
 equipment design package.

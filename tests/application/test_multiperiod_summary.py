@@ -770,6 +770,23 @@ def test_weighted_average_output_rejects_partially_missing_numeric_fields():
         weighted_average_output([base, peak], [1.0, 1.0])
 
 
+def test_the_year_leaves_out_an_exergy_that_only_one_period_has():
+    # The year's summary and the export failed: "Cannot aggregate partially
+    # missing field 'exergy_sources'" (review of #879).
+    problem = PinchProblem("Four-stream-Yee-and-Grossmann-1990-1.json").with_periods(
+        {"base": 1.0, "turndown": 0.8}, weights={"base": 0.7, "turndown": 0.3}
+    )
+    problem.target.exergy(period_id="base")
+    problem.target.all_periods.indirect_heat_integration()
+
+    year = problem.summary_frame(include_weighted_average=True)
+
+    assert set(year["Period ID"]) == {WEIGHTED_AVERAGE_PERIOD_ID}
+    assert set(year["Hot Utility Target"]) == {"423.00 kW"}
+    assert "Exergy Sources" not in year and "ETE" not in year
+    assert "147.34 kW" in set(problem.summary_frame()["Exergy Sources"])
+
+
 def test_weighted_average_output_leaves_pinch_empty():
     base_target = _target(period_id="base", qh=10.0)
     peak_target = _target(period_id="peak", qh=30.0).model_copy(

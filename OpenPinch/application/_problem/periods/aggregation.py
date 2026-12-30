@@ -538,6 +538,18 @@ _RATIO_FIELDS = frozenset(
 )
 
 
+# Exergy is asked for by itself, so a period may lack it; the year then does too.
+_EXERGY_FIELDS = frozenset(
+    {
+        "exergy_sources",
+        "exergy_sinks",
+        "exergy_released",
+        "exergy_req_min",
+        "exergy_des_min",
+    }
+)
+
+
 def _is_number(value) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
@@ -599,7 +611,11 @@ def _weighted_average_target(
     data["period_id"] = WEIGHTED_AVERAGE_PERIOD_ID
     data["period_idx"] = None
     for field, spec in metric_specifications(type(first)).items():
-        if spec.aggregation is AggregationPolicy.WEIGHTED_MEAN:
+        if field in _EXERGY_FIELDS:
+            data[field] = _weighted_report_value(
+                targets, field, weights, allow_partial_missing=True
+            )
+        elif spec.aggregation is AggregationPolicy.WEIGHTED_MEAN:
             aggregate = (
                 _weighted_numeric_attr
                 if spec.representation == "scalar"
@@ -645,8 +661,13 @@ def _weighted_average_target(
         weights,
         basis_is_numerator=False,
     )
-    data["ETE"] = _ratio_of_totals(
-        targets, "ETE", "exergy_released", weights, basis_is_numerator=False
+    _, _, without_exergy = _collect_report_values(targets, "exergy_released")
+    data["ETE"] = (
+        None
+        if 0 < without_exergy < len(targets)
+        else _ratio_of_totals(
+            targets, "ETE", "exergy_released", weights, basis_is_numerator=False
+        )
     )
     data["hpr_cop"] = _ratio_of_totals(
         targets, "hpr_cop", "hpr_work", weights, basis_is_numerator=False

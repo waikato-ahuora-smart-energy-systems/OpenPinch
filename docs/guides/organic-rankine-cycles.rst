@@ -159,7 +159,8 @@ all of the ORC's cooling alike instead.
 
 The heat the condensers reject is in the target's cold utility, cost and
 emissions, on the utility that rejects heat to ambient, so the cooling falls by
-the power only. A warning says when that utility returns too warm for
+the power only. It is not recovered into cold process streams, even where it is
+hot enough for one. A warning says when that utility returns too warm for
 ``ORC_T_COND``: water from 20 to 30 degC with 5 K on both sides needs a
 condenser at 40 degC, and one at 30 degC reports more power than such water
 allows.
