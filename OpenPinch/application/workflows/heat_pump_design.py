@@ -259,18 +259,24 @@ def heat_pump_design_case(
     options = _at_the_designs_electricity(
         options, stored=stored, costing=stored if costing is None else costing
     )
-    target = scaled.target.heat_pump_and_refrigeration(
-        cycle,
-        duty=duty,
-        placement=placement,
-        load=load,
-        # At its own approach: the target scales it by the copy's multiplier.
-        levels=levels.model_copy(update={"minimum_approach_temperature": approach}),
-        cycle_options=cycle_options,
-        search=search,
-        options=options,
-    )
-    if target is None:
+    # From the first period with a load: a target in one without finds none,
+    # whatever load the machine has in the others.
+    for period_id in sorted(problem.period_ids, key=problem.period_ids.get):
+        target = scaled.target.heat_pump_and_refrigeration(
+            cycle,
+            duty=duty,
+            placement=placement,
+            load=load,
+            # At its own approach: the target scales it by the copy's multiplier.
+            levels=levels.model_copy(update={"minimum_approach_temperature": approach}),
+            cycle_options=cycle_options,
+            search=search,
+            period_id=period_id,
+            options=options,
+        )
+        if target is not None:
+            break
+    else:
         # The target found no load: the zone needs none of the duty the
         # machine would serve, so there is no machine to design around.
         heating = duty == "heat_pump"
@@ -278,7 +284,7 @@ def heat_pump_design_case(
         raise HPRTargetingError(
             f"No {'heat pump' if heating else 'refrigerator'} target: "
             f"{where} needs no {'hot' if heating else 'cold'} utility "
-            "in the period targeted, so the machine has nothing to serve.",
+            "in any period, so the machine has nothing to serve.",
             # Nothing was searched: no load, so no candidate to evaluate.
             diagnostics=HPRFailureSummary(
                 simulation_backend="coolprop",

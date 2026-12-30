@@ -921,9 +921,10 @@ def _case_with_heat_pump_streams(
                 at = point
                 if by_period:
                     # The design point of the period the stream is taken
-                    # from: ``point`` holds one per period.
+                    # from: ``point`` holds one per period with a load.
                     each = list(by_period[role].values())[index]
-                    at = point[next(i for i, s in enumerate(each) if s is not None)]
+                    first = next(p for p, s in zip(periods, each) if s is not None)
+                    at = dict(zip(target.hpr_details.period_outputs, point))[first]
                 side = at.condensers if role == "condenser" else at.evaporators
                 level = _stream_level(stream, side)
             if stream.name in taken:

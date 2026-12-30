@@ -230,6 +230,26 @@ def test_a_machine_takes_exactly_the_cooling_that_its_load_stands_for(monkeypatc
     )
 
 
+@pytest.mark.parametrize("periods", [("summer", "winter"), ("winter", "summer")])
+def test_a_machine_that_only_a_later_period_needs_is_designed(monkeypatch, periods):
+    """The milk needs cooling in summer only. Listed first, the winter left the
+    design without its refrigerator, said to have nothing to serve; listed last,
+    the same dairy had it (recheck of S5, 2026-12-31)."""
+    milk = {"summer": 900.0, "winter": 0.0}
+    problem = _dairy(monkeypatch).to_problem_json()
+    problem["streams"][0]["heat_flow"] = {
+        "values": [milk[period] for period in periods],
+        "unit": "kW",
+    }
+    problem["options"] |= {"PROBLEM_PERIOD_IDS": list(periods)}
+
+    run = _designed_around(PinchProblem(problem, project_name="Dairy"))
+
+    (evaporator,) = [s for s in run.record.streams if s["name"] == "HP_C1"]
+    taken = dict(zip(periods, _period_duties(evaporator)))
+    assert taken == {"summer": pytest.approx(728.889, abs=1e-3), "winter": 0.0}
+
+
 def _period_duties(stream):
     flow = stream["heat_flow"]
     return flow.get("values") or [flow["value"]]

@@ -324,6 +324,11 @@ Heat exchanger networks
   results: 11 of 104 reviewed designs are 0.003 to 12.7 % cheaper (one with an
   ammonia refrigerator costs 392,449 $/y, 429,255 before), one is 0.015 %
   dearer.
+- A design over several periods gets its heat pump or refrigerator also where
+  the period listed first needs no heating or cooling. The machine was left out
+  as having nothing to serve, while the same plant with its periods listed the
+  other way had it: a plant that needs heat in its second period only costs
+  116,024 $/y with its heat pump in both orders, and cost 131,074 in one.
 - A network shows the load its heat pump was asked for beside the one it serves.
   A target's load is a starting size, which the network may change, also with
   ``HPR_ENFORCE_HEATING_DUTY``: a design asked for 750 kW can return a machine
