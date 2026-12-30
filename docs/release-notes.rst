@@ -287,12 +287,22 @@ Heat exchanger networks
   (``free.backend``).
 - A network pays for the heat its refrigerator rejects to outside air, at the
   price and CO2 of the case's ambient rejector, as the refrigerator's target
-  does. This is the heat of a case without cooling water; heat that goes to
-  cooling water was billed already. It was free in the network, so a
-  refrigerator that costs 112.81 $/h by its target, for 76.00 without it, was
-  ranked first at 373,021 $/y beside 668,827; it is now left out. The record
+  does; heat that goes to cooling water was billed already. It was free in the
+  network, so a refrigerator that costs 112.81 $/h by its target, for 76.00
+  without it, was ranked first at 373,021 $/y beside 668,827; it is now left
+  out. One that rejects 719 kW at 5 $/MWh costs 370,180 $/y (340,339 before)
+  beside 543,311 without it. The record
   holds it (``rejected_heat``, ``rejected_heat_cost``), a freed machine is moved
   with it in its cost, and a target of the machine's own case includes it.
+- A network is designed around the machine its target finds. The design priced
+  that target's heat and cooling at one average a side; it now bills each level
+  at its own price, as ``problem.target`` does. Changed results where a case
+  draws two hot or two cold utilities: beside cooling water at 5 $/MWh and
+  chilled water at 60, the heat pump draws 354.7 kW for a bill of 50.99 $/h
+  (182.2 kW and 60.93 before), and the network costs 491,249 $/y with it where
+  the design kept none at 543,311. A refrigerator shared by the two periods of
+  the dairy case is billed 62.27 $/h (75.97 before). A
+  ``COSTING_HPR_PRICE_RATIO_*`` you set still prices its side.
 - A site design with ``levels="placed"`` reports the CO2 of every network it
   ranks at the factors of the levels that network was designed on. All took
   the selected count's: a network on the case's given levels came to 0 t/y, and

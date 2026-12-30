@@ -199,11 +199,11 @@ multiplier, because a
 design at 0.75 sees every stream at 0.75 of its contribution and a heat
 pump targeted at 1.0 would sit at the wrong levels there.
 
-The target is priced as the networks are ranked: heat and cooling at the
-utilities the direct integration target draws (the Total Site target, for a
-heat pump on a site's utilities), weighted by their duties, over
-``COSTING_HPR_ELE_PRICE``. These are one price a side; a heat pump target
-bills each level at its own (:doc:`heat-pump-workflows`).
+The target is the one the same call on ``problem.target`` finds: it bills
+the heat and cooling left at each level's own price
+(:doc:`heat-pump-workflows`), as the networks are ranked, on a process or a
+site and in each period. Only the electricity is the design's own, where its
+``options`` set ``COSTING_HPR_ELE_PRICE`` or ``COSTING_ELE_EMISSION_FACTOR``.
 A heat pump that cannot
 beat the steam it saves at the steam's own price is not designed at all.
 To size it on other prices, set ``COSTING_HPR_PRICE_RATIO_HEAT_TO_ELE``
@@ -230,9 +230,9 @@ electricity cost, compressor capital) and its total annual cost is
      + annualised (machine capital)
 
 The heat to outside air (``rejected_heat``) is what a refrigerator's
-condensers reject where the case has no cooling water to take it. It costs
-what the case pays to reject heat to ambient, as in the target; heat given to
-cooling water is an exchanger's duty and is in the utility cost already.
+condensers reject to its ``ambient_sink``. It costs what the case pays to
+reject heat to ambient, as in the target; heat its condensers give to cooling
+water is an exchanger's duty and is in the utility cost already.
 
 ``utility_cost`` holds the network's utilities, the machine's electricity and
 that heat, and ``capital_cost`` the network's own exchangers; the

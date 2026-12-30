@@ -14,10 +14,13 @@ from OpenPinch.analysis.heat_exchanger_networks.retrofit import (
     search,
 )
 from OpenPinch.analysis.heat_exchanger_networks.site import levels as site_levels
+from OpenPinch.analysis.heat_pumps import service as heat_pump_service
+from OpenPinch.analysis.heat_pumps.common.bill import case_bill
 from OpenPinch.analysis.power.steam_price import SteamMain, steam_level_price
-from OpenPinch.application._problem.accessors import design, target
+from OpenPinch.application._problem.accessors import design
 from OpenPinch.application.workflows import heat_pump_design
 from OpenPinch.application.workflows.residual_utility import create_hpr_residual_case
+from OpenPinch.contracts.hpr import HPRTargetingError
 from OpenPinch.domain.enums import TargetType
 from tests.support.search import give_heat_pump_design
 
@@ -317,25 +320,25 @@ def test_a_sites_joined_networks_are_priced_at_the_calls_own_options(
 
 @pytest.mark.parametrize("option", _ANOTHER_TURBINE)
 def test_a_designs_heat_pump_saves_steam_at_the_price_of_the_call(monkeypatch, option):
-    # The heat pump is targeted at the price of the steam it saves, over that
-    # of its electricity. No network is made here, and no machine sought.
-    ratios = []
+    # The heat pump is billed the steam it saves at that steam's price. No
+    # network is made here, and no machine sought.
+    prices = []
 
-    def targeted(*_args, options, **_kwargs):
-        ratios.append(options["COSTING_HPR_PRICE_RATIO_HEAT_TO_ELE"])
+    def billed(*args, **kwargs):
+        prices.append(case_bill(*args, **kwargs).hot_rates[:, 0].tolist())
+        raise HPRTargetingError("billed", diagnostics=None)
 
     def nothing(*_args, **_kwargs):
         return None
 
-    accessor = target.TargetAccessor
-    monkeypatch.setattr(accessor, "heat_pump_and_refrigeration", targeted)
+    monkeypatch.setattr(heat_pump_service, "case_bill", billed)
     monkeypatch.setattr(design.DesignAccessor, "heat_exchanger_network", nothing)
     monkeypatch.setattr(heat_pump_design, "heat_pump_design_view", nothing)
     streams = [_stream("C", 20.0, 240.0, 4000.0), _stream("H", 120.0, 50.0, 1000.0)]
     case = streams, [_HP, _LP, _WATER]
 
     for problem, call in ((_case(*case), option), (_case(*case, **option), {})):
-        with pytest.warns(UserWarning, match="No heat pump target"):
+        with pytest.warns(UserWarning, match="No heat pump network .*: billed"):
             heat_pump_design.design_with_heat_pump(
                 problem,
                 {"load": {"fraction": 0.5}},
@@ -344,7 +347,7 @@ def test_a_designs_heat_pump_saves_steam_at_the_price_of_the_call(monkeypatch, o
                 arguments={"options": call},
             )
 
-    called, set_in_the_case = ratios
+    called, set_in_the_case = prices
     assert called == pytest.approx(set_in_the_case)
 
 

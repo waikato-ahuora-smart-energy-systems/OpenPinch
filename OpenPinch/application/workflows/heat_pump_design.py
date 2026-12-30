@@ -8,12 +8,10 @@ from collections.abc import Mapping
 from copy import copy
 from dataclasses import dataclass, replace
 from functools import partial
-from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
 
-from ...analysis.economics import effective_electricity_price
 from ...analysis.heat_exchanger_networks.errors import WorkflowContractError
 from ...analysis.heat_exchanger_networks.heat_pump_cost import (
     heat_pump_record,
@@ -24,12 +22,10 @@ from ...analysis.heat_exchanger_networks.reporting.ranking import (
     RANKED_AFTER_HEAT_PUMPS,
 )
 from ...analysis.heat_exchanger_networks.solver.arrays import heat_pump_stream_roles
-from ...analysis.heat_pumps.common.prices import drawn_emission_factor
-from ...analysis.heat_pumps.common.prices import drawn_price as _drawn_price
 from ...analysis.heat_pumps.cycles.registry import cycle_spec
 from ...analysis.heat_pumps.design_point import design_point, period_points
 from ...analysis.machine_approach import machine_multiplier
-from ...analysis.targeting.utilities import accounted_emission_factor, ambient_rates
+from ...analysis.targeting.utilities import ambient_rates
 from ...contracts.hpr import (
     HPRFailureSummary,
     HprLevels,
@@ -38,7 +34,6 @@ from ...contracts.hpr import (
     HPRTargetingError,
 )
 from ...domain.configuration_fields import STEAM_PRICE_OPTION_KEYS
-from ...domain.value import Value
 from .._problem.arguments import temporary_zone_configuration
 from .._problem.input.validation import InputValidationError
 from .._problem.targeting.provenance import canonical_json
@@ -165,154 +160,28 @@ def _on_process_temperatures(case, process, *, approach: float):
     return type(case)(source, project_name=case.project_name)
 
 
-_PRICE_RATIO_KEYS = {
-    "hot": "COSTING_HPR_PRICE_RATIO_HEAT_TO_ELE",
-    "cold": "COSTING_HPR_PRICE_RATIO_COOLING_WATER_TO_ELE",
-}
-
-# The costing fields a target prices a period's drawn heat against.
-_HEAT_PRICE_BASIS_KEYS = {
+# The costing fields a target prices its electricity on.
+_ELECTRICITY_KEYS = {
     "COSTING_HPR_ELE_PRICE": "hpr_ele_price",
     "COSTING_ELE_EMISSION_FACTOR": "ele_emission_factor",
 }
 
 
-def _at_drawn_utility_prices(
-    problem, scaled, options, costing=None, *, placement: str = "process"
-):
-    """``options`` with the heat pump's price ratios at the utilities the
-    targets of ``scaled``, one per period, draw: its direct integration
-    targets, or for a heat pump on the utility system (``placement``
-    ``"utility"``) its Total Site ones, the steam that machine saves.
+def _at_the_designs_electricity(options, *, stored, costing) -> dict:
+    """``options`` with the electricity price and emission factor of
+    ``costing``, the design's own costing group, where they differ from the
+    problem's ``stored`` ones. The heat pump call's own ``options`` win.
 
-    The heat pump target prices heat and cooling as ratios of the
-    electricity price (``COSTING_HPR_PRICE_RATIO_*``, heat at the
-    electricity price by default); the design ranks its networks at the
-    utilities' own prices. Each side's ratio is its drawn utilities' price,
-    weighted by their duties, over the electricity price of ``costing``, the
-    design's own costing group (the problem's when ``None``). Both prices
-    are effective ones, their carbon at ``costing``'s carbon price priced
-    in, as the target takes a ratio it is given. A ratio the
-    call's ``options`` or the problem's own options name is kept, as is
-    every ratio when electricity has no price.
-
-    Over more than one period the heat ratio is left unset: the multiperiod
-    target prices each period's heat at the hot utility drawn in it, and one
-    year-blended ratio would price every period alike. Its electricity price
-    and emission factor are then ``costing``'s, unless the call's
-    ``options`` name them.
+    The target bills every level at its utility's own price, as the networks
+    are ranked, so nothing else is the design's to set. (The carbon price is
+    fixed when a problem loads.)
     """
-    costing = scaled.master_zone.config.costing if costing is None else costing
-    # The ratios are taken as carbon included, so both sides carry it.
-    electricity = effective_electricity_price(costing)
-    if electricity <= 0.0:
-        return options
-    named = set(options or {}) | set((problem.to_problem_json().get("options") or {}))
-    # A site's pooled streams buy other steam than the site does.
-    drawn_by = (
-        scaled.target.indirect_heat_integration
-        if placement == "utility"
-        else scaled.target.direct_heat_integration
-    )
-    # A target holds one period's duty: target each period.
-    # Their steam is priced for the call's turbine, in a case with one.
-    turbine = {k: v for k, v in (options or {}).items() if k in STEAM_PRICE_OPTION_KEYS}
-    targets = [
-        drawn_by(period_id=period_id, options=turbine)
-        for period_id in scaled.period_ids
-    ]
     out = dict(options or {})
-    if len(targets) > 1:
-        # Each period's heat is priced by the target itself, against its
-        # own electricity price and carbon: those of the design's costing.
-        # (The carbon price is fixed when a problem loads.)
-        stored = scaled.master_zone.config.costing
-        for key, field in _HEAT_PRICE_BASIS_KEYS.items():
-            # Only the heat pump call's own options outrank the design's:
-            # the problem's stored ones are what the design's costing
-            # already overrides.
-            asked = key in (options or {})
-            if not asked and getattr(costing, field) != getattr(stored, field):
-                out[key] = float(getattr(costing, field))
-    weights = tuple(float(weight) for weight in scaled.master_zone.weights)
-    for side, key in _PRICE_RATIO_KEYS.items():
-        if key in named:
-            continue
-        if side == "hot" and len(targets) > 1:
-            # The multiperiod target prices each period's heat at the hot
-            # utility drawn in that period: one year-blended ratio would
-            # price every period alike.
-            continue
-        drawn = _drawn_in_each_period(targets, side)
-        price = _drawn_price(
-            drawn, weights=weights, carbon_price=float(costing.carbon_price)
-        )
-        if price is None:
-            continue
-        # A credit (a negative price) makes the heat pump's heat or
-        # cooling on that side worth nothing to it, not a cost.
-        price = max(price, 0.0)
-        if side == "hot":
-            out[key] = price / electricity
-            continue
-        # The cooling ratio is one of prices before carbon, which the
-        # target prices at the cooling water factor: so the cooling goes in
-        # at its price before carbon, with the drawn utilities' own factor.
-        # Free electricity leaves it nothing to be a ratio of.
-        if float(costing.hpr_ele_price) <= 0.0:
-            continue
-        factor = drawn_emission_factor(
-            drawn, weights=weights, carbon_price=float(costing.carbon_price)
-        )
-        base = price - float(costing.carbon_price) * factor
-        if factor < 0.0:
-            # An export's carbon credit (decision 5) floors with its price:
-            # the cooling is priced at the floored price, with no carbon.
-            base, factor = price, 0.0
-        elif base < 0.0:
-            # A credit before carbon cannot be a ratio: the ratio is 0 and
-            # the factor the one that carbon prices the cooling at its
-            # effective price with.
-            base, factor = 0.0, price / float(costing.carbon_price)
-        out[key] = base / float(costing.hpr_ele_price)
-        out["COSTING_HPR_COOLING_WATER_EMISSION_FACTOR"] = factor
+    for key, field in _ELECTRICITY_KEYS.items():
+        price = getattr(costing, field)
+        if key not in out and price != getattr(stored, field):
+            out[key] = float(price)
     return out
-
-
-def _drawn_in_each_period(targets, side: str) -> list:
-    """``side``'s utilities, each with the duty drawn in period ``n`` taken
-    from ``targets[n]``, the target of that period: a period's target holds
-    its own period's duty alone."""
-    utilities = getattr(targets[0], f"{side}_utilities", None) or []
-    drawn = []
-    for utility in utilities:
-        duties = []
-        for period, target in enumerate(targets):
-            same = next(
-                (
-                    each
-                    for each in getattr(target, f"{side}_utilities", None) or []
-                    if each.name == utility.name
-                ),
-                None,
-            )
-            flow = np.atleast_1d(
-                np.asarray(0.0 if same is None else same.heat_flow.value, float)
-            )
-            duties.append(float(flow[min(period, flow.size - 1)]))
-        drawn.append(
-            SimpleNamespace(
-                price=utility.price,
-                heat_flow=Value(duties, utility.heat_flow.unit),
-                # Each period's factor as its duty is accounted: a utility
-                # rejecting through the ambient sink emits as that sink.
-                emission_factor=tuple(
-                    accounted_emission_factor(utility, period)
-                    for period in range(len(targets))
-                ),
-            )
-        )
-    return drawn
 
 
 def _scaled(problem, multiplier: float):
@@ -376,8 +245,9 @@ def heat_pump_design_case(
         # the only target that holds the heat pump's streams in each period.
         options = dict(options or {}) | {"HPR_MULTIPERIOD_OPTIMIZATION_ENABLED": True}
     # The heat pump is sized on the prices the networks are ranked on.
-    options = _at_drawn_utility_prices(
-        problem, scaled, options, costing, placement=placement
+    stored = root.config.costing
+    options = _at_the_designs_electricity(
+        options, stored=stored, costing=stored if costing is None else costing
     )
     target = scaled.target.heat_pump_and_refrigeration(
         cycle,
