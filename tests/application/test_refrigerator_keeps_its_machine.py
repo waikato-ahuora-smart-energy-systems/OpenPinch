@@ -353,6 +353,19 @@ def test_a_machine_moved_with_its_network_takes_exactly_its_cooling(monkeypatch)
     assert moved.record.evaporator_duty == pytest.approx(576.4102564102564, rel=1e-12)
 
 
+def test_a_machine_can_be_a_smaller_try_at_the_load_of_another(monkeypatch):
+    """A machine asked for 0.79 of the cooling is over the budget and is tried
+    once more at a smaller load. Its record names the load that was asked for,
+    not that of the second try."""
+    problem = _dairy(monkeypatch)
+    first = _designed_around(problem, load={"fraction": 0.79}).record
+
+    second = _designed_around(problem, load={"fraction": 0.5}, asked=first).record
+
+    assert second.evaporator_duty < 0.7 * first.evaporator_duty
+    assert (second.asked_load, second.asked_load_fraction) == (first.asked_load, 0.79)
+
+
 def test_a_few_watts_left_of_the_cooling_are_the_machines(monkeypatch):
     """The evaporator takes the milk's cooling but for 7 W, as a search left it
     57 mW short of 600 kW. No cooler can take that and no network was found.

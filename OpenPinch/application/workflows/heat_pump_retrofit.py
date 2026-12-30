@@ -524,8 +524,9 @@ def retrofit_with_heat_pump(
         for record in held.streams
     )
     # A size over the budget is followed by the same one targeted within a lower
-    # budget, once.
+    # budget, once; where that is searched, the size is not left out.
     tried = [(size, None) for size in sizes]
+    left_out = {}
     for size, target_budget in tried:
         # A target with no machine (none the cycle can model pays), a case
         # that refuses the streams (process components, several process
@@ -599,6 +600,7 @@ def retrofit_with_heat_pump(
                         heat_pump=step,
                     )
                 )
+            left_out.pop(size, None)
         except ValueError as error:
             label = "" if size is None else f" at size {size:g}"
             hint = ""
@@ -606,12 +608,11 @@ def retrofit_with_heat_pump(
                 hint = " A smaller size in heat_pump_sizes may fit."
                 if target_budget is None:
                     tried.append((size, _lower_budget(solved, capital_budget, error)))
-            warnings.warn(
-                f"the heat pump step{label} was left out of the retrofit: "
-                f"{error}{hint}",
-                UserWarning,
-                stacklevel=2,
+            left_out.setdefault(size, []).append(
+                f"the heat pump step{label} was left out of the retrofit: {error}{hint}"
             )
+    for reason in (text for texts in left_out.values() for text in texts):
+        warnings.warn(reason, UserWarning, stacklevel=2)
     if not sized and objective not in _HEAT_PUMP_OBJECTIVES:
         return base
     return joined(base, *sized, objective=objective)

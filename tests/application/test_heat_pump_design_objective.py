@@ -300,12 +300,17 @@ def test_a_refrigerators_networks_rank_on_its_evaporator_duty(monkeypatch):
 
 
 def _view_asked(
-    monkeypatch, heat_pump, config_options=None, multipliers=None, call_options=None
+    monkeypatch,
+    heat_pump,
+    config_options=None,
+    multipliers=None,
+    call_options=None,
+    ranked=None,
 ):
     """The keyword arguments a design with ``heat_pump`` hands its view, on
     a problem whose stored configuration takes ``config_options``, at
     ``multipliers`` (none, so no heat pump network is designed), the call's
-    ``options`` ``call_options``."""
+    ``options`` ``call_options``; its runs go into the list ``ranked``."""
     from types import SimpleNamespace
 
     import OpenPinch.application.workflows.heat_pump_design as design
@@ -313,12 +318,14 @@ def _view_asked(
     from OpenPinch.domain.zone import Zone
 
     asked = {}
+
+    def view(_problem, _plain, runs, **kwargs):
+        asked.update(kwargs)
+        if ranked is not None:
+            ranked.extend(runs)
+
     monkeypatch.setattr(design, "_require_heat_pump_stream_support", lambda p: None)
-    monkeypatch.setattr(
-        design,
-        "heat_pump_design_view",
-        lambda problem, plain, runs, **kwargs: asked.update(kwargs),
-    )
+    monkeypatch.setattr(design, "heat_pump_design_view", view)
     root = Zone(name="P", config=Configuration(options=config_options or {}))
     problem = SimpleNamespace(
         design=SimpleNamespace(heat_exchanger_network=lambda **_kwargs: None),
@@ -447,6 +454,95 @@ def test_a_heat_pump_over_the_budget_is_designed_once_more_at_a_smaller_load(
     )
 
     assert loads == [{"fraction": 1.0}, {"fraction": pytest.approx(0.4)}]
+
+
+@pytest.mark.parametrize(
+    ("asked", "smaller"),
+    [
+        ({"duty": 700.0}, {"duty": pytest.approx(280.0)}),
+        (
+            {"period_loads": {"a": 700.0, "b": {"value": 0.04, "unit": "MW"}}},
+            {
+                "period_loads": {
+                    "a": pytest.approx(280.0),
+                    "b": {"value": pytest.approx(0.016), "unit": "MW"},
+                }
+            },
+        ),
+    ],
+)
+def test_a_smaller_load_is_given_in_the_form_the_load_was(monkeypatch, asked, smaller):
+    # A machine asked for 700 kW and freed to 560 costs 200,000 $: half of that,
+    # 280 kW, may fit a budget of 100,000. A second try at a fraction of the
+    # whole load ran the machine at 230 kW in a period asked for 40 (recheck
+    # of S5, 2026-12-31).
+    import OpenPinch.analysis.heat_exchanger_networks.results.selection as selection
+    import OpenPinch.application.workflows.heat_pump_design as design
+
+    loads = []
+    machine = _record(
+        capital_cost=200_000.0,
+        condenser_duty=560.0,
+        asked_load=700.0,
+        load_fraction=0.7,
+    )
+    runs = [
+        (
+            SimpleNamespace(record=machine),
+            SimpleNamespace(result=(_outcome("HP", utility=0.0, total=0.0),)),
+        )
+    ]
+    monkeypatch.setattr(selection, "ranked_networks", lambda result: result)
+    monkeypatch.setattr(
+        design, "heat_pump_design_case", lambda *_a, load, **_k: loads.append(load)
+    )
+    monkeypatch.setattr(design, "_designed", lambda *_a, **_k: runs)
+
+    _view_asked(
+        monkeypatch,
+        {"load": asked, "options": {"HPR_CAPITAL_BUDGET": 1e5}},
+        multipliers=[1.0],
+    )
+
+    assert loads == [asked, smaller]
+
+
+@pytest.mark.parametrize("second_cost", [90_000.0, 150_000.0])
+def test_a_machine_brought_within_the_budget_is_not_left_out(monkeypatch, second_cost):
+    # A machine of 200,000 $ is over a budget of 100,000 and is tried once more
+    # at a smaller load, for the load that was asked. Within the budget there, it
+    # is the machine of that load, and a warning that the first was left out
+    # misled (recheck of S5, 2026-12-31). Still over, both are warned about.
+    import OpenPinch.analysis.heat_exchanger_networks.results.selection as selection
+    import OpenPinch.application.workflows.heat_pump_design as design
+
+    tries = []
+
+    def case(*_args, asked=None, **_kwargs):
+        cost = second_cost if tries else 200_000.0
+        tries.append((_record(capital_cost=cost, load_fraction=0.8), asked))
+        return SimpleNamespace(record=tries[-1][0])
+
+    def designed(_design, run, **_kwargs):
+        network = _outcome("HP", utility=0.0, total=0.0)
+        return [(run, SimpleNamespace(result=(network,)))]
+
+    ranked = []
+    monkeypatch.setattr(selection, "ranked_networks", lambda result: result)
+    monkeypatch.setattr(design, "heat_pump_design_case", case)
+    monkeypatch.setattr(design, "_designed", designed)
+    _view_asked(
+        monkeypatch,
+        {"load": {"fraction": 0.8}, "options": {"HPR_CAPITAL_BUDGET": 1e5}},
+        multipliers=[1.0],
+        ranked=ranked,
+    )
+
+    (first, no_one), (second, asked) = tries
+    assert (no_one, asked) == (None, first)
+    assert [run.record for run, _view in ranked] == (
+        [second] if second_cost < 1e5 else [first, second]
+    )
 
 
 def test_a_heat_pump_is_targeted_with_the_calls_settings_under_its_own(monkeypatch):

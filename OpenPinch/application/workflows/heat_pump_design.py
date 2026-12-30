@@ -216,6 +216,7 @@ def heat_pump_design_case(
     cost_per_kw: float = 0.0,
     costing=None,
     placement: str = "process",
+    asked=None,
 ) -> HeatPumpDesignCase:
     """The case for a heat pump design at ``multiplier``.
 
@@ -229,7 +230,8 @@ def heat_pump_design_case(
     ``search`` and ``options`` are those of
     ``target.heat_pump_and_refrigeration``: with ``duty`` "refrigeration"
     the machine is a refrigerator on the process, its streams marked so
-    (row 10.9).
+    (row 10.9). A smaller try at the load that ``asked``, another machine's
+    record, was asked for names that load as its own.
     """
     _require_heat_pump_stream_support(problem)
     if duty == "refrigeration" and placement != "process":
@@ -304,12 +306,19 @@ def heat_pump_design_case(
             root.cold_utilities, root.config, len(problem.period_ids) or 1
         ),
     )
-    asked = None if load is None else HprLoad.model_validate(load).fraction
-    if asked is not None:
-        record = record.model_copy(update={"asked_load_fraction": float(asked)})
-    if record.load_fraction is None and asked is not None:
+    share = None if load is None else HprLoad.model_validate(load).fraction
+    if share is not None:
+        record = record.model_copy(update={"asked_load_fraction": float(share)})
+    if record.load_fraction is None and share is not None:
         # A target with no load summary: the share asked is the best known.
-        record = record.model_copy(update={"load_fraction": float(asked)})
+        record = record.model_copy(update={"load_fraction": float(share)})
+    if asked is not None:
+        record = record.model_copy(
+            update={
+                "asked_load": asked.asked_load,
+                "asked_load_fraction": asked.asked_load_fraction,
+            }
+        )
     # Each stream's level of the design point (W12 row 12.1): over several
     # periods, of each period's.
     point = period_points(target) if target.hpr_shared_design else design_point(target)
@@ -672,9 +681,10 @@ def design_with_heat_pump(
                     stacklevel=2,
                 )
                 continue
-        # A load designed over the budget is followed by a smaller one, once.
-        tried = [(load, capital_budget is not None) for load in loads]
-        for load, may_shrink in tried:
+        # A load designed over the budget is followed by a smaller one, once: each
+        # load to try, with the runs over the budget that it is tried after.
+        tried = [(load, []) for load in loads]
+        for load, over in tried:
             for approach in approaches:
                 if _past_deadline():
                     # A site design's time limit (HENS_SITE_TIME_LIMIT) bounds
@@ -692,6 +702,7 @@ def design_with_heat_pump(
                     cost_per_kw=cost_per_kw,
                     costing=costing,
                     placement=placement,
+                    asked=over[0][0].record if over else None,
                 )
                 designed_as = partial(
                     _designed,
@@ -739,15 +750,18 @@ def design_with_heat_pump(
                     )
                     continue
                 runs.extend(designed)
-                smaller = (
-                    _load_within_budget(
-                        designed, float(capital_budget), network_costing
-                    )
-                    if may_shrink
-                    else None
-                )
-                if smaller is not None:
-                    tried.append((smaller, False))
+                if capital_budget is None:
+                    continue
+                cheapest = _cheapest_to_install(designed, network_costing)
+                if cheapest is None:
+                    continue
+                if cheapest.installed_capital_cost <= float(capital_budget):
+                    # The machine of the load asked for: the larger is not one
+                    # left out.
+                    runs = [run for run in runs if not any(run is one for one in over)]
+                elif not over and cheapest.load_fraction:
+                    smaller = _load_within_budget(load, cheapest, float(capital_budget))
+                    tried.append((smaller, designed))
     if skipped:
         warnings.warn(
             f"{skipped} heat pump design{'s were' if skipped > 1 else ' was'} "
@@ -769,12 +783,10 @@ def design_with_heat_pump(
     )
 
 
-def _load_within_budget(designed, capital_budget: float, costing) -> dict | None:
-    """The load to design once more at where every heat pump network of the
-    ``(run, view)`` pairs ``designed`` is over ``capital_budget`` with the
-    exchangers on the machine's streams at ``costing``: the share of its load
-    that the cheapest one to install would cost the budget at, its cost taken
-    as going with its size. ``None`` where one is within it."""
+def _cheapest_to_install(designed, costing):
+    """The machine that costs the least with the exchangers on its streams at
+    ``costing``, of every heat pump network of the ``(run, view)`` pairs
+    ``designed``; ``None`` where there is no network."""
     from ...analysis.heat_exchanger_networks.results.selection import ranked_networks
 
     machines = [
@@ -782,13 +794,33 @@ def _load_within_budget(designed, capital_budget: float, costing) -> dict | None
         for run, view in designed
         for outcome in ranked_networks(view.result)
     ]
-    cheapest = min(
+    return min(
         machines, key=lambda machine: machine.installed_capital_cost, default=None
     )
-    if cheapest is None or not cheapest.load_fraction:
-        return None
-    share = capital_budget / cheapest.installed_capital_cost
-    return {"fraction": share * cheapest.load_fraction} if share < 1.0 else None
+
+
+def _load_within_budget(load, machine, capital_budget: float) -> dict:
+    """The load to design once more at where ``machine``, designed at ``load``,
+    is over ``capital_budget``: the share of what it serves that would cost the
+    budget, its cost taken as going with its size. A ``duty`` or
+    ``period_loads`` stays one, in its own units and no period above what was
+    asked."""
+    share = capital_budget / machine.installed_capital_cost
+    given = HprLoad.model_validate(load).model_dump(exclude_none=True)
+    if "fraction" in given:
+        return {"fraction": share * machine.load_fraction}
+    serves = (
+        machine.evaporator_duty if machine.refrigeration else machine.condenser_duty
+    )
+    return _scaled_load(given, float(share * min(serves / machine.asked_load, 1.0)))
+
+
+def _scaled_load(given, share: float):
+    """``given``, a load or a part of one, with each heat flow in it at
+    ``share`` of what it is, in its own unit."""
+    if isinstance(given, Mapping):
+        return {key: _scaled_load(part, share) for key, part in given.items()}
+    return given if isinstance(given, str) else given * share
 
 
 def _costing(problem, options: Mapping):

@@ -223,13 +223,19 @@ def test_of_two_retrofits_with_one_score_the_better_net_benefit_is_kept():
 
 
 def _retrofit(
-    monkeypatch, sizes=(1.0, 0.5), target_budgets=None, estimated=None, **held
+    monkeypatch,
+    sizes=(1.0, 0.5),
+    target_budgets=None,
+    estimated=None,
+    second_cost=None,
+    **held,
 ):
     """A retrofit at heat pump ``sizes``, 1.0 and 0.5, whose machines cost
     800,000 and 400,000 $, held to ``held`` (its objective and budget): the
     sizes searched and what the join was asked. The budget each size is
-    targeted once more within is added to ``target_budgets``; a target puts its
-    machine at ``estimated`` $."""
+    targeted once more within is added to ``target_budgets``, where its machine
+    costs ``second_cost`` $ if given; a target puts its machine at
+    ``estimated`` $."""
     from contextlib import nullcontext
     from dataclasses import replace
     from types import SimpleNamespace
@@ -256,9 +262,10 @@ def _retrofit(
 
     def step(*args, load_fraction=None, **kwargs):
         plain = step_of_no_size(load_fraction)
-        record = plain.record.model_copy(
-            update={"capital_cost": 800_000.0 * load_fraction}
-        )
+        cost = 800_000.0 * load_fraction
+        if budgets and second_cost is not None:
+            cost = second_cost
+        record = plain.record.model_copy(update={"capital_cost": cost})
         return replace(plain, record=record), SimpleNamespace(
             hpr_capital_cost=None if estimated is None else Value(estimated, "$")
         )
@@ -309,6 +316,20 @@ def test_a_size_over_the_budget_is_targeted_once_more_within_a_lower_one(monkeyp
         )
 
     assert budgets == [pytest.approx(0.98 * 640_000.0 / 1.25)]
+
+
+def test_a_size_whose_second_try_is_kept_is_not_said_to_be_left_out(
+    monkeypatch, recwarn
+):
+    # The machine of 800,000 $ is over the budget, and the same size targeted
+    # within a lower one is searched: a warning that the size was left out misled
+    # (recheck of S5, 2026-12-31).
+    searched, _asked = _retrofit(
+        monkeypatch, sizes=(1.0,), second_cost=600_000.0, capital_budget=640_000.0
+    )
+
+    assert [step.record.capital_cost for step in searched] == [600_000.0]
+    assert [str(warned.message) for warned in recwarn] == []
 
 
 def test_a_target_that_spent_less_than_the_budget_is_held_below_what_it_spent(
