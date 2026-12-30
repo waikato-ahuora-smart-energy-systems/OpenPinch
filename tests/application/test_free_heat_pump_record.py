@@ -97,11 +97,133 @@ def test_a_moved_refrigerator_pays_for_the_heat_it_rejects_to_air_there():
         (1.0,),
         refrigeration=True,
         rejected=(300.0,),
+        air=(((20.0, 0.0),), SimpleNamespace(annual_op_time=8300.0)),
     )
 
     assert moved.rejected_by_period == (300.0,)
     assert moved.rejected_heat == pytest.approx(300.0)
     assert moved.rejected_heat_cost == pytest.approx(49_800.0)
+
+
+def _air_priced_by_period():
+    """A refrigerator shared by two periods, half a year each, whose
+    condensers reject to outside air at 10 $/MWh in one and 20 in the other."""
+    from OpenPinch import PinchProblem
+    from OpenPinch.application.workflows.heat_pump_design import (
+        heat_pump_design_case,
+    )
+    from tests.application.test_refrigerator_at_its_bill import _chilled_load
+
+    source = _chilled_load(200.0, several=True).to_problem_json()
+    # The cooling water is too warm for the machine: it only prices the air.
+    source["utilities"][0].update(
+        t_supply=40.0, t_target=45.0, price={"values": [10.0, 20.0], "unit": "$/MWh"}
+    )
+    source["options"]["HPR_AMBIENT_AIR_ENABLED"] = True
+    return heat_pump_design_case(
+        PinchProblem(source, project_name="Works"),
+        1.0,
+        duty="refrigeration",
+        levels={"condensers": 1, "evaporators": 1},
+        search={"restarts": 0, "evaluations": 1},
+        machine="R1",
+    )
+
+
+def test_a_moved_refrigerators_heat_to_air_costs_each_periods_price():
+    # Half as much again in the period of 20 $/MWh costs 20 $/MWh, not the
+    # 13.75 the machine paid on average before it moved.
+    from OpenPinch.analysis.heat_pumps.design_point import (
+        evaluate_design_point,
+        period_points,
+    )
+    from OpenPinch.application.workflows.heat_pump_free import run_at_point
+
+    run = _air_priced_by_period()
+    start = period_points(run.target)
+    larger = start[1].model_copy(
+        update={
+            "evaporators": tuple(
+                level.model_copy(update={"duty": 1.5 * level.duty})
+                for level in start[1].evaporators
+            ),
+            "condensers": tuple(
+                level.model_copy(update={"duty": 1.5 * level.duty})
+                for level in start[1].condensers
+            ),
+            "air_duty": 1.5 * start[1].air_duty,
+        }
+    )
+    point = (start[0], larger)
+
+    moved = run_at_point(run, start, point, tuple(map(evaluate_design_point, point)))
+
+    full, part = (one.air_duty for one in point)
+    assert moved.record.rejected_heat_cost == pytest.approx(
+        (0.5 * full * 10.0 + 0.5 * part * 20.0) * 8.3
+    )
+
+
+def test_a_moved_refrigerators_heat_to_air_costs_what_its_design_is_costed_at():
+    # A design's own options, here 4,000 h a year, not the case's 8,300 h.
+    from dataclasses import replace
+
+    from OpenPinch.analysis.heat_pumps.design_point import (
+        evaluate_design_point,
+        period_points,
+    )
+    from OpenPinch.application.workflows.heat_pump_free import run_at_point
+
+    run = _air_priced_by_period()
+    costing = replace(run.target.config.costing, annual_op_time=4000.0)
+    start = period_points(run.target)
+
+    moved = run_at_point(
+        run, start, start, tuple(map(evaluate_design_point, start)), costing=costing
+    )
+
+    assert moved.record.rejected_heat_cost == pytest.approx(
+        run.record.rejected_heat_cost * 4000.0 / 8300.0
+    )
+
+
+def test_the_loop_prices_heat_to_air_by_period_at_its_designs_options(monkeypatch):
+    # 10 and 20 $/MWh over the 4,000 h a year the design asks for, in what the
+    # free solve minimises and in the machine recorded where it moves to.
+    from OpenPinch.application.workflows import heat_pump_free
+
+    run = _air_priced_by_period()
+    monkeypatch.setattr(
+        heat_pump_free,
+        "ranked_networks",
+        lambda result: [
+            SimpleNamespace(
+                network=SimpleNamespace(total_annual_cost=1000.0, exchangers=[])
+            )
+        ],
+    )
+    seen, moved = {}, []
+    place = heat_pump_free.run_at_point
+
+    def placed(*args, **kwargs):
+        moved.append(place(*args, **kwargs).record.rejected_heat_cost)
+        return place(*args, **kwargs)
+
+    monkeypatch.setattr(heat_pump_free, "run_at_point", placed)
+    monkeypatch.setattr(
+        heat_pump_free, "free_heat_pump_point", lambda *_args, **kw: seen.update(kw)
+    )
+
+    heat_pump_free.free_heat_pump(
+        run,
+        SimpleNamespace(result=None),
+        arguments={
+            "options": {"HENS_HEAT_PUMP_FREE": True, "COSTING_ANNUAL_OP_TIME": 4000.0}
+        },
+    )
+
+    assert seen["rejection_prices"] == pytest.approx((40.0, 80.0))
+    assert moved[0] == pytest.approx(run.record.rejected_heat_cost * 4000.0 / 8300.0)
 
 
 def test_a_refrigerator_grows_to_all_its_cooling_and_no_further():

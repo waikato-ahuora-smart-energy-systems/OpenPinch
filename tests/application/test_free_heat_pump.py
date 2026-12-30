@@ -2544,9 +2544,9 @@ def test_the_free_solve_pays_for_the_heat_a_refrigerator_rejects(monkeypatch):
         arguments={"options": {"HENS_HEAT_PUMP_FREE": True}},
     )
 
-    # 100 $/MWh over the operating hours, $/y per kW.
+    # 100 $/MWh over the operating hours, $/y per kW, in the one period.
     hours = run.target.config.costing.annual_op_time
-    assert seen["rejection_price"] == pytest.approx(0.1 * hours)
+    assert seen["rejection_prices"] == pytest.approx((0.1 * hours,))
 
 
 def test_a_shared_machine_off_in_a_period_is_not_freed(monkeypatch):

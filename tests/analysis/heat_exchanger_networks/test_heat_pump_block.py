@@ -237,9 +237,9 @@ def _two_period_case() -> PinchProblem:
 
 
 def test_a_block_pays_for_the_heat_it_rejects_to_its_air_stream():
-    # A cold stream stands for the air here: 800 kW in a and 600 in b, half
-    # a year each, at 166 $/y per kW (20 $/MWh over 8,300 h) are 116,200 $/y
-    # more in the machine's annual cost.
+    # A cold stream stands for the air here: 800 kW in a at 166 $/y per kW
+    # (20 $/MWh over 8,300 h) and 600 in b at 83, half a year each, are
+    # 91,300 $/y more in the machine's annual cost.
     from pyomo.environ import value
 
     from OpenPinch.analysis.heat_exchanger_networks.models._stagewise import (
@@ -247,14 +247,14 @@ def test_a_block_pays_for_the_heat_it_rejects_to_its_air_stream():
     )
 
     block = _two_period_block()
-    rejecting = replace(block, rejected="Plant.C1", rejection_price=166.0)
+    rejecting = replace(block, rejected="Plant.C1", rejection_prices=(166.0, 83.0))
     model = _model(_two_period_case(), heat_pumps=[rejecting])
 
     paid = value(heat_pump_block.annual_cost(model))
     model.heat_pumps = (block,)
 
     assert paid - value(heat_pump_block.annual_cost(model)) == pytest.approx(
-        700.0 * 166.0
+        0.5 * 800.0 * 166.0 + 0.5 * 600.0 * 83.0
     )
 
 

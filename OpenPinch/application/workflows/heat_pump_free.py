@@ -15,7 +15,11 @@ from dataclasses import replace
 from functools import cmp_to_key
 
 from ...analysis.heat_exchanger_networks.errors import WorkflowContractError
-from ...analysis.heat_exchanger_networks.heat_pump_cost import with_exchanger_capital
+from ...analysis.heat_exchanger_networks.heat_pump_cost import (
+    rejected_heat_terms,
+    rejection_prices,
+    with_exchanger_capital,
+)
 from ...analysis.heat_exchanger_networks.models.free_heat_pump import (
     free_heat_pump_point,
     site_duty_network,
@@ -47,6 +51,7 @@ from ...analysis.heat_pumps.outer_loop import (
     OuterLoopSettings,
     run_outer_loop,
 )
+from ...analysis.targeting.utilities import ambient_rates
 from ...contracts.hpr_design_point import HeatPumpDesignLevel
 from ...domain.configuration import Configuration, tol
 from ...domain.enums import HeatExchangerKind, HeatPumpAndRefrigerationCycle
@@ -422,8 +427,12 @@ def _moved(
 
     incumbent = replace(incumbent, cost=ranked_cost(incumbent.cost, run.record, check))
 
+    def placed(point, performance):
+        """``run`` with its machine at ``point``, costed as the design is."""
+        return run_at_point(run, start, point, performance, costing=costing)
+
     def solve_free(point, performance, model, temperature_range, size_range):
-        moved = run_at_point(run, start, point, performance)
+        moved = placed(point, performance)
         record = installed(moved.record, solved_checks[-1] if solved_checks else check)
         # A machine shared over periods moves one point per period.
         shared = isinstance(point, tuple)
@@ -565,10 +574,10 @@ def _moved(
                 electricity_price=record.electricity_cost / record.work,
                 capital_price=record.annual_capital_cost / record.condenser_duty,
                 air=air_box,
-                rejection_price=(
-                    record.rejected_heat_cost / record.rejected_heat
+                rejection_prices=(
+                    rejection_prices(_air_rates(moved.case), costing)
                     if record.rejected_heat > 0.0
-                    else 0.0
+                    else ()
                 ),
                 # Each running period draws at least the turndown share
                 # of the one machine (HPR_TURNDOWN_DUTY), as its target
@@ -637,7 +646,7 @@ def _moved(
         )
 
     def solve_fixed(point, performance):
-        moved = run_at_point(run, start, point, performance)
+        moved = placed(point, performance)
         if _over_budget(moved.record, run.record, capital_budget):
             # Without its exchangers already: no network is solved.
             return None
@@ -829,7 +838,7 @@ def _evolved_once(outcome: OuterLoopOutcome, check, arguments):
 
 
 def run_at_point(
-    run: HeatPumpDesignCase, start, point, performance
+    run: HeatPumpDesignCase, start, point, performance, *, costing=None
 ) -> HeatPumpDesignCase:
     """``run`` with its machine moved from ``start`` to ``point``, the
     design point ``performance`` evaluates; for a machine shared over
@@ -841,7 +850,9 @@ def run_at_point(
     shape, period by period: over several periods a stream may carry a
     different level in each (W12b). The record keeps the machine's prices
     per kW: its electricity on the cycle's work (period-weighted), its
-    compressor on the condenser duty (the largest over periods).
+    compressor on the condenser duty (the largest over periods). The heat a
+    refrigerator rejects to air costs each period's own rate at ``costing``,
+    the design's costing group (the case's own when not given).
     ``run.target`` stays the target at ``start``.
     """
     shared = isinstance(point, tuple)
@@ -969,8 +980,21 @@ def run_at_point(
             and all(one.compressors for one in performances),
             refrigeration=starts[0].duty == "refrigeration",
             rejected=tuple(one.air_duty for one in points),
+            air=(
+                _air_rates(run.case),
+                run.case._require_prepared_root_zone().config.costing
+                if costing is None
+                else costing,
+            ),
         ),
     )
+
+
+def _air_rates(case) -> tuple[tuple[float, float], ...]:
+    """What heat to outside air costs in each period of ``case``, as its
+    target books it (``ambient_rates``)."""
+    root = case._require_prepared_root_zone()
+    return ambient_rates(root.cold_utilities, root.config, len(case.period_ids) or 1)
 
 
 def _by_period(point, performance) -> tuple[tuple, tuple]:
@@ -1487,6 +1511,7 @@ def _record_at(
     priced=False,
     refrigeration=False,
     rejected=(),
+    air=((), None),
 ):
     """``record``'s machine at ``performances`` (one per period, with
     their ``shares`` of the year): its work the period-weighted mean, its
@@ -1496,7 +1521,8 @@ def _record_at(
     (``refrigeration``). A machine its target ``priced`` costs what the
     target's cost law gives it here (``machine_capital``); another keeps its
     price per kW of condenser. The heat it ``rejected`` to air, one duty (kW)
-    per period, costs what it paid per kW."""
+    per period, costs each period's own rate, ``air``: the case's ambient
+    rates and costing group (``rejected_heat_terms``)."""
     work = sum(share * float(one.work) for share, one in zip(shares, performances))
     condenser = max(_duty(one.condensers) for one in performances)
     evaporator = max(_duty(one.evaporators) for one in performances)
@@ -1505,7 +1531,6 @@ def _record_at(
         for one in performances
     )
     delivered = sum(share * duty for share, duty in zip(shares, useful))
-    heat = sum(share * duty for share, duty in zip(shares, rejected))
     size = (
         evaporator / record.evaporator_duty
         if refrigeration
@@ -1532,12 +1557,11 @@ def _record_at(
         }
         | (
             {
-                "rejected_heat": heat,
+                "rejected_heat": 0.0,
                 "rejected_by_period": tuple(rejected),
-                "rejected_heat_cost": record.rejected_heat_cost
-                * heat
-                / record.rejected_heat,
+                "rejected_heat_cost": 0.0,
             }
+            | rejected_heat_terms(rejected, shares, *air)
             if record.rejected_heat > 0.0
             else {}
         )

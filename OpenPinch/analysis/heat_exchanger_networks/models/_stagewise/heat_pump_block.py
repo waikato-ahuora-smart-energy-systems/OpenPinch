@@ -48,9 +48,9 @@ class HeatPumpBlock:
     # in place of stage_slack when given (W12b); () adds none.
     period_stages: tuple[tuple[tuple[int, int, float], ...], ...] = ()
     # The air stream a refrigerator's condensers reject to, by its key, and
-    # what each kW of it costs ($/y); None adds nothing.
+    # what each kW of it costs ($/y) in each period; None adds nothing.
     rejected: str | None = None
-    rejection_price: float = 0.0
+    rejection_prices: tuple[float, ...] = ()
 
 
 def annual_cost(owner):
@@ -75,9 +75,12 @@ def annual_cost(owner):
         if block.rejected is not None:
             maps = owner.solver_arrays.axis_maps["cold_process_streams"]
             air = maps[block.rejected]
-            total = total + block.rejection_price * _approach._weighted_state_average(
+            total = total + _approach._weighted_state_average(
                 owner,
-                [_free.duty(owner, "cold", n, air) for n in range(owner.N_periods)],
+                [
+                    block.rejection_prices[n] * _free.duty(owner, "cold", n, air)
+                    for n in range(owner.N_periods)
+                ],
             )
     return total
 

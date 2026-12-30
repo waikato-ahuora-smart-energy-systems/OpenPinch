@@ -285,6 +285,18 @@ def rejected_heat_terms(
     }
 
 
+def rejection_prices(
+    rates: Sequence[tuple[float, float]], costing
+) -> tuple[float, ...]:
+    """What each kW a machine rejects to air all year costs ($/y) at each
+    period's of ``rates`` (``rejected_heat_terms``), its carbon priced in."""
+    carbon = getattr(costing, "carbon_price", 0.0)
+    return tuple(
+        effective_price(price, factor, carbon) * float(costing.annual_op_time) / 1e3
+        for price, factor in rates
+    )
+
+
 def _load_fraction(load) -> float | None:
     """The share of the available heat pump load a target's summary says it
     achieved, or None without a summary or an available load.
