@@ -304,6 +304,9 @@ Heat exchanger networks
   Total Site target the processes of a site book this heat together under its one
   limit: two that send 1,198 kW to air beside 400 kW of their own on 900 kW of
   water pay 72.83 $/h for it, as their pooled direct target does.
+  In a Region or Community with a process beside a site, the Total Site bill can
+  use a cooler's limit twice, for a site on the process's spare water and for
+  that process's heat to air, so it can come out below the aggregate's.
 - A network is designed around the machine its target finds. The design priced
   that target's heat and cooling at one average a side; it now bills each level
   at its own price, as ``problem.target`` does. Changed results where a case
