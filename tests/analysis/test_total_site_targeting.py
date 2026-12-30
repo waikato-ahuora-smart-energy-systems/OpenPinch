@@ -224,6 +224,8 @@ def test_compute_indirect_integration_targets_auto_aligns_utility_profile_grids(
         heat_recovery_target=25.0,
         hot_utility_target=10.0,
         heat_recovery_limit=50.0,
+        rejected_heat_cost=0.0,
+        rejected_heat_emissions=0.0,
     )
     zone.net_hot_streams.add(
         Stream(
@@ -312,6 +314,8 @@ def test_compute_subzone_aggregate_target_sums_static_fixture_targets():
             heat_recovery_target=target_spec["heat_recovery_target"],
             utility_cost=target_spec["utility_cost"],
             machine_electricity_cost=0.25,
+            rejected_heat_cost=0.0,
+            rejected_heat_emissions=0.0,
             process_component_work_target=2.5,
             hot_utilities=hot_utilities,
             cold_utilities=cold_utilities,

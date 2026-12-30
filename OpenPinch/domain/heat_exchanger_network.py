@@ -121,6 +121,8 @@ class FreeHeatPumpRecord(BaseModel):
     dropped: bool = False
     # Why the loop stopped at a point it could not move on from.
     reason: str | None = None
+    # The cycle model the machine was moved on, whatever its target's was.
+    backend: str = "coolprop"
 
 
 class NetworkHeatPump(BaseModel):
@@ -150,9 +152,26 @@ class NetworkHeatPump(BaseModel):
     # The share of the heating the process could give a heat pump that this
     # one achieved (1.0: the full load); None when its target did not say.
     load_fraction: float | None = None
+    # The periods of a machine over several and its work (kW) in each, 0
+    # where it is off; empty for a network stored without them, which keeps
+    # its one mean at any weights.
+    period_ids: tuple[str, ...] = ()
+    work_by_period: tuple[float, ...] = ()
+    # The duty its COP counts in each (kW): the heat of its condensers, or
+    # the cooling of a refrigerator's evaporators.
+    duty_by_period: tuple[float, ...] = ()
     # The share its design asked for, which a search can fall short of;
     # None when no share was asked (the configuration's load).
     asked_load_fraction: float | None = None
+    # The installed cost ($) of the network's exchangers on its streams, which
+    # the network's own capital holds; 0 for a network stored without it.
+    exchanger_capital_cost: float = 0.0
+    # Whether the machine serves cooling, so its load is its evaporators'.
+    refrigeration: bool = False
+    # The load (kW) its target was asked to serve, the largest of any period:
+    # a starting size, which ``load`` moves away from as the network is
+    # optimised. None for a network stored without it.
+    asked_load: float | None = None
     # The machine's condenser, evaporator and ambient source streams as the
     # stream input records of the case its network was designed on; empty
     # for a machine whose network's problem holds them, or on a site.
@@ -160,11 +179,39 @@ class NetworkHeatPump(BaseModel):
     # Where the free heat pump's loop moved the machine from and to; None
     # for a machine designed at its target's point.
     free: FreeHeatPumpRecord | None = None
+    # The heat (kW) a refrigerator's condensers reject to air, the mean over
+    # the periods by their weights and that of each period, and what it costs
+    # ($/y) at the case's ambient rejector: its price ($/MWh, before carbon)
+    # and emission factor (kg CO2/kWh). Heat to a cold utility is not in it:
+    # the network's coolers buy that.
+    rejected_heat: float = 0.0
+    rejected_by_period: tuple[float, ...] = ()
+    rejected_heat_price: float = 0.0
+    rejected_heat_emission_factor: float = 0.0
+    rejected_heat_cost: float = 0.0
+
+    @property
+    def load(self) -> float:
+        """The load (kW) it serves here, the largest of any period: the heat of
+        its condensers, or the cooling of a refrigerator's evaporators."""
+        return self.evaporator_duty if self.refrigeration else self.condenser_duty
+
+    @property
+    def installed_capital_cost(self) -> float:
+        """What the whole machine costs installed ($), its own parts and the
+        exchangers on its streams, as a target counts it."""
+        return self.capital_cost + self.exchanger_capital_cost
+
+    @property
+    def operating_cost(self) -> float:
+        """What the machine adds to the network's utility cost ($/y), its
+        electricity and the heat it rejects to air."""
+        return self.electricity_cost + self.rejected_heat_cost
 
     @property
     def annual_cost(self) -> float:
         """What the machine adds to the network's total annual cost, $/y."""
-        return self.electricity_cost + self.annual_capital_cost
+        return self.operating_cost + self.annual_capital_cost
 
 
 # The site entries of a network's source metadata its JSON keeps.

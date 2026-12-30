@@ -263,6 +263,10 @@ class UtilitySummaryTarget(BaseTargetModel):
     # The electricity in ``utility_cost`` ($/h): a heat pump target's
     # machine, and the process components' ``process_component_work_target``.
     machine_electricity_cost: float = 0.0
+    # The heat a machine's streams reject to outside air, in ``utility_cost``
+    # ($/h) and in ``utility_emissions`` (t/y); no utility carries it.
+    rejected_heat_cost: float = 0.0
+    rejected_heat_emissions: float = 0.0
     # The CO2 its utilities emit over the operating year (t/y).
     utility_emissions: Any = None
     hot_pinch: Optional[float] = None
@@ -284,11 +288,12 @@ class UtilitySummaryTarget(BaseTargetModel):
         """Calculate and cache the utility cost ($/h) of the attached
         utilities in the target's period, as targeting reports it: each
         utility's price on its duty plus its carbon (``COSTING_CARBON_PRICE``
-        times the factor its duty is accounted at), and the machines'
-        electricity (``machine_electricity_cost``)."""
+        times the factor its duty is accounted at), the machines' electricity
+        (``machine_electricity_cost``) and what their streams reject to
+        outside air (``rejected_heat_cost``)."""
         idx = self.period_idx or 0
         carbon = float(self.config.costing.carbon_price)
-        cost = float(self.machine_electricity_cost)
+        cost = float(self.machine_electricity_cost) + float(self.rejected_heat_cost)
         for utility in self.utility_streams:
             if utility.utility_cost is None:
                 continue

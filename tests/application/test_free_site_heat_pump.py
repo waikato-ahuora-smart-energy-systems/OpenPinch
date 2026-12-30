@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import pytest
 
+from OpenPinch import PinchProblem
 from OpenPinch.application.workflows.heat_pump_design import heat_pump_design_case
 from tests.analysis.heat_pumps.two_level_site import recovering_two_level_site
 
@@ -44,6 +45,43 @@ def test_a_site_design_frees_its_utility_machine(monkeypatch):
     )
 
     assert heat_pump_design._freed(run, view, arguments={}, site=True) == freed
+
+
+def test_a_site_machine_that_is_off_in_a_period_keeps_its_streams(monkeypatch):
+    """The target holds no point for the period that wants no steam, and the
+    loop, which moves the machine in each, stopped on it: the design lost its
+    machine with "zip() argument 2 is shorter than argument 1", at 366,788 $/y
+    for 287,343 with it fixed (recheck of S5, 2026-12-31)."""
+    from OpenPinch.application.workflows import heat_pump_design
+
+    source = recovering_two_level_site().to_problem_json()
+    for stream in source["streams"]:
+        duty = stream["heat_flow"]["value"]
+        in_summer = 0.0 if stream["name"] == "B cold" else duty
+        stream["heat_flow"] = {"values": [duty, in_summer], "unit": "kW"}
+    source["options"] |= {"PROBLEM_PERIOD_IDS": ["winter", "summer"]}
+    run = heat_pump_design_case(
+        PinchProblem(source, project_name="two level site"),
+        1.0,
+        placement="utility",
+        load={"fraction": 1.0},
+        levels={"condensers": 1, "evaporators": 1},
+    )
+    view, asked = object(), []
+
+    def loop(run, view, **_arguments):
+        # The loop is not to be entered: it would stop on such a machine.
+        asked.append(run)
+        return run, view, None
+
+    monkeypatch.setattr(
+        "OpenPinch.application.workflows.heat_pump_free.free_site_heat_pump", loop
+    )
+
+    kept = heat_pump_design._freed(run, view, arguments={}, site=True)
+
+    assert asked == []
+    assert kept == (run, view)
 
 
 def _stub_site_loop(monkeypatch, topology):
@@ -210,6 +248,73 @@ def test_a_site_point_is_checked_by_its_site_duties_at_its_site_cost(monkeypatch
     assert checked.cost == pytest.approx(900.0 + moved_run.record.annual_cost)
 
 
+def test_a_site_point_over_the_budget_with_its_machines_exchangers_is_refused(
+    monkeypatch,
+):
+    # The machine alone is within the budget; an exchanger on its condenser's
+    # level in the re-solved network takes it past.
+    from types import SimpleNamespace
+
+    from OpenPinch.application.workflows import heat_pump_free
+
+    run = _site_run()
+    given = _stub_site_loop(monkeypatch, _site_network(1000.0))
+    solved = _site_network(900.0)
+    solved.exchangers.append(
+        SimpleNamespace(
+            source_stream="HP condenser.HP_H1",
+            sink_stream="B.C",
+            area=1e4,
+        )
+    )
+    monkeypatch.setattr(heat_pump_free, "site_duty_network", lambda *a, **k: solved)
+    heat_pump_free.free_site_heat_pump(
+        run,
+        SimpleNamespace(result=None),
+        arguments={},
+        capital_budget=1.5 * run.record.capital_cost,
+    )
+    start = given["start"]
+
+    assert given["solve_fixed"](start, heat_pump_free.evaluated(start)) is None
+
+
+def test_a_site_check_over_the_budget_sizes_the_next_pass(monkeypatch):
+    # The start's network gives the machine no exchangers to pay for; the
+    # checked one takes it past the budget, so the next pass may not grow it.
+    from types import SimpleNamespace
+
+    from OpenPinch.application.workflows import heat_pump_free
+
+    run = _site_run()
+    given = _stub_site_loop(monkeypatch, _site_network(1000.0))
+    solved = _site_network(900.0)
+    solved.exchangers.append(
+        SimpleNamespace(source_stream="HP condenser.HP_H1", sink_stream="B.C", area=1e4)
+    )
+    monkeypatch.setattr(heat_pump_free, "site_duty_network", lambda *a, **k: solved)
+    boxes = []
+    monkeypatch.setattr(
+        heat_pump_free,
+        "free_heat_pump_point",
+        lambda *args, condenser, **kwargs: boxes.append(condenser[2]),
+    )
+    heat_pump_free.free_site_heat_pump(
+        run,
+        SimpleNamespace(result=None),
+        arguments={},
+        capital_budget=1.5 * run.record.capital_cost,
+    )
+    start = given["start"]
+
+    given["solve_fixed"](start, heat_pump_free.evaluated(start))
+    given["solve_free"](
+        start, heat_pump_free.evaluated(start), _local_model(start), 0.0, 0.5
+    )
+
+    assert boxes[0][1] < 1.0
+
+
 def test_a_site_run_re_solves_duties_each_pass_and_evolves_once(monkeypatch):
     # User 2026-12-18 ("Yes, evolve once", review row R10): each pass on a
     # site machine is checked by re-solving the moved site network's duties,
@@ -317,6 +422,65 @@ def test_a_site_run_keeps_its_start_when_the_final_evolution_is_dearer(
 
     kept = heat_pump_free.free_site_heat_pump(
         run, view, arguments={"options": {"HENS_HEAT_PUMP_PASSES": 1}}
+    )
+
+    assert kept == (run, view, None)
+
+
+def test_a_site_run_keeps_its_start_when_the_final_evolution_is_over_the_budget(
+    monkeypatch,
+):
+    # It is cheaper to run, but the exchangers it puts on the machine's levels
+    # take it past HPR_CAPITAL_BUDGET, and the design would leave it out.
+    from types import SimpleNamespace
+
+    from OpenPinch.application.workflows import heat_pump_free
+
+    run = heat_pump_design_case(
+        recovering_two_level_site(),
+        1.0,
+        placement="utility",
+        load={"fraction": 0.5},
+        levels={"condensers": 1, "evaporators": 1},
+        search=ONE_EVALUATION,
+        cost_per_kw=200.0,
+    )
+    topology, evolved = _site_network(1000.0), _site_network(-2.0e7)
+    evolved.exchangers.append(
+        SimpleNamespace(source_stream="HP condenser.HP_H1", sink_stream="B.C", area=1e4)
+    )
+    monkeypatch.setattr(
+        heat_pump_free,
+        "ranked_networks",
+        lambda result: [
+            SimpleNamespace(network=evolved if result == "evolved" else topology)
+        ],
+    )
+    monkeypatch.setattr(
+        heat_pump_free,
+        "free_heat_pump_point",
+        lambda problem, network, *, condenser, evaporator, **kwargs: {
+            key: ((0.0, min(1.1, box[1])),)
+            for key, _shift, box in (condenser, evaporator)
+        },
+    )
+    monkeypatch.setattr(
+        heat_pump_free,
+        "site_duty_network",
+        lambda problem, network, **kwargs: _site_network(-1.0e7),
+    )
+    monkeypatch.setattr(
+        type(run.case.design),
+        "network_evolution",
+        lambda self, initial_networks=None, **kwargs: SimpleNamespace(result="evolved"),
+    )
+    view = SimpleNamespace(result=None)
+
+    kept = heat_pump_free.free_site_heat_pump(
+        run,
+        view,
+        arguments={"options": {"HENS_HEAT_PUMP_PASSES": 1}},
+        capital_budget=2.0 * run.record.capital_cost,
     )
 
     assert kept == (run, view, None)

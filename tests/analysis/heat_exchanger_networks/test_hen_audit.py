@@ -521,6 +521,65 @@ def test_stage_reduction_keeps_a_reduced_network_no_worse(monkeypatch):
     assert reduced is not case
 
 
+class _SameCost(_ReducedModel):
+    """A reduced model no worse than ``_reduction_case``."""
+
+    valid = True
+
+    def optimise(self, print_output=False):
+        super().optimise(print_output)
+        self.Q_hu_by_utility_by_period = [[100.0], [100.0]]
+        self.Q_cu_by_utility_by_period = [[50.0], [50.0]]
+        self.solver_run = SimpleNamespace(converged=True)
+
+
+def test_a_reduced_network_keeps_its_cold_streams_supply(monkeypatch):
+    """A removed end stage that carries duty leaves the boundary before it
+    warmer than the cold stream enters. The reduced model took that for the
+    supply, so its network was refused and the dearer one kept: 395,472.9 for
+    390,892.9 $/y (review of #878)."""
+    from OpenPinch.analysis.heat_exchanger_networks.models import problem as unit
+
+    class _Supplied(_SameCost):
+        def __init__(self, **kwargs):
+            super().__init__(**kwargs)
+            self.T_c[0][-1].value = 414.15
+
+    monkeypatch.setattr(unit, "StageWiseModel", _Supplied)
+    case = _reduction_case()
+    case.T_c = [[[470.0], [450.0], [430.53], [414.15]]]
+
+    reduced = unit.InternalHeatExchangerNetworkProblem(
+        solver_arrays=object(), framework="TDM", stages=3
+    ).remove_unused_stages(case)
+
+    assert reduced.T_c[0][-1].value == 414.15
+
+
+def test_a_reduced_model_keeps_the_approach_of_a_match_it_does_not_allow(monkeypatch):
+    """The solver may leave an unused match's approach anywhere. Writing it on
+    the reduced model's constant ended the derivative task, "Cannot set a
+    disallowed match's constant 2.625 to 86.99": 402,884.9 for 373,568.3 $/y
+    (review of #878)."""
+    from OpenPinch.analysis.heat_exchanger_networks.models import problem as unit
+
+    class _Disallowed(_SameCost):
+        def __init__(self, **kwargs):
+            super().__init__(**kwargs)
+            self.theta_1[0][0][0] = self.theta_2[0][0][0] = 2.625
+
+    monkeypatch.setattr(unit, "StageWiseModel", _Disallowed)
+    case = _reduction_case()
+    case.theta_1 = case.theta_2 = [[[[87.0]] * 3]] * 2
+
+    reduced = unit.InternalHeatExchangerNetworkProblem(
+        solver_arrays=object(), framework="TDM", stages=3
+    ).remove_unused_stages(case)
+
+    assert reduced.theta_1[0][0][0] == reduced.theta_2[0][0][0] == 2.625
+    assert reduced.theta_1[1][0][0].value == 87.0
+
+
 def test_stage_reduction_solves_with_the_tasks_solver_options(monkeypatch):
     from OpenPinch.analysis.heat_exchanger_networks.models import problem as unit
     from OpenPinch.analysis.heat_exchanger_networks.models.problem import (

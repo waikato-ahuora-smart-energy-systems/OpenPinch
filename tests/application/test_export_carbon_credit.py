@@ -29,15 +29,11 @@ def _with_export(price, factor):
     return source
 
 
-def test_a_design_case_drawing_an_export_as_cooling_prices_it_at_nothing():
-    # CU at -5 $/MWh and -0.2 kg/kWh with carbon at 100 $/t is worth -25:
-    # the heat pump's cooling is worth nothing to it (the credit floors at
-    # 0). The drawn factor (-0.2) went in as the cooling water factor, which
-    # the configuration refuses below 0, so the design raised.
-    from OpenPinch.application.workflows.heat_pump_design import (
-        _at_drawn_utility_prices,
-        _scaled,
-    )
+def test_a_design_case_drawing_an_export_as_cooling_is_priced_as_its_target():
+    # CU at -5 $/MWh and -0.2 kg/kWh with carbon at 100 $/t is worth -25.
+    # The drawn factor (-0.2) went in as the cooling water factor, which the
+    # configuration refuses below 0, so the design raised.
+    from OpenPinch.application.workflows.heat_pump_design import heat_pump_design_case
     from tests.application.heat_pump_stream_cases import basic_source
 
     source = basic_source()
@@ -47,11 +43,17 @@ def test_a_design_case_drawing_an_export_as_cooling_prices_it_at_nothing():
             utility["price"] = {"value": -5.0, "unit": "$/MWh"}
             utility["emission_factor"] = -0.2
     problem = PinchProblem(source=source, project_name="export")
+    machine = {
+        "load": {"fraction": 1.0},
+        "levels": {"condensers": 1, "evaporators": 1},
+        "search": {"restarts": 0, "evaluations": 1},
+        "options": {"HPR_MAX_CARNOT_LIFT": None},
+    }
 
-    options = _at_drawn_utility_prices(problem, _scaled(problem, 1.0), None)
+    case = heat_pump_design_case(problem, 1.0, **machine)
 
-    assert options["COSTING_HPR_COOLING_WATER_EMISSION_FACTOR"] == 0.0
-    assert options["COSTING_HPR_PRICE_RATIO_COOLING_WATER_TO_ELE"] == 0.0
+    offered = problem.target.heat_pump_and_refrigeration("carnot", **machine)
+    assert case.target.utility_cost == pytest.approx(offered.utility_cost)
 
 
 def test_a_negative_factor_on_a_utility_that_is_not_an_export_is_refused():

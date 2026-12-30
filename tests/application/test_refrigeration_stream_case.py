@@ -9,6 +9,8 @@ machine's ambient sink (row 10.7).
 
 from __future__ import annotations
 
+import warnings
+
 import pytest
 
 from OpenPinch import PinchProblem
@@ -125,6 +127,103 @@ def test_a_design_case_can_hold_a_refrigerator():
         if record.get("heat_pump")
     ]
     assert {mark["duty"] for mark in marks} == {"refrigeration"}
+
+
+def test_a_design_case_raises_no_warning_about_the_targets_it_reads():
+    # The cooling its evaporator serves is read at the copy's own settings, not
+    # the heat pump call's, which must not unsettle the machine's target there.
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        _refrigerator_design_case()
+
+    assert not [w for w in caught if "changed the target" in str(w.message)]
+
+
+def test_a_refrigerator_is_recorded_at_the_utility_bill_of_its_target():
+    # The target's bill is the machine's electricity, the heat it rejects to
+    # air and what the process still buys, 30 $/MWh of steam and 100 of
+    # cooling: the network's machine leaves no part of it out (V-04).
+    run = _refrigerator_design_case()
+    target, record = run.target, run.record
+    hours = target.config.costing.annual_op_time
+    process = (
+        30.0 * target.hot_utility_target
+        + 100.0 * (target.cold_utility_target - record.rejected_heat)
+    ) / 1000.0
+
+    assert record.rejected_heat == pytest.approx(
+        target.hpr_details.Q_amb_cold_condenser
+    )
+    assert record.operating_cost + process * hours == pytest.approx(
+        target.utility_cost * hours, rel=1e-6
+    )
+
+
+def test_a_direct_target_of_a_refrigerators_case_pays_for_its_heat_to_air():
+    # The case holds the air the machine rejects to as a cold stream, which
+    # took that heat for nothing: it costs the case's 100 $/MWh, in the
+    # site's targets too, beside 30 of steam and 100 of cooling.
+    run = _refrigerator_design_case()
+
+    for target in (
+        run.case.target.direct_heat_integration(),
+        run.case.target.total_site_heat_integration(),
+    ):
+        bill = (
+            30.0 * target.hot_utility_target
+            + 100.0 * (target.cold_utility_target + run.record.rejected_heat)
+        ) / 1000.0
+        assert target.utility_cost == pytest.approx(bill, rel=1e-6), target.type
+        assert target.calc_utility_cost() == pytest.approx(bill, rel=1e-6)
+
+
+def test_a_refrigerators_case_at_a_moved_point_records_its_cooling_cop():
+    from OpenPinch.analysis.heat_pumps.design_point import (
+        design_point,
+        evaluate_design_point,
+    )
+    from OpenPinch.application.workflows.heat_pump_free import run_at_point
+
+    run = _refrigerator_design_case()
+    start = design_point(run.target)
+    point = start.model_copy(
+        update={
+            "evaporators": tuple(
+                level.model_copy(update={"duty": 0.8 * level.duty})
+                for level in start.evaporators
+            ),
+            "air_duty": 0.8 * start.air_duty,
+        }
+    )
+    performance = evaluate_design_point(point)
+
+    moved = run_at_point(run, start, point, performance)
+
+    cooling = sum(level.duty for level in performance.evaporators)
+    assert moved.record.cop == pytest.approx(cooling / performance.work, rel=1e-9)
+    assert moved.record.load_fraction == pytest.approx(
+        0.8 * run.record.load_fraction, rel=1e-6
+    )
+
+
+def test_a_refrigerator_over_two_periods_is_recorded_on_its_cooling():
+    # 1,000 and 600 kW of cooling: 800 kW over the year's mean work.
+    from OpenPinch.application.workflows.heat_pump_design import (
+        heat_pump_design_case,
+    )
+    from tests.application.test_refrigerator_at_its_bill import _chilled_load
+
+    run = heat_pump_design_case(
+        _chilled_load(200.0, several=True),
+        1.0,
+        duty="refrigeration",
+        levels={"condensers": 1, "evaporators": 1},
+        search={"restarts": 0, "evaluations": 1},
+        machine="R1",
+    )
+
+    assert run.record.duty_by_period == pytest.approx((1000.0, 600.0))
+    assert run.record.cop == pytest.approx(800.0 / run.record.work)
 
 
 def test_a_design_case_refuses_a_refrigerator_on_the_utility_system():

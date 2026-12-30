@@ -36,3 +36,9 @@ def test_a_shared_design_reports_the_reporting_periods_load_and_residual():
         0.25 * target.hpr_load.available, rel=1e-9
     )
     assert target.hpr_residual.period_id == "base"
+    # The load asked for in every period, which a network starts from.
+    asked = target.hpr_details.asked_loads
+    assert len(asked) == len(problem.period_ids)
+    assert target.hpr_load.selected == pytest.approx(
+        asked[list(problem.period_ids).index("base")], rel=1e-9
+    )

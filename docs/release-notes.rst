@@ -265,6 +265,130 @@ Utility placement
 Heat exchanger networks
 ~~~~~~~~~~~~~~~~~~~~~~~
 
+- A heat pump network over several periods that is rated, optimised or
+  retrofitted at other period weights buys its machine's electricity at those:
+  the machine's record keeps its work in each period (``period_ids``,
+  ``work_by_period``, ``duty_by_period``) where it kept one mean. A machine of
+  132 and 79 kW costs 101,432 $/y at weights of 0.9 and 0.1 and 67,622 at 0.1
+  and 0.9, for 84,527 at both. On a case that lists the same periods in another
+  order its streams take that order: a network of 268,189 $/y came out at
+  358,864, and its rating was refused. A network stored before this keeps the
+  mean it records.
+- A heat pump freed in a network is recorded at the capital its target's cost law
+  gives where it ends. It was scaled by its condenser's duty: a water machine
+  moved to 622 kW is recorded at 888,882 $ (961,687 before), and a Carnot
+  machine that draws 204.6 kW at 133,705 $ (145,059 before). A freed
+  refrigerator's COP and ``load_fraction`` are those of its cooling, as its
+  target's are, not of the heat it rejects (2.02, not 3.02), and it may grow to
+  all the cooling there is: one network costs 184,534 $/y (202,449 before). A
+  shared refrigerator's COP over the year is its cooling's too. A step of the
+  loop to a machine over ``HPR_CAPITAL_BUDGET`` or under its turndown is
+  refused, and a machine targeted on TESPy warns that it is moved on CoolProp's
+  cycle (``free.backend``).
+- A network pays for the heat its refrigerator rejects to outside air, at the
+  price and CO2 of the case's ambient rejector, as the refrigerator's target
+  does; heat that goes to cooling water was billed already. It was free in the
+  network, so a refrigerator that costs 112.81 $/h by its target, for 76.00
+  without it, was ranked first at 373,021 $/y beside 668,827; it is now left
+  out. One that rejects 719 kW at 5 $/MWh costs 370,180 $/y (340,339 before)
+  beside 543,311 without it. The record
+  holds it (``rejected_heat``, ``rejected_heat_cost``), a freed machine is moved
+  with it in its cost, each period's heat at that period's price, and a target
+  of the machine's own case includes it. Where a cooler near ambient has a
+  ``maximum_heat_flow``, the heat takes the room that the network's own coolers
+  leave under it, the cheapest cooler first, and the rest leaves at the price of
+  heat beyond the limits, as the target books it: with 800 kW of water at
+  8 $/MWh, a refrigerator that rejects 719 kW beside 169 kW of the network's own
+  costs 363,530 $/y with its network, 617,746 without it. The design, a rating,
+  a duty optimisation and a retrofit all charge it so. In a Subzone Aggregate or
+  Total Site target the processes of a site book this heat together under its one
+  limit: two that send 1,198 kW to air beside 400 kW of their own on 900 kW of
+  water pay 72.83 $/h for it, as their pooled direct target does.
+  In a Region or Community with a process beside a site, the Total Site bill can
+  use a cooler's limit twice, for a site on the process's spare water and for
+  that process's heat to air, so it can come out below the aggregate's.
+- A network is designed around the machine its target finds. The design priced
+  that target's heat and cooling at one average a side; it now bills each level
+  at its own price, as ``problem.target`` does. Changed results where a case
+  draws two hot or two cold utilities: beside cooling water at 5 $/MWh and
+  chilled water at 60, the heat pump draws 354.7 kW for a bill of 50.99 $/h
+  (182.2 kW and 60.93 before), and the network costs 491,249 $/y with it where
+  the design kept none at 543,311. A refrigerator shared by the two periods of
+  the dairy case is billed 62.27 $/h (75.97 before). A
+  ``COSTING_HPR_PRICE_RATIO_*`` you set still prices its side. The machine that
+  is best by its target need not be best in a network, so a design at one
+  multiplier can end dearer: 3 of the reviewed cases at 1.0 did, by 1.2 to
+  2.3 %. More ``dt_cont_multipliers``, or a larger ``width`` and ``depth``, can
+  win that back.
+- A heat pump's evaporators take exactly the cooling that its size stands for,
+  each level its own. A load rounded to six digits, or the search, left them a
+  trace off it, and no solver finds a network for 400.0004 kW of cooling on a
+  stream of 400: the evolution of the design was skipped, a rating refused the
+  design's own network, and a refrigerator that gives its heat to cooling water
+  and is idle in one of two periods got none. (One that gives it to outside air
+  still gets none there, with a warning.) The heat its condensers leave the
+  process is exact the same way: with two of them a refrigerator cost
+  191,480 $/y in a network that rating refused, and costs 186,795. Changed
+  results: 10 of 104 reviewed designs are 0.02 to 12.7 % cheaper (one with an
+  ammonia refrigerator costs 392,449 $/y, 429,255 before) and none is dearer;
+  one with two evaporators costs 380,352 $/y, 412,015 before. Of 22 more
+  refrigerators three over two periods are 2 to 7 % dearer: the free heat pump
+  loop now starts from a pinch design that was lost before and keeps its full
+  ``dt_cont``, or settles on another machine.
+- A design over several periods gets its heat pump or refrigerator also where
+  the period listed first needs no heating or cooling. The machine was left out
+  as having nothing to serve, while the same plant with its periods listed the
+  other way had it: a plant that needs heat in its second period only costs
+  116,024 $/y with its heat pump in both orders, and cost 131,074 in one.
+  A site design takes such a machine in either order too, and keeps its size
+  where it is off in a period, as a design of one process does: the free heat
+  pump loop stopped on it, and the site cost 366,788 $/y without the machine for
+  287,343 with it.
+- A network shows the load its heat pump was asked for beside the one it serves.
+  A target's load is a starting size, which the network may change, also with
+  ``HPR_ENFORCE_HEATING_DUTY``: a design asked for 750 kW can return a machine
+  of 467.5 kW, and nothing said so. The record of the machine and
+  ``design.view()`` have ``asked_load`` and ``load`` (kW), a refrigerator's its
+  cooling, and ``design.ranking()`` the columns ``heat_pump_asked_load_kW`` and
+  ``heat_pump_load_kW``. No design changes.
+- ``HPR_CAPITAL_BUDGET`` and ``HPR_OBJECTIVE`` ``"payback"`` count a heat pump's
+  condensers and evaporators in a network, as a target does: the exchangers on
+  its streams. They counted the compressors alone, so a machine of 211,381 $
+  with 211,477 $ of exchangers passed a budget of 330,000 $; it is now left
+  out, and the warning names 422,858 $. The free heat pump and a retrofit hold
+  the budget the same way. A machine over it is shrunk until a network fits, and
+  one still over is tried once more, a design at a smaller load and a retrofit
+  with its target held to a lower budget; the warning says what else may fit,
+  and is not given where that try is kept. The smaller load is given as the
+  load was: ``duty`` and ``period_loads`` stay so, made smaller from what the
+  plant can take where more was given, and ``asked_load`` stays what the call
+  asked for. A machine that is off in the period listed first is tried again too.
+  A network over the exchanger limit (``HENS_HEAT_PUMP_STREAM_EXCHANGERS``) does
+  not count as one that fits.
+  The machine's record has the new ``exchanger_capital_cost`` and
+  ``installed_capital_cost`` ($). Costs and designs without a budget or a
+  payback do not change.
+- ``HPR_OBJECTIVE`` ``"operating_cost"`` selects the network that costs least
+  to run, in $/y. It ranked on that cost over the heat pump's duty, so a
+  network of 261,250 $/y with 750 kW of heat pump beat one of 241,986 $/y with
+  300 kW. The networks without a heat pump are ranked on theirs with the rest.
+  A retrofit keeps and selects its designs by the same rule: it kept each
+  step's on the objective and then selected on net annual benefit, which could
+  return the existing network where the search had found a retrofit worth
+  45,188 $/y. Under ``"operating_cost"``, ``"payback"`` and ``"least_work"`` its
+  ``frontier`` now holds the designs without the heat pump too, so a step can
+  have two (``steps`` of each design), and the result has the new
+  ``objective``. The retrofit selected under ``"payback"`` and ``"least_work"``
+  is the one of the frontier with the best net annual benefit, as before, so it
+  can now be one without the heat pump that pays back later: 50,169 $/y in
+  3.35 years where 48,460 in 2.90 was selected. ``dominated`` still goes by net
+  annual benefit alone, so the retrofit selected under ``"operating_cost"`` can
+  be marked. ``"auto"`` and ``"total_annualised_cost"`` do not change.
+- ``design.network_evolution`` and ``design.thermal_derivative`` rank a seed on
+  its total annual cost with what they design from it. A network without a heat
+  pump kept the score a heat pump design had ranked it on, or its place behind
+  the heat pump networks: one of 203,636 $/y was returned where 188,710 was
+  found.
 - A site design with ``levels="placed"`` reports the CO2 of every network it
   ranks at the factors of the levels that network was designed on. All took
   the selected count's: a network on the case's given levels came to 0 t/y, and
@@ -345,7 +469,9 @@ Heat exchanger networks
   A 250 kW heater on that oil needs 7.858 m2, for 4.755, and with prices of 30
   and 10 $/MWh on the segments costs 40,000 $/y under every goal; two heaters
   of a new design go from 1.56 to 2.02 and 2.07 m2. A few hand-written plants
-  are now refused as too small, as they are with the utility in one line.
+  are now refused as too small, as they are with the utility in one line, and a
+  few because the utility, used over its whole range, cannot reach the stream:
+  its return is too cold for a heater there, or too warm for a cooler.
   Couenne closes the total cost model of one period and one stage with such a
   utility: it is given the same cost in a form that it can prove, where it
   could run on without end or call the problem infeasible. Such a utility
@@ -477,10 +603,29 @@ Heat exchanger networks
   period the machine is off in.
 - A heat pump whose streams are refused as input is left out with a warning,
   and the design without it is returned. The error stopped the whole design.
+  So is one at a multiplier where the process needs no heating (no cooling, for
+  a refrigerator), which ended on "no heat pump sink duty in any period".
 - One segment of a stream may carry no heat in a period, as the superheat of a
   vapour that arrives saturated there; it was refused as input. A design takes
   the stream in at its first segment with heat in that period, and out at its
   last.
+- A thermal derivative network over several periods is kept where the solver
+  reports a wrong temperature for a stream that passes a stage unchanged ("hot
+  stream reaches an exchanger at 565 where it is at 589.986"). The network was
+  thrown away and the pinch design came back alone; its temperatures are now
+  read from its duties. Of two such two-period cases, one goes from 219,707 to
+  215,150 $/y and one from 253,840 to 243,135 $/y.
+- A thermal derivative or evolution task no longer ends on "Cannot set a
+  disallowed match's constant 3.75 to 3.749999999999999", or "2.625 to 86.99".
+  The approach of a match its simplified network does not allow stays as it is, wherever the
+  solver left it; the network was missing from the result. In six two-period
+  cases the best goes from 294,779 to 288,764 $/y, from 264,032 to 239,864,
+  from 402,885 to 373,568, from 661,620 to 629,627, from 590,933 to 585,290
+  and from 345,439 to 259,143.
+- A simplified network, one without the stages it hardly uses, takes its cold
+  streams in at their supply temperature. Where a stage left out had carried
+  heat they came in warmer, so the network was refused and the dearer one
+  kept: 395,473 for 390,893 $/y in one two-period case.
 
 0.13.1 (2026-12-28)
 -------------------

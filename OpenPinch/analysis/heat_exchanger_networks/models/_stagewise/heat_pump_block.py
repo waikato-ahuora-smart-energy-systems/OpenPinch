@@ -47,13 +47,18 @@ class HeatPumpBlock:
     # Each period's stages, (upper, lower, slack) by place in that chain,
     # in place of stage_slack when given (W12b); () adds none.
     period_stages: tuple[tuple[tuple[int, int, float], ...], ...] = ()
+    # The air stream a refrigerator's condensers reject to, by its key, and
+    # what each kW of it costs ($/y) in each period; None adds nothing.
+    rejected: str | None = None
+    rejection_prices: tuple[float, ...] = ()
 
 
 def annual_cost(owner):
     """The model's machines' annual cost: each one's electricity, its work
-    averaged over the periods by their weights, and its compressor capital
-    on the largest condenser duty of any period. Without machines it is 0,
-    which adds nothing to an objective."""
+    averaged over the periods by their weights, its compressor capital on the
+    largest condenser duty of any period, and the heat it rejects to air,
+    averaged as its work. Without machines it is 0, which adds nothing to an
+    objective."""
     blocks = getattr(owner, "heat_pumps", ())
     if not blocks:
         return 0.0
@@ -67,6 +72,16 @@ def annual_cost(owner):
             + block.electricity_price * mean_work
             + block.capital_price * capacity(owner, block)
         )
+        if block.rejected is not None:
+            maps = owner.solver_arrays.axis_maps["cold_process_streams"]
+            air = maps[block.rejected]
+            total = total + _approach._weighted_state_average(
+                owner,
+                [
+                    block.rejection_prices[n] * _free.duty(owner, "cold", n, air)
+                    for n in range(owner.N_periods)
+                ],
+            )
     return total
 
 

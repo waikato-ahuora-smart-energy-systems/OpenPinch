@@ -1460,6 +1460,45 @@ def test_post_process_keeps_an_approach_within_the_solver_tolerance(monkeypatch)
     assert model.LMTD_r_by_period[0][0][0][0] == pytest.approx(50.000001, abs=1e-9)
 
 
+def test_post_process_puts_an_idle_boundary_where_the_duties_leave_it(monkeypatch):
+    # Couenne may report another temperature at a stage boundary a stream
+    # reaches unchanged, breaking its own balances by hundreds of kW; the
+    # network was then refused and lost. The duties say where the stream is.
+    model = _built_two_stage_model(monkeypatch)
+    for by_cold in model.Q_r_by_period[0]:
+        for by_stage in by_cold:
+            for duty in by_stage:
+                duty.set_value(0.0)
+    model.Q_r_by_period[0][0][0][1].set_value(100.0)
+    supply = model.T_h_in_period[0][0]
+    outlet = supply - 100.0 / model.f_h_period[0][0]
+    model.T_h_by_period[0][0][1].set_value(supply - 25.0)
+    model.T_h_by_period[0][0][2].set_value(outlet)
+
+    model.settle_solution()
+
+    assert model.T_h_by_period[0][0][1].value == pytest.approx(supply)
+    assert model.T_h_by_period[0][0][2].value == pytest.approx(outlet)
+
+
+def test_post_process_puts_a_cold_streams_idle_boundary_right_too(monkeypatch):
+    model = _built_two_stage_model(monkeypatch)
+    for by_cold in model.Q_r_by_period[0]:
+        for by_stage in by_cold:
+            for duty in by_stage:
+                duty.set_value(0.0)
+    model.Q_r_by_period[0][0][0][0].set_value(100.0)
+    supply = model.T_c_in_period[0][0]
+    outlet = supply + 100.0 / model.f_c_period[0][0]
+    model.T_c_by_period[0][0][1].set_value(supply + 25.0)
+    model.T_c_by_period[0][0][0].set_value(outlet)
+
+    model.settle_solution()
+
+    assert model.T_c_by_period[0][0][1].value == pytest.approx(supply)
+    assert model.T_c_by_period[0][0][0].value == pytest.approx(outlet)
+
+
 def test_post_process_leaves_the_alpha_solve_to_benefit_ranking(monkeypatch):
     # Only evolution's benefit ranking reads alpha, and most solved models
     # (pinch design variants, rejected evolution candidates) are never

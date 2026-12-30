@@ -19,6 +19,7 @@ from ...domain.problem_table import ProblemTable
 from ...domain.stream import Stream
 from ...domain.stream_collection import StreamCollection
 from ...domain.value import Value
+from ..economics import effective_price
 from ..settlement import (
     Demand,
     Main,
@@ -204,16 +205,42 @@ _OUTSIDE_AIR_FLAG = "_is_outside_air"
 
 
 def mark_outside_air(stream) -> None:
-    """Flag the hot ``stream`` as the outside air a heat pump draws on."""
+    """Flag the hot ``stream`` as the outside air a heat pump draws on, or the
+    cold one as the air a refrigerator rejects to."""
     setattr(stream, _OUTSIDE_AIR_FLAG, True)
 
 
-def _outside_air_duty(zone, idx: int) -> float:
-    """The outside air (kW) among the hot streams of ``zone`` in a period."""
+def outside_air_duty(zone, idx: int, side: str = "hot") -> float:
+    """The outside air (kW) among the hot streams of ``zone`` in a period, or
+    (``side="cold"``) among its cold ones: a refrigerator's heat to air."""
     return sum(
         _duty(stream, idx)
-        for stream in (zone.hot_streams if zone is not None else ())
+        for stream in (getattr(zone, f"{side}_streams") if zone is not None else ())
         if stream.is_active and getattr(stream, _OUTSIDE_AIR_FLAG, False)
+    )
+
+
+def rejected_heat_charges(
+    zone, idx: int, *, of=None, carried=None
+) -> tuple[float, float]:
+    """What the heat that machines on the streams of ``zone`` reject to
+    outside air costs in a period ($/h, its carbon priced in) and emits
+    (t/y): it leaves at the case's ambient coolers beside what they carry
+    (``AmbientRates``), as the machine's own target books it. No utility
+    carries it. A site pays for the zones ``of``, together under its one
+    limit, beside what its coolers have ``carried`` (kW, by key)."""
+    zones = (zone,) if of is None else of
+    heat = sum(outside_air_duty(one, idx, "cold") for one in zones)
+    if heat <= 0.0:
+        return 0.0, 0.0
+    costing = zone.config.costing
+    if carried is None:
+        carried = {key: _duty(u, idx) for key, u in zone.cold_utilities.items()}
+    rates = _rates_in(zone.cold_utilities, zone.config, idx)
+    price, factor = rates.rate(heat, carried)
+    return (
+        heat * effective_price(price, factor, costing.carbon_price) / 1000.0,
+        heat * factor * float(costing.annual_op_time) / 1000.0,
     )
 
 
@@ -237,7 +264,7 @@ def warn_on_default_utility_duty(targets, *, zones=None) -> None:
             continue
         idx = target.period_idx or 0
         where = _where(target)
-        air = _outside_air_duty((zones or {}).get(target.scope), idx)
+        air = outside_air_duty((zones or {}).get(target.scope), idx)
         for side in ("hot", "cold"):
             utilities = list(getattr(target, f"{side}_utilities"))
             given = [u for u in utilities if not is_default_utility(u)]
@@ -1124,6 +1151,71 @@ def ambient_cooling(cold_utilities, period_idx: int) -> tuple[float, float] | No
         float(getattr(sink, AMBIENT_SINK)[period_idx]),
         accounted_emission_factor(sink, period_idx),
     )
+
+
+class AmbientRates(NamedTuple):
+    """What heat to ambient costs a case in one period: its ``coolers`` in
+    price order (``AMBIENT_ORDER``), each its key, limit (kW), price ($/MWh,
+    before carbon) and emission factor (kg/kWh), and the price and factor of
+    what is ``beyond`` all their limits."""
+
+    coolers: tuple[tuple[str, float, float, float], ...]
+    beyond: tuple[float, float]
+
+    def booked(self, heat: float, carried) -> list[tuple[float, float, float]]:
+        """Where ``heat`` (kW) goes beside what each cooler has ``carried``
+        (kW, by key): each part's kW, price and factor, as
+        ``book_on_ambient_sink`` books it on a target."""
+        parts, left = [], float(heat)
+        for key, limit, *rate in self.coolers:
+            taken = min(max(limit - carried.get(key, 0.0), 0.0), left)
+            if taken > 0.0:
+                parts.append((taken, *rate))
+                left -= taken
+        return [*parts, (left, *self.beyond)] if left > 0.0 else parts
+
+    def marginal(self, heat: float, carried) -> tuple[float, float]:
+        """The price and factor of the last kW of ``heat``, or of the first
+        where there is none."""
+        return tuple(self.booked(heat or 1.0, carried)[-1][1:])
+
+    def rate(self, heat: float, carried=None) -> tuple[float, float]:
+        """The mean price and factor of ``heat`` (kW) where it is ``booked``."""
+        parts = self.booked(heat, carried or {})
+        if len(parts) < 2:
+            return tuple(parts[0][1:]) if parts else self.beyond
+        price, factor = (sum(p[0] * p[n] for p in parts) / heat for n in (1, 2))
+        return price, factor
+
+
+def ambient_rates(
+    cold_utilities, config: Configuration, periods: int
+) -> tuple[AmbientRates, ...]:
+    """What a machine's heat to outside air costs in each of ``periods``
+    periods, as its target books it (``AmbientRates``): beyond the limits, at
+    the ``ambient_sink`` where that has none, else at the default ``CU``."""
+    return tuple(_rates_in(cold_utilities, config, idx) for idx in range(periods))
+
+
+def _rates_in(cold_utilities, config: Configuration, idx: int) -> AmbientRates:
+    completed = with_ambient_sink(cold_utilities, config, idx)
+    sink = ambient_sink(completed, idx)
+    if sink is None:
+        return AmbientRates((), (0.0, 0.0))
+    beyond = ambient_cooling(completed, idx)
+    if np.isfinite(_limit(sink, idx)):
+        costing = config.costing
+        beyond = float(costing.utility_price), float(costing.utility_emission_factor)
+    order = {
+        places[idx]: (key, utility)
+        for key, utility in cold_utilities.items()
+        if idx in (places := getattr(utility, AMBIENT_ORDER, None) or {})
+    }
+    coolers = tuple(
+        (key, _limit(u, idx), price_at(u, idx), accounted_emission_factor(u, idx))
+        for _, (key, u) in sorted(order.items())
+    )
+    return AmbientRates(coolers, beyond)
 
 
 def book_on_ambient_sink(cold_utilities, duty: float, *, period_idx: int) -> None:

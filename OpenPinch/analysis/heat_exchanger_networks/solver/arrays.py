@@ -19,9 +19,10 @@ from ...economics import compute_capital_recovery_factor
 from ...targeting.utilities import (
     _UNMET_DEMAND_ABS_TOL,
     CHILLER,
-    _outside_air_duty,
     accounted_emission_factor,
+    ambient_rates,
     is_default_utility,
+    outside_air_duty,
 )
 from ..indexing import ordered_mapping_keys
 from ..prepared_problem import PreparedProblem
@@ -372,6 +373,9 @@ def problem_to_solver_arrays(
             "segment_profile_version": SEGMENT_PROFILE_VERSION,
             "period_ids": list(period_ids),
             "period_weights": [float(weight) for weight in period_weights],
+            # What a machine's heat to outside air costs in each period
+            # ($/MWh before carbon, kg CO2/kWh).
+            "ambient_rates": ambient_rates(zone.cold_utilities, config, num_periods),
             "costing": {
                 "COSTING_HX_AREA_COEFF": costing.hx_area_coeff,
                 "COSTING_HX_AREA_EXP": costing.hx_area_exp,
@@ -1244,7 +1248,7 @@ def _default_duties(
                 if n not in indices
             )
             if side == "cold":
-                left -= _outside_air_duty(zone, target.period_idx)
+                left -= outside_air_duty(zone, target.period_idx)
             by_period.append(left if left > _UNMET_DEMAND_ABS_TOL else 0.0)
         if any(by_period):
             duties.update({sides[side][n][0]: by_period for n in indices})

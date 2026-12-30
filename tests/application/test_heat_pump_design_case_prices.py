@@ -44,14 +44,11 @@ def _options_asked(monkeypatch, problem, **case):
     return asked
 
 
-def test_the_heat_pump_is_targeted_at_the_drawn_utilities_prices(monkeypatch):
+def test_the_heat_pump_is_targeted_at_the_cases_own_prices(monkeypatch):
     asked = _options_asked(monkeypatch, levels_problem())
 
-    # HPS at 40 $/MWh and CW at 5 $/MWh against electricity at 100 $/MWh.
-    assert asked.get("COSTING_HPR_PRICE_RATIO_HEAT_TO_ELE") == pytest.approx(0.4)
-    assert asked.get("COSTING_HPR_PRICE_RATIO_COOLING_WATER_TO_ELE") == pytest.approx(
-        0.05
-    )
+    # The target bills HPS and CW itself: no price ratio stands in for them.
+    assert not [key for key in asked if "PRICE_RATIO" in key]
 
 
 def _raising_and_using_site():
@@ -116,10 +113,9 @@ def test_a_sites_utility_heat_pump_is_targeted_at_the_steam_the_site_buys(
     with pytest.raises(HPRTargetingError):
         heat_pump_design_case(_raising_and_using_site(), 1.0, placement="utility")
 
-    # MP at 40 $/MWh against electricity at 100, as the Total Site target
-    # draws it; the pooled target draws nothing, and gave LP's 0.1.
-    assert asked["COSTING_HPR_PRICE_RATIO_HEAT_TO_ELE"] == pytest.approx(0.4)
-    assert asked["COSTING_HPR_PRICE_RATIO_COOLING_WATER_TO_ELE"] == pytest.approx(0.05)
+    # The target bills the MP the site buys itself; the design's one ratio a
+    # side stood in for it.
+    assert not [key for key in asked if "PRICE_RATIO" in key]
 
 
 def test_a_sites_utility_heat_pump_is_the_one_its_target_offers():
@@ -149,7 +145,51 @@ def test_a_sites_utility_heat_pump_is_the_one_its_target_offers():
     assert case.target.hpr_cop == pytest.approx(offered.hpr_cop, rel=1e-3)
 
 
-def test_the_designs_own_electricity_price_is_the_denominator(monkeypatch):
+def test_a_designs_heat_pump_is_the_one_its_target_offers():
+    # Cooling water at 5 $/MWh takes what H1 leaves, and only the chilled
+    # utility at 60 cools H2. One average price for both paid the machine for
+    # cooling H1 as if it saved chilled water: 800 kW at 60.93 $/h, where the
+    # target finds one at 50.99.
+    from OpenPinch import PinchProblem
+
+    def row(name, supply, target, **fields):
+        return {"name": name, "t_supply": supply, "t_target": target, **fields}
+
+    def stream(name, supply, target, duty):
+        return row(name, supply, target, zone="P", heat_flow=duty, dt_cont=5.0)
+
+    def utility(name, kind, supply, target, price):
+        return row(name, supply, target, type=kind, dt_cont=2.5, price=price)
+
+    problem = PinchProblem(
+        {
+            "streams": [
+                stream("H1", 80, 60, 1000.0),
+                stream("H2", 15, 5, 600.0),
+                stream("C1", 100, 105, 800.0),
+            ],
+            "utilities": [
+                utility("HU", "Hot", 150, 149.9, 20.0),
+                utility("CW", "Cold", 20, 25, 5.0),
+                utility("CHW", "Cold", -5, -4, 60.0),
+            ],
+            "options": {},
+        },
+        project_name="Works",
+    )
+    machine = {
+        "levels": {"condensers": 1, "evaporators": 1},
+        "search": {"restarts": 0},
+    }
+    offered = problem.target.heat_pump_and_refrigeration("carnot", **machine)
+
+    case = heat_pump_design_case(problem, 1.0, **machine)
+
+    assert case.target.utility_cost == pytest.approx(offered.utility_cost, rel=1e-6)
+    assert case.target.hpr_cop == pytest.approx(offered.hpr_cop, rel=1e-6)
+
+
+def test_the_heat_pump_buys_electricity_at_the_designs_own_price(monkeypatch):
     # A design called with options prices its networks with that call's
     # costing group, which the case is given; the problem's stored one has
     # electricity at 100 $/MWh, the design's at 200.
@@ -161,22 +201,7 @@ def test_the_designs_own_electricity_price_is_the_denominator(monkeypatch):
 
     asked = _options_asked(monkeypatch, problem, costing=config.costing)
 
-    assert asked.get("COSTING_HPR_PRICE_RATIO_HEAT_TO_ELE") == pytest.approx(0.2)
-
-
-def test_a_utilitys_price_is_weighted_by_the_duty_drawn_in_each_period():
-    # Two equally weighted periods: 100 kW drawn at 10 $/MWh, none at 100.
-    # Every MWh drawn costs 10; averaging the price apart gave 55.
-    from types import SimpleNamespace
-
-    from OpenPinch.application.workflows.heat_pump_design import _drawn_price
-    from OpenPinch.domain.value import Value
-
-    steam = SimpleNamespace(
-        price=Value([10.0, 100.0], "$/MWh"), heat_flow=Value([100.0, 0.0], "kW")
-    )
-
-    assert _drawn_price([steam], weights=(0.5, 0.5)) == pytest.approx(10.0)
+    assert asked["COSTING_HPR_ELE_PRICE"] == 200.0
 
 
 def test_each_period_of_a_design_case_is_priced_at_its_own_drawn_heat(monkeypatch):
@@ -361,162 +386,10 @@ def test_a_designs_electricity_price_wins_over_the_problems_stored_one(monkeypat
     assert ratios == pytest.approx([0.05, 0.5])
 
 
-def test_a_designs_drawn_ratio_prices_carbon_on_both_sides():
-    # Carbon at 100 $/t: HU at 30 $/MWh and 0.2 kg/kWh costs 50, and
-    # electricity at 100 and 0.4 kg/kWh costs 140, so the ratio is 50/140.
-    # Base prices gave 0.3, which the target took as carbon included and
-    # priced heat at 0.3 x 140 = 42 $/MWh.
-    from OpenPinch import PinchProblem
-    from OpenPinch.application.workflows.heat_pump_design import (
-        _at_drawn_utility_prices,
-        _scaled,
-    )
-    from tests.application.heat_pump_stream_cases import basic_source
-
-    source = basic_source()
-    source["options"] = {
-        "COSTING_CARBON_PRICE": 100.0,
-        "COSTING_ELE_EMISSION_FACTOR": 0.4,
-    }
-    for utility in source["utilities"]:
-        if utility["name"] == "HU":
-            utility["emission_factor"] = 0.2
-    problem = PinchProblem(source=source, project_name="carbon")
-
-    options = _at_drawn_utility_prices(problem, _scaled(problem, 1.0), None)
-
-    assert options["COSTING_HPR_PRICE_RATIO_HEAT_TO_ELE"] == pytest.approx(50 / 140)
-
-
-def test_a_designs_drawn_cooling_carries_its_carbon_once():
-    # Carbon at 100 $/t: CU at 10 $/MWh and 0.1 kg/kWh costs 20, and
-    # electricity at 100 and 0.4 kg/kWh costs 140, so the target prices its
-    # cooling at 20/140. The cooling ratio is one of prices before carbon,
-    # which the target prices at the cooling water factor.
-    from copy import deepcopy
-
-    from OpenPinch import PinchProblem
-    from OpenPinch.analysis.heat_pumps.common.preprocessing import (
-        _configured_fields,
-    )
-    from OpenPinch.application.workflows.heat_pump_design import (
-        _at_drawn_utility_prices,
-        _scaled,
-    )
-    from tests.application.heat_pump_stream_cases import basic_source
-
-    source = basic_source()
-    source["options"] = {
-        "COSTING_CARBON_PRICE": 100.0,
-        "COSTING_ELE_EMISSION_FACTOR": 0.4,
-    }
-    for utility in source["utilities"]:
-        if utility["name"] == "CU":
-            utility["emission_factor"] = 0.1
-    problem = PinchProblem(source=source, project_name="carbon")
-    config = deepcopy(problem._require_prepared_root_zone().config)
-
-    config.update_values(
-        **_at_drawn_utility_prices(problem, _scaled(problem, 1.0), None)
-    )
-
-    assert _configured_fields(config, T_min=0.0)[
-        "cooling_water_to_power_ratio"
-    ] == pytest.approx(20 / 140)
-
-
-def test_a_cooling_credit_keeps_its_effective_price_with_carbon():
-    # Carbon at 100 $/t: CU at -5 $/MWh and 0.1 kg/kWh costs 5, against
-    # electricity at 100. Its price before carbon (-5) cannot be a ratio, so
-    # flooring it at 0 and adding 10 of carbon back priced it at 10.
-    from copy import deepcopy
-
-    from OpenPinch import PinchProblem
-    from OpenPinch.analysis.heat_pumps.common.preprocessing import (
-        _configured_fields,
-    )
-    from OpenPinch.application.workflows.heat_pump_design import (
-        _at_drawn_utility_prices,
-        _scaled,
-    )
-    from tests.application.heat_pump_stream_cases import basic_source
-
-    source = basic_source()
-    source["options"] = {"COSTING_CARBON_PRICE": 100.0}
-    for utility in source["utilities"]:
-        if utility["name"] == "CU":
-            utility["price"] = {"value": -5.0, "unit": "$/MWh"}
-            utility["emission_factor"] = 0.1
-    problem = PinchProblem(source=source, project_name="credit")
-    config = deepcopy(problem._require_prepared_root_zone().config)
-
-    config.update_values(
-        **_at_drawn_utility_prices(problem, _scaled(problem, 1.0), None)
-    )
-
-    assert _configured_fields(config, T_min=0.0)[
-        "cooling_water_to_power_ratio"
-    ] == pytest.approx(5 / 100)
-
-
-def test_free_electricity_with_carbon_leaves_the_cooling_ratio_unset():
-    # Electricity at 0 $/MWh with carbon on it: the cooling ratio, one of
-    # prices before carbon, has nothing to be a ratio of, so it is left as
-    # configured rather than divided by zero.
-    from OpenPinch import PinchProblem
-    from OpenPinch.application.workflows.heat_pump_design import (
-        _at_drawn_utility_prices,
-        _scaled,
-    )
-    from tests.application.heat_pump_stream_cases import basic_source
-
-    source = basic_source()
-    source["options"] = {
-        "COSTING_CARBON_PRICE": 100.0,
-        "COSTING_ELE_EMISSION_FACTOR": 0.4,
-        "COSTING_HPR_ELE_PRICE": 0.0,
-    }
-    problem = PinchProblem(source=source, project_name="carbon")
-
-    options = _at_drawn_utility_prices(problem, _scaled(problem, 1.0), None)
-
-    assert "COSTING_HPR_PRICE_RATIO_COOLING_WATER_TO_ELE" not in options
-
-
-def test_a_drawn_utility_is_priced_at_the_factor_it_is_accounted_at():
-    # CW2 at 5 $/MWh and 0.3 kg/kWh rejects through the ambient sink, so it
-    # is accounted at the sink's factor: 0 in the first period and 0.2 in
-    # the second. 100 kW drawn in each equally weighted period at 100 $/t:
-    # 5 + 100 x (0 + 0.2) / 2 = 15 $/MWh, not 5 + 30 at its own factor.
-    from types import SimpleNamespace
-
-    from OpenPinch.analysis.targeting.utilities import ACCOUNTED_EMISSION_FACTOR
-    from OpenPinch.application.workflows.heat_pump_design import (
-        _drawn_in_each_period,
-        _drawn_price,
-    )
-    from OpenPinch.domain.value import Value
-
-    utility = SimpleNamespace(
-        name="CW2",
-        price=Value([5.0, 5.0], "$/MWh"),
-        heat_flow=Value([100.0, 100.0], "kW"),
-        emission_factor=0.3,
-    )
-    setattr(utility, ACCOUNTED_EMISSION_FACTOR, (0.0, 0.2))
-    targets = [SimpleNamespace(cold_utilities=[utility])] * 2
-
-    drawn = _drawn_in_each_period(targets, "cold")
-
-    assert _drawn_price(drawn, weights=(0.5, 0.5), carbon_price=100.0) == (
-        pytest.approx(15.0)
-    )
-
-
-def test_a_utility_credit_is_a_ratio_of_nothing(monkeypatch):
+def test_a_utility_credit_does_not_stop_a_design(monkeypatch):
     # A cold utility with a negative price (a credit, such as exported
     # steam) gave a negative ratio, which the configuration refuses: the
-    # design raised. The heat pump's cooling is then worth nothing to it.
+    # design raised. The target bills the credit itself.
     problem = levels_problem()
     source = problem.to_problem_json()
     for utility in source["utilities"]:
@@ -526,7 +399,7 @@ def test_a_utility_credit_is_a_ratio_of_nothing(monkeypatch):
 
     asked = _options_asked(monkeypatch, credited)
 
-    assert asked.get("COSTING_HPR_PRICE_RATIO_COOLING_WATER_TO_ELE") == 0.0
+    assert not [key for key in asked if "PRICE_RATIO" in key]
 
 
 def test_a_price_ratio_the_user_sets_is_kept(monkeypatch):
@@ -537,6 +410,3 @@ def test_a_price_ratio_the_user_sets_is_kept(monkeypatch):
     )
 
     assert asked["COSTING_HPR_PRICE_RATIO_HEAT_TO_ELE"] == 0.7
-    assert asked.get("COSTING_HPR_PRICE_RATIO_COOLING_WATER_TO_ELE") == pytest.approx(
-        0.05
-    )

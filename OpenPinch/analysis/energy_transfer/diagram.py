@@ -55,6 +55,8 @@ def compute_energy_transfer_target(
             "degree_of_int": base_target.degree_of_int,
             "utility_cost": base_target.utility_cost,
             "machine_electricity_cost": base_target.machine_electricity_cost,
+            "rejected_heat_cost": base_target.rejected_heat_cost,
+            "rejected_heat_emissions": base_target.rejected_heat_emissions,
             "process_component_work_target": base_target.process_component_work_target,
             "utility_emissions": base_target.utility_emissions,
             "hot_pinch": base_target.hot_pinch,

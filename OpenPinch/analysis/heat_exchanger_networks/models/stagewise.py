@@ -203,6 +203,11 @@ class StageWiseModel(BaseHeatExchangerNetworkModel):
 
         return _objectives.set_obj(self)
 
+    def settle_solution(self) -> None:
+        """Put each stream's stage boundaries where its duties leave it."""
+
+        return _postprocess.settle_boundaries(self)
+
     def get_post_process(self) -> None:
         """Extract source post-process arrays after a successful solve."""
 

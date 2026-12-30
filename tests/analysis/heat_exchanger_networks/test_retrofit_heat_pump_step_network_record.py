@@ -23,4 +23,7 @@ from tests.analysis.heat_exchanger_networks.heat_pump_levels_case import (
 def test_the_designs_network_holds_the_heat_pump():
     run = heat_pump_search(electricity_cost=20_000.0)
 
-    assert run.result.frontier[0].network.heat_pumps == (run.record,)
+    (machine,) = run.result.frontier[0].network.heat_pumps
+    # The network adds what the exchangers on the machine's streams cost.
+    assert machine.exchanger_capital_cost > 0.0
+    assert machine.model_copy(update={"exchanger_capital_cost": 0.0}) == run.record

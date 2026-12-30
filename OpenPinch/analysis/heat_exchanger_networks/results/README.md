@@ -13,7 +13,7 @@ Turns executed task outcomes into the canonical synthesis result, resolves seed 
 - `run_record(outcomes)` (`record.py`): the enclosing run's record, or a record of the admissible `outcomes` outside a run.
 - When no outcome succeeds, the `WorkflowContractError` names the `HENS_SOLVER_OPTIONS_*` limits to raise only when some outcome stopped at a termination in `LIMIT_TERMINATION_CONDITIONS` [assembly.py:_accepted_outcome].
 - `demote_infeasible_outcomes` (`assembly.py`): marks solver successes that fail `verify_network_feasibility`, or that carry `diagnostics["unconverged_termination"]`, as failed. A fixed-structure outcome (`task.settings["fixed_structure"]`) that carries it is kept: it was verified where it was solved, and the duty optimisation service warns.
-- `resolve_seed_networks` (`seeds.py`): returns explicit seed networks, or the cached design's selected network followed by its other ranked topologies, up to a limit.
+- `resolve_seed_networks` (`seeds.py`): returns explicit seed networks, or the cached design's selected network followed by its other ranked topologies, up to a limit, each without what a heat pump design ranked it on (`without_heat_pump_ranking`): a seed ranks on its cost beside what it evolves into.
 - `ranked_networks` (`selection.py`): unique ranked outcomes of a result.
 - `network_for_rank` (`selection.py`): network at a one-based rank, without mutation.
 - `select_network` (`selection.py`): writes the chosen outcome into the result.
@@ -40,7 +40,7 @@ Turns executed task outcomes into the canonical synthesis result, resolves seed 
 - `admit` and `running` mutate the installed records; `admit` runs each destination's `finalise`, which may solve (fit and rate a network) [record.py:admit].
 - `select_network` mutates its `result` argument (network, task id, solver status, method, stage count, objective values) [selection.py:select_network].
 - `ranking` is imported inside the function rather than at module level [assembly.py:_accepted_outcome, selection.py:ranked_networks].
-- Only demoted outcomes and the accepted network are copied; feasible outcomes, ranked outcomes and seed networks are returned as stored; no IO. [seeds.py:resolve_seed_networks] [selection.py:network_for_rank]
+- Only demoted outcomes and the accepted network are copied; feasible outcomes and ranked outcomes are returned as stored, seed networks as copies that share their exchangers; no IO. [seeds.py:resolve_seed_networks] [selection.py:network_for_rank]
 
 ## Verification
 - Run: `uv run --no-sync pytest tests/analysis/heat_exchanger_networks/test_reporting.py tests/analysis/heat_exchanger_networks/test_hen_audit.py tests/analysis/heat_exchanger_networks/test_network_record.py`

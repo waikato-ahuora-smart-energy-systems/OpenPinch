@@ -1546,8 +1546,10 @@ class InternalHeatExchangerNetworkProblem:
             for new_k, old_k in enumerate(reduced_boundaries):
                 _assign(f_case.T_h[i][new_k], _value(case.T_h[i][old_k]))
 
+        # The last is the cold stream's inlet, which holds its supply: the
+        # boundary after a removed end stage that carried duty is warmer.
         for j in range(case.J):
-            for new_k, old_k in enumerate(reduced_boundaries):
+            for new_k, old_k in enumerate(reduced_boundaries[:-1]):
                 _assign(f_case.T_c[j][new_k], _value(case.T_c[j][old_k]))
 
         for duties, flags, source, in_use in (
@@ -1906,7 +1908,11 @@ def _cleanup_model(model: Any) -> None:
 
 
 def _assign(variable: Any, value: float) -> None:
-    _set_value(None, variable, value)
+    """Start ``variable`` at ``value``. The slot of a match that is not
+    allowed is a plain number, which it keeps: the solver may have left an
+    unused match's approach anywhere."""
+    if variable.__class__ is not float:
+        _set_value(None, variable, value)
 
 
 def _assign_binary(variable: Any, value: float) -> None:

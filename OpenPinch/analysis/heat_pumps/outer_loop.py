@@ -45,11 +45,13 @@ class OuterLoopSettings:
 
 @dataclass(frozen=True)
 class FixedSolve:
-    """A network solved with the machine's streams fixed, and its annual
-    cost with the machine's."""
+    """A network solved with the machine's streams fixed, its annual cost with
+    the machine's, and whether the machine is over the capital budget there
+    (``over_budget``), so a design would leave it out."""
 
     network: Any
     cost: float
+    over_budget: bool = False
 
 
 @dataclass(frozen=True)
@@ -85,6 +87,11 @@ def run_outer_loop(
     a row ending the loop; ``solve_fixed(point, performance)``
     returns the ``FixedSolve`` there, or ``None`` when there is no network
     around the streams there.
+
+    While the best network is over the capital budget
+    (``FixedSolve.over_budget``) failures do not end the loop, and a try that
+    fails or costs more is followed by one at the same temperatures, the
+    machine's size alone free.
     """
     best = today
     # The point the best network was checked at, which the outcome returns;
@@ -94,6 +101,9 @@ def run_outer_loop(
     temperature_range, size_range = settings.temperature_range, settings.size_range
     converged, passes, dropped, failed_free = False, 0, False, False
     reason = None
+    # Whether the next pass holds the machine's temperatures and moves its
+    # size alone.
+    held = False
     starting_size = _size(point)
     while passes < settings.passes:
         passes += 1
@@ -108,14 +118,19 @@ def run_outer_loop(
             # no step can be taken from here.
             reason = str(error)
             break
-        moved = solve_free(point, performance, model, temperature_range, size_range)
+        size_alone, held = held, False
+        reach = 0.0 if size_alone else temperature_range
+        moved = solve_free(point, performance, model, reach, size_range)
         if moved is None:
-            if failed_free:
+            if failed_free and not best.over_budget:
                 break
             # An Ipopt free solve can fail where a smaller step solves (user
             # 2026-12-23): tried once more at half the range; a second
-            # failure in a row ends the loop.
+            # failure in a row ends the loop. A machine over the budget has to
+            # shrink or be left out, so its loop goes on, and every other try
+            # moves its size alone.
             failed_free = True
+            held = best.over_budget and not size_alone
             temperature_range, size_range = temperature_range / 2.0, size_range / 2.0
             continue
         failed_free = False
@@ -151,8 +166,9 @@ def run_outer_loop(
             point = moved
         else:
             # The local model led the network astray: a smaller step from
-            # the same point.
+            # the same point, over the budget at the same temperatures.
             temperature_range, size_range = temperature_range / 2.0, size_range / 2.0
+            held = best.over_budget and not size_alone
     return OuterLoopOutcome(
         point=best_point,
         network=best.network,

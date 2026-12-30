@@ -8,7 +8,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import numpy as np
 
 from ....analysis.targeting.cascade import net_heat_cascade
-from ....analysis.targeting.utilities import mark_outside_air
+from ....analysis.targeting.utilities import mark_outside_air, outside_air_duty
 from ....contracts.input import StreamSchema, UtilitySchema, ZoneTreeSchema
 from ....contracts.units import (
     filled_input_value,
@@ -154,7 +154,7 @@ def _build_process_stream_collection(
             zone=zone,
         )
         machine = stream_schema.heat_pump
-        if machine is not None and machine.role == "ambient_source":
+        if machine is not None and machine.role in ("ambient_source", "ambient_sink"):
             mark_outside_air(stream_obj)
         stream_key = _build_process_stream_key(
             zone_path=zone.address,
@@ -378,14 +378,16 @@ def _largest_dt_cont_multiplier(zone: Zone) -> float:
 
 def _cooling_need(zone: Zone, period_idx: int) -> float:
     """The cooling (kW) the processes of ``zone`` need in a period, each on
-    its own at its heat recovery: no target of the case needs more, before
+    its own at its heat recovery, and the heat that the machines on its
+    streams reject to outside air: no target of the case needs more, before
     the work of any machine is added."""
     if zone.subzones and zone.type != ZoneType.P.value:
         return sum(_cooling_need(sub, period_idx) for sub in zone.subzones.values())
     _, net_heat = net_heat_cascade(
         zone.hot_streams, zone.cold_streams, period_idx=period_idx
     )
-    return float(net_heat[-1]) if net_heat.size else 0.0
+    need = float(net_heat[-1]) if net_heat.size else 0.0
+    return need + outside_air_duty(zone, period_idx, "cold")
 
 
 def _find_extreme_process_temperatures(

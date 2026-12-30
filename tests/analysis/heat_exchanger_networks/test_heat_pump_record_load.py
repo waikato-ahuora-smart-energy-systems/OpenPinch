@@ -75,3 +75,17 @@ def test_the_record_holds_the_share_the_target_achieved_not_the_one_it_selected(
     )
 
     assert record.load_fraction == pytest.approx(0.36)
+
+
+def test_the_record_holds_the_load_asked_for_beside_the_one_it_serves():
+    # The largest of any period, as its duties are; a refrigerator's load is
+    # its cooling.
+    record = heat_pump_record(
+        _target(hpr_details=SimpleNamespace(asked_loads=[90.0, 200.0])),
+        machine="CH",
+        costing=COSTING,
+        cost_per_kw=0.0,
+        refrigeration=True,
+    )
+
+    assert (record.asked_load, record.load) == (200.0, pytest.approx(123.1))

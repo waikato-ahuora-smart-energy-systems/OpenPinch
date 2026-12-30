@@ -866,7 +866,8 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
             "Require a vapour compression heat pump to serve its whole targeted "
             "heating duty regardless of economics, as a refrigerator must serve "
             "its cooling: heating it leaves unserved is penalised, and a final "
-            "design still short of it is not a target."
+            "design still short of it is not a target. It holds the target only: "
+            "a network starts from that load and may change it."
         ),
     ),
     "HPR_OBJECTIVE": FieldText(
@@ -882,7 +883,10 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
             "asks. \"payback\": simple payback in years, the heat pump's "
             "installed capital over its annual saving on the operating cost "
             "with no heat pump, with the whole target served; a design that "
-            "saves nothing is not a target. \"auto\" (the default) is each "
+            "saves nothing is not a target. Networks with a heat pump, "
+            "designed or retrofitted, are chosen on it too: under "
+            "\"operating_cost\" on the plant's operating cost a year ($/y). "
+            "\"auto\" (the default) is each "
             "cycle family's own: total "
             "annualised cost for vapour compression, operating cost for Carnot "
             "and Brayton."
@@ -893,8 +897,10 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
         (
             "The most installed capital a heat pump may have, whatever "
             "HPR_OBJECTIVE ranks the designs: capital over it is penalised, "
-            "and a final design over it is not a target. Only the heat pump's "
-            "own capital counts. Empty for no limit."
+            "and a final design over it is not a target. The heat pump's own "
+            "capital counts, its condensers and evaporators in it: in a heat "
+            "exchanger network, the exchangers on its streams. Empty for no "
+            "limit."
         ),
     ),
     "HPR_U_TWO_PHASE": FieldText(

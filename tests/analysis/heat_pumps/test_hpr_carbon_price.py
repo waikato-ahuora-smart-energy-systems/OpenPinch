@@ -52,29 +52,6 @@ def test_cooling_water_is_priced_with_its_carbon_against_electricity():
     assert args.cooling_water_to_power_ratio == pytest.approx(7.5 / 120.0)
 
 
-def test_the_drawn_hot_utility_price_carries_each_utilitys_carbon():
-    # 100 $/MWh + 50 x 0.2 and 80 $/MWh with no factor, 50 kW each.
-    from types import SimpleNamespace
-
-    from OpenPinch.analysis.heat_pumps.common.prices import drawn_price
-    from OpenPinch.domain.value import Value
-
-    utilities = [
-        SimpleNamespace(
-            price=Value(100.0, "$/MWh"),
-            heat_flow=Value(50.0, "kW"),
-            emission_factor=0.2,
-        ),
-        SimpleNamespace(
-            price=Value(80.0, "$/MWh"),
-            heat_flow=Value(50.0, "kW"),
-            emission_factor=0.0,
-        ),
-    ]
-
-    assert drawn_price(utilities, carbon_price=50.0) == pytest.approx(95.0)
-
-
 def test_a_target_prices_the_heat_it_displaces_with_its_carbon(monkeypatch):
     # The case's hot utility at 0.2 kg/kWh and 50 $/t: its heat costs 10
     # $/MWh more, 0.1 of electricity's 100 $/MWh.

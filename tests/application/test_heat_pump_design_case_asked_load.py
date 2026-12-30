@@ -61,3 +61,5 @@ def test_a_records_asked_fraction_is_kept_beside_the_one_achieved():
     )
 
     assert run.record.asked_load_fraction == 0.4
+    # 0.4 of the 750 kW of hot utility.
+    assert run.record.asked_load == pytest.approx(300.0)

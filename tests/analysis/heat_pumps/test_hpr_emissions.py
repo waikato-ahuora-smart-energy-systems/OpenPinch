@@ -2,66 +2,9 @@
 
 from __future__ import annotations
 
-from types import SimpleNamespace
-
 import pytest
 
 from OpenPinch.domain.value import Value
-
-
-def test_the_hot_utilitys_emission_factor_is_weighted_by_its_duty():
-    # 30 kW at 0.2 kg/kWh and 10 kW at 0: 0.15 kg/kWh drawn.
-    from OpenPinch.analysis.heat_pumps.common.prices import drawn_emission_factor
-
-    utilities = [
-        SimpleNamespace(
-            price=Value(100.0, "$/MWh"),
-            heat_flow=Value(30.0, "kW"),
-            emission_factor=0.2,
-        ),
-        SimpleNamespace(
-            price=Value(80.0, "$/MWh"),
-            heat_flow=Value(10.0, "kW"),
-            emission_factor=0.0,
-        ),
-    ]
-
-    assert drawn_emission_factor(utilities) == pytest.approx(0.15)
-
-
-def test_a_periods_emission_factor_counts_for_its_share_of_the_year():
-    # The same 100 kW at 0.10 kg/kWh for 90 % of the year and at 0.30 for
-    # 10 %: 0.12 kg/kWh drawn, where equal periods give 0.20.
-    from OpenPinch.analysis.heat_pumps.common.prices import drawn_emission_factor
-
-    steam = SimpleNamespace(
-        price=Value(30.0, "$/MWh"),
-        heat_flow=Value([100.0, 100.0], "kW"),
-        emission_factor=(0.10, 0.30),
-    )
-
-    assert drawn_emission_factor([steam], weights=(0.9, 0.1)) == pytest.approx(0.12)
-
-
-def test_with_no_duty_drawn_the_factor_is_the_drawn_prices_fallbacks():
-    # 5 $/MWh in both periods at 0.2 and then 0 kg/kWh, carbon at 100 $/t:
-    # the drawn price falls back to the second period's 5 $/MWh (the first
-    # costs 25), so the factor is that period's 0, not the first period's.
-    from OpenPinch.analysis.heat_pumps.common.prices import (
-        drawn_emission_factor,
-        drawn_price,
-    )
-
-    utilities = [
-        SimpleNamespace(
-            price=Value([5.0, 5.0], "$/MWh"),
-            heat_flow=Value([0.0, 0.0], "kW"),
-            emission_factor=(0.2, 0.0),
-        )
-    ]
-
-    assert drawn_price(utilities, carbon_price=100.0) == pytest.approx(5.0)
-    assert drawn_emission_factor(utilities, carbon_price=100.0) == pytest.approx(0.0)
 
 
 def test_a_vapour_result_reports_its_emissions_in_tonnes_a_year():

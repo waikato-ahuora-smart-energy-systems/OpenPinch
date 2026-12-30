@@ -66,9 +66,12 @@ def _assign_value(variable: Any, value: Any) -> None:
 
 
 def _check_constant(constant: float, value: Any) -> None:
-    """A disallowed match's slot is a plain number: it can only keep it."""
+    """A disallowed match's slot is a plain number: it can only keep it, but
+    for the rounding of the model the value comes from."""
 
-    if value is not None and float(value) != constant:
+    if value is None:
+        return
+    if not abs(float(value) - constant) <= 1e-9 * abs(constant):
         raise ValueError(
             f"Cannot set a disallowed match's constant {constant!r} to {value!r}."
         )

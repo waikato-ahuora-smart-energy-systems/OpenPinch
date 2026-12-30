@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import warnings
+from contextlib import nullcontext
 from dataclasses import replace
 from types import SimpleNamespace
 
@@ -13,7 +14,10 @@ from ...analysis.heat_exchanger_networks.retrofit.heat_pump_targets import (
     as_piped_heat_pump,
     as_piped_heater_load,
 )
-from ...analysis.heat_exchanger_networks.retrofit.search import run_retrofit_search
+from ...analysis.heat_exchanger_networks.retrofit.search import (
+    HeatPumpOverBudgetError,
+    run_retrofit_search,
+)
 from ...analysis.heat_exchanger_networks.solver.arrays import annual_cost_scales
 from ...contracts.synthesis.retrofit import HeatExchangerNetworkRetrofitResult
 from ...domain.enums import StreamType
@@ -68,6 +72,7 @@ def heat_pump_machine(
     cop = float(solved.cop_h)
     internal = tuple(getattr(solved, "hpr_machine_internal_capital_costs", None) or ())
     outputs = getattr(solved, "period_outputs", None)
+    periods: dict[str, tuple] = {}
     if period_weights and outputs:
         # A shared design: sized for the period it delivers most in, each
         # period's work drawn for its share of the year. A period the
@@ -79,6 +84,14 @@ def heat_pump_machine(
             float(period_weights[p]) / total * float(o["w_net"])
             for p, o in running.items()
         )
+        periods = {
+            "period_ids": tuple(period_weights),
+            "work_by_period": tuple(
+                float(running[p]["w_net"]) if p in running else 0.0
+                for p in period_weights
+            ),
+            "duty_by_period": tuple(delivered.get(p, 0.0) for p in period_weights),
+        }
         heat = sum(float(period_weights[p]) / total * q for p, q in delivered.items())
         cop = heat / work if work else cop
         capacity = max(delivered.values(), default=0.0)
@@ -120,6 +133,8 @@ def heat_pump_machine(
         ),
         capital_cost=capital,
         annual_capital_cost=capital * capital_scale,
+        asked_load=max(getattr(solved, "asked_loads", None) or (), default=None),
+        **periods,
     )
 
 
@@ -341,29 +356,35 @@ def heat_pump_step(
 
 
 def retrofit_objective(objective: str, design) -> float:
-    """A heat pump retrofit design's value on ``objective`` (adoption row
-    5): under "payback" its own payback, its capital over its savings
-    against the existing network (infinite where it saves nothing); under
-    "operating_cost" its utility cost (the machine's electricity included)
-    over its heat pumps' condenser duty; under "least_work" their work over
-    that duty."""
+    """A retrofit design's value on ``objective`` (adoption row 5): under
+    "payback" its own payback, its capital over its savings against the
+    existing network (infinite where it saves nothing); under
+    "operating_cost" its utility cost a year (a heat pump's electricity
+    included; user 2026-12-27); under "least_work" its heat pumps' work over
+    their condenser duty."""
     if objective == "payback":
         years = design.payback_years
         return float("inf") if years is None else float(years)
+    if objective == "operating_cost":
+        return float(design.utility_cost)
     machines = design.network.heat_pumps
     duty = sum(float(machine.condenser_duty) for machine in machines)
-    if objective == "least_work":
-        return sum(float(machine.work) for machine in machines) / duty
-    return float(design.utility_cost) / duty
+    return sum(float(machine.work) for machine in machines) / duty
+
+
+# HPR_OBJECTIVE values that keep another design at a step than the best net
+# annual benefit.
+_HEAT_PUMP_OBJECTIVES = frozenset({"payback", "operating_cost", "least_work"})
 
 
 def _best(designs, objective: str):
     """The design one number of steps keeps: under "payback" the one that
     pays back soonest (a design that saves nothing never does); under
-    "operating_cost" and "least_work", which a design without a heat pump
-    has no value on, the heat pump design best on it among those that cost
-    less to run than every design without one (row 3's rule, asked
-    2026-12-15); otherwise, or with none, the best net annual benefit.
+    "operating_cost" the one that costs least to run; under "least_work",
+    which a design without a heat pump has no value on, the heat pump design
+    best on it among those that cost less to run than every design without
+    one (row 3's rule, asked 2026-12-15); otherwise, or with none, the best
+    net annual benefit.
     Scores alike to nine significant digits tie, as in the ranking of
     designs (``outcome_ranking_key``): the better net annual benefit wins."""
 
@@ -371,9 +392,9 @@ def _best(designs, objective: str):
         value = retrofit_objective(objective, design)
         return float(f"{value:.9g}"), -design.net_annual_benefit
 
-    if objective == "payback":
+    if objective in ("payback", "operating_cost"):
         return min(designs, key=score)
-    if objective in ("operating_cost", "least_work"):
+    if objective == "least_work":
         plain = [d for d in designs if not d.network.heat_pumps]
         cheapest = min((float(d.utility_cost) for d in plain), default=float("inf"))
         saving = [
@@ -392,9 +413,10 @@ def joined(base, *sized, objective: str = "auto") -> HeatExchangerNetworkRetrofi
 
     A heat pump step is its search's first step, so that search's design
     after ``n`` further steps stands at step ``n + 1``. Each number of
-    steps keeps the design with the best net annual benefit; the
-    candidates of all are counted and their failed solves added step by
-    step.
+    steps keeps the design best on ``objective`` (``_best``) and, under an
+    objective other than cost, the base search's own design after it where
+    that is another; the candidates of all are counted and their failed
+    solves added step by step.
     """
 
     results = ((base, 0), *((result, 1) for result in sized))
@@ -406,7 +428,14 @@ def joined(base, *sized, objective: str = "auto") -> HeatExchangerNetworkRetrofi
             for result, offset in results
             if step - offset < len(result.frontier)
         ]
-        frontier.append(_best(designs, objective))
+        kept = _best(designs, objective)
+        frontier.append(kept.model_copy(update={"steps": step}))
+        if objective in _HEAT_PUMP_OBJECTIVES and step < len(base.frontier):
+            # The objective may keep a design that loses money where the
+            # search without the heat pump found one that does not.
+            plain = base.frontier[step]
+            if plain is not kept:
+                frontier.append(plain.model_copy(update={"steps": step}))
     # A search that ran out of candidates also counts the failures of the
     # last depth it tried, which gave no design: its failed solves can run
     # one step past its frontier.
@@ -417,10 +446,39 @@ def joined(base, *sized, objective: str = "auto") -> HeatExchangerNetworkRetrofi
         for index, count in enumerate(result.failed_solves):
             failed[index + offset] += int(count)
     return HeatExchangerNetworkRetrofitResult(
+        objective=objective,
         frontier=mark_dominated(frontier),
         evaluated_designs=sum(result.evaluated_designs for result, _ in results),
         failed_solves=tuple(failed),
     )
+
+
+# The share of its budget a heat pump over it is targeted within again, as a
+# free heat pump over its budget is shrunk towards.
+_BUDGET_AIM = 0.98
+
+
+def _target_within(problem, budget: float | None):
+    """``problem``'s heat pump targets held to a capital ``budget`` of their
+    own, or to the problem's with ``None``."""
+    if budget is None:
+        return nullcontext()
+    return temporary_zone_configuration(
+        problem._require_prepared_root_zone(), {"HPR_CAPITAL_BUDGET": budget}
+    )
+
+
+def _lower_budget(
+    solved, capital_budget: float, over: HeatPumpOverBudgetError
+) -> float:
+    """What the target ``solved`` is held to so that its machine, ``over`` the
+    ``capital_budget`` with the exchangers the retrofit gives it, comes within
+    it. A target spends up to the budget by its own estimate of them, whatever
+    its load, so a smaller load alone would cost about as much."""
+    budget = float(capital_budget)
+    estimated = getattr(solved, "hpr_capital_cost", None)
+    spent = budget if estimated is None else float(estimated.to("$").value)
+    return _BUDGET_AIM * min(spent, budget) * budget / over.installed_capital_cost
 
 
 def retrofit_with_heat_pump(
@@ -465,37 +523,38 @@ def retrofit_with_heat_pump(
         for held in getattr(existing, "heat_pumps", ())
         for record in held.streams
     )
-    for size in sizes:
+    # A size over the budget is followed by the same one targeted within a lower
+    # budget, once; where that is searched, the size is not left out.
+    tried = [(size, None) for size in sizes]
+    left_out = {}
+    for size, target_budget in tried:
         # A target with no machine (none the cycle can model pays), a case
         # that refuses the streams (process components, several process
         # zones) or a network that cannot serve them is a heat pump this
         # retrofit cannot use, not a failed retrofit.
         try:
-            step, solved = heat_pump_step(
-                problem,
-                base.frontier[0],
-                settings,
-                limits=limits,
-                machine=machine,
-                load_fraction=size,
-                taken=taken,
-            )
+            with _target_within(problem, target_budget):
+                step, solved = heat_pump_step(
+                    problem,
+                    base.frontier[0],
+                    settings,
+                    limits=limits,
+                    machine=machine,
+                    load_fraction=size,
+                    taken=taken,
+                )
             if step is None:
                 continue
             if capital_budget is not None and float(step.record.capital_cost) > float(
                 capital_budget
             ):
                 # Over HPR_CAPITAL_BUDGET (adoption row 5): not searched.
-                label = "" if size is None else f" at size {size:g}"
-                warnings.warn(
-                    f"the heat pump step{label} costs "
-                    f"{float(step.record.capital_cost):,.0f} $, over the capital "
-                    f"budget of {float(capital_budget):,.0f} $ "
-                    "(HPR_CAPITAL_BUDGET); it was left out of the retrofit.",
-                    UserWarning,
-                    stacklevel=2,
+                raise HeatPumpOverBudgetError(
+                    f"it costs {float(step.record.capital_cost):,.0f} $, over the "
+                    f"capital budget of {float(capital_budget):,.0f} $ "
+                    "(HPR_CAPITAL_BUDGET).",
+                    float(step.record.capital_cost),
                 )
-                continue
             derived = heat_pump_case(
                 problem,
                 solved,
@@ -516,6 +575,9 @@ def retrofit_with_heat_pump(
             }
             step = replace(
                 step,
+                capital_budget=(
+                    None if capital_budget is None else float(capital_budget)
+                ),
                 record=step.record.model_copy(
                     update={
                         "streams": tuple(
@@ -538,11 +600,19 @@ def retrofit_with_heat_pump(
                         heat_pump=step,
                     )
                 )
+            left_out.pop(size, None)
         except ValueError as error:
             label = "" if size is None else f" at size {size:g}"
-            warnings.warn(
-                f"the heat pump step{label} was left out of the retrofit: {error}",
-                UserWarning,
-                stacklevel=2,
+            hint = ""
+            if isinstance(error, HeatPumpOverBudgetError):
+                hint = " A smaller size in heat_pump_sizes may fit."
+                if target_budget is None:
+                    tried.append((size, _lower_budget(solved, capital_budget, error)))
+            left_out.setdefault(size, []).append(
+                f"the heat pump step{label} was left out of the retrofit: {error}{hint}"
             )
-    return joined(base, *sized, objective=objective) if sized else base
+    for reason in (text for texts in left_out.values() for text in texts):
+        warnings.warn(reason, UserWarning, stacklevel=2)
+    if not sized and objective not in _HEAT_PUMP_OBJECTIVES:
+        return base
+    return joined(base, *sized, objective=objective)

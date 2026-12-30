@@ -11,7 +11,10 @@ from OpenPinch.analysis.heat_exchanger_networks.reporting import exports
 from OpenPinch.analysis.heat_exchanger_networks.reporting.emissions import (
     NetworkEmissions,
 )
-from OpenPinch.domain.heat_exchanger_network import HeatExchangerNetwork
+from OpenPinch.domain.heat_exchanger_network import (
+    HeatExchangerNetwork,
+    NetworkHeatPump,
+)
 
 # Each utility's factor (kg/kWh), and 1000 h a year: 150 kW of LPS heating
 # at 0.2 kg/kWh emits 30 t/y.
@@ -29,6 +32,28 @@ def _network() -> HeatExchangerNetwork:
     return structure.model_copy(
         update={"exchangers": (heater.model_copy(update={"period_states": (state,)}),)}
     )
+
+
+def test_the_heat_a_refrigerator_rejects_to_air_emits_at_its_factor():
+    # 100 kW to air at 0.05 kg/kWh over 1,000 h is 5 t/y beside the 30 t/y
+    # of steam; it was counted nowhere (review 2026-12-25, V-04).
+    machine = NetworkHeatPump(
+        machine="R1",
+        cycle="carnot",
+        condenser_duty=100.0,
+        evaporator_duty=80.0,
+        work=20.0,
+        cop=4.0,
+        electricity_cost=0.0,
+        capital_cost=0.0,
+        annual_capital_cost=0.0,
+        rejected_heat=100.0,
+        rejected_heat_emission_factor=0.05,
+    )
+
+    network = _network().model_copy(update={"heat_pumps": (machine,)})
+
+    assert _EMISSIONS.of(network) == pytest.approx(35.0)
 
 
 def test_a_zones_network_emissions_take_its_utilities_factors_and_hours():

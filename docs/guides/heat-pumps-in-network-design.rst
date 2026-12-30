@@ -199,11 +199,11 @@ multiplier, because a
 design at 0.75 sees every stream at 0.75 of its contribution and a heat
 pump targeted at 1.0 would sit at the wrong levels there.
 
-The target is priced as the networks are ranked: heat and cooling at the
-utilities the direct integration target draws (the Total Site target, for a
-heat pump on a site's utilities), weighted by their duties, over
-``COSTING_HPR_ELE_PRICE``. These are one price a side; a heat pump target
-bills each level at its own (:doc:`heat-pump-workflows`).
+The target is the one the same call on ``problem.target`` finds: it bills
+the heat and cooling left at each level's own price
+(:doc:`heat-pump-workflows`), as the networks are ranked, on a process or a
+site and in each period. Only the electricity is the design's own, where its
+``options`` set ``COSTING_HPR_ELE_PRICE`` or ``COSTING_ELE_EMISSION_FACTOR``.
 A heat pump that cannot
 beat the steam it saves at the steam's own price is not designed at all.
 To size it on other prices, set ``COSTING_HPR_PRICE_RATIO_HEAT_TO_ELE``
@@ -226,10 +226,19 @@ electricity cost, compressor capital) and its total annual cost is
 
    utility cost + exchanger capital
      + work x COSTING_HPR_ELE_PRICE x COSTING_ANNUAL_OP_TIME
+     + heat to outside air x cooling price x COSTING_ANNUAL_OP_TIME
      + annualised (machine capital)
 
-``utility_cost`` holds the network's utilities and the machine's
-electricity, and ``capital_cost`` the network's own exchangers; the
+The heat to outside air (``rejected_heat``) is what a refrigerator's
+condensers reject to its ``ambient_sink``. It costs what the case pays to
+reject heat to ambient, as in the target: under a cooler's
+``maximum_heat_flow`` it takes the room the network's own coolers leave, and
+what is beyond the limits costs what other cooling there does. Heat its
+condensers give to cooling water is an exchanger's duty and is in the utility
+cost already.
+
+``utility_cost`` holds the network's utilities, the machine's electricity and
+that heat, and ``capital_cost`` the network's own exchangers; the
 condenser and the evaporator are exchangers of the network and are priced
 there. The machine capital is the target's own wherever the target priced
 its machine: a vapour compression or MVR target's installed capital, and
@@ -241,6 +250,33 @@ under ``"auto"`` or ``"operating_cost"``, takes ``heat_pump_cost`` x
 condenser capacity. Left at 0, ``heat_pump_cost`` raises a warning that the
 compressor is free, also where the target's own capital is used and the
 warning does not apply.
+
+A target counts the whole machine, its condensers and evaporators in it. So
+do the budget and the payback of a network:
+``NetworkHeatPump.installed_capital_cost`` ($) is the machine's own
+``capital_cost`` and the installed cost of the exchangers on its streams
+(``exchanger_capital_cost``), an exchanger that joins two of them counted
+once. ``HPR_CAPITAL_BUDGET`` leaves out every network whose machine costs
+more than that, with a warning that names the sum, and ``"payback"`` divides
+that sum by the yearly saving. The exchangers stay in the network's
+``capital_cost``, so the total annual cost pays for them once.
+
+A load whose networks are all over the budget is designed once more at a
+smaller one, scaled by the budget over what the machine costs there. A
+retrofit tries such a size once more too, with its target held to a budget as
+much lower. If the machine is still over, give a smaller ``load``, or more
+``heat_pump_sizes`` in a retrofit.
+
+``HPR_OBJECTIVE`` says what the networks are ranked on. Under ``"auto"`` and
+``"total_annualised_cost"`` it is the total annual cost. Under
+``"operating_cost"`` it is the operating cost a year ($/y), the electricity
+and the heat rejected to air in it, for the networks with a heat pump and
+without: the plant that costs least to run is selected. Under ``"payback"``
+(years) and ``"least_work"`` (kW of work per kW of duty) the networks without
+a heat pump have no value and rank after those that have. Under all three a
+heat pump network that costs no less to run than the cheapest without one is
+left out, with a warning. A network's ``summary_metrics`` hold the value as
+``heat_pump_objective``, with its name and unit.
 
 The network names the heat pump's condenser and evaporator streams, which
 the problem does not hold: the design added them to a case of its own. The
@@ -254,7 +290,10 @@ network again::
 
 The machine keeps its work and its installed capital, and both are priced at
 the settings of the call (electricity and carbon price, operating hours,
-interest and service life), as the exchangers and the utilities are.
+interest and service life), as the exchangers and the utilities are. Over
+several periods it keeps its work in each (``work_by_period``), so a problem
+with other period weights, or the same periods in another order, pays for the
+electricity of its own year.
 
 Both build the case again from the problem and the streams the network
 carries, on a problem loaded under another project name too, and every
@@ -263,22 +302,21 @@ designs include the existing machine's electricity in ``utility_cost``, as
 a retrofit's own heat pump step does. A heat pump on a site's utility
 system (``total_site_heat_exchanger_network``) carries no streams: a site
 network is not rated or retrofitted. A network around a vapour compression
-heat pump is read, but its rating fails as it does on the design's own
-case: a segmented condenser's network is not yet a feasible point of its
-own rating problem.
+heat pump, whose condenser gives its heat in segments, is rated as any other.
 
 On the basic pinch sample (steam at 30 $/MWh, cooling at 10 $/MWh,
 electricity at 100 $/MWh) with the compressor at 200 $/kW, the best heat
-pump network, designed at 0.42 of the load at multiplier 0.75, frees its
-machine down to 0.02 of the load, where it draws 3.8 kW (3,156 $/y of
-electricity), and costs 307,521 $/y against 299,602 $/y for the best design
-without a heat pump, also at multiplier 0.75, which is selected. With steam
+pump network, designed at 0.4 of the load at multiplier 1.0, frees its
+machine down to 0.02 of the load, where it draws 2.8 kW (2,337 $/y of
+electricity), and costs 304,845 $/y against 299,602 $/y for the best design
+without a heat pump, at multiplier 0.75, which is selected. With steam
 at 200 $/MWh the design without it costs 930,071 $/y and the full-load heat
 pump design is selected: at multiplier 0.75 the freed machine serves 0.68
-of the load, draws 156.1 kW and the network costs 338,186 $/y. At half load
-(``"load": {"fraction": 0.5}``) the best heat pump network costs 352,157
-$/y, at multiplier 0.75, where freeing grows the machine to 0.68 of the
-load, drawing 161.4 kW.
+of the load, draws 153.9 kW and the network costs 334,354 $/y. At half load
+(``"load": {"fraction": 0.5}``) the best heat pump network costs 474,296
+$/y, at multiplier 1.5, where freeing grows the machine to 0.81 of the
+load, drawing 350 kW, and stops at its 15 passes: where a machine starts
+decides where it ends, so leave the load out to have every size tried.
 
 The size of a heat pump is not a variable of the design (unless the
 heat pump is freed, below): each size is its own target and its own
@@ -312,36 +350,35 @@ with one cost, over every multiplier:
      - Selected
    * - 10
      - 222,022
-     - none
-     - none
+     - 225,341
+     - full load, 1.5
      - no heat pump
    * - 30
      - 299,602
-     - 307,521
-     - 0.42, 0.75
+     - 304,845
+     - 0.4, 1.0
      - no heat pump
    * - 40
      - 336,621
-     - 348,648
-     - 0.37, 1.5
+     - 342,863
+     - full load, 1.5
      - no heat pump
    * - 100
      - 559,165
-     - 337,888
-     - full load, 1.0
+     - 334,070
+     - full load, 0.75
      - full load
    * - 200
      - 930,071
-     - 338,186
+     - 334,354
      - full load, 0.75
      - full load
 
-Each size ranks at each multiplier where its target finds a heat pump (at
-10 $/MWh no target finds one: none beats the steam), so ``design.top()``
-shows the best network of every size. At 30 and 40 $/MWh the part load is
-the best heat pump and none pays; from somewhere between 40 and 100 $/MWh the
-full load, which saves the most steam, is the best heat pump and is
-selected. A full-load case whose design finds no network is designed once
+Each size ranks at each multiplier where its target finds a heat pump, so
+``design.top()`` shows the best network of every size. Up to 40 $/MWh no heat
+pump pays: at 10 and 30 $/MWh freeing shrinks the best one to 6 and 13 kW.
+From somewhere between 40 and 100 $/MWh the full load, which saves the most
+steam, is the best heat pump and is selected. A full-load case whose design finds no network is designed once
 more with the machine at 0.9999 of its size: a level condensing over
 0.01 K can sit on the case's pinch and leave no pinch design side a
 solution (on this sample at 30 $/MWh and multiplier 1.0).
@@ -376,6 +413,15 @@ evolution adopts::
    machine = design.top(10)[0].network.heat_pumps[0]
    machine.free.start, machine.free.point, machine.free.passes
 
+The load of a target is where the network starts, not what it must keep: the
+temperatures and duties of the machine change as the network is optimised,
+also with ``HPR_ENFORCE_HEATING_DUTY``, which holds the target alone. The
+result shows both, ``asked_load`` (kW), the load the target was asked for, and
+``load``, what the machine serves in the network (a refrigerator's cooling),
+on ``network.heat_pumps[0]``, in ``design.view()`` and as
+``heat_pump_asked_load_kW`` and ``heat_pump_load_kW`` in ``design.ranking()``.
+To keep the target's load, set ``HENS_HEAT_PUMP_FREE`` to ``False``.
+
 The machine moves in passes. Each pass evaluates the actual cycle at the
 point, takes the work per unit of condenser heat there and its slopes with
 the two temperatures, solves the network with the machine's streams free
@@ -386,8 +432,8 @@ kept only when that network costs less, so the network returned is never
 dearer than the one designed around the target's point; a dearer step
 halves the range and a kept step doubles it back, up to its setting.
 ``HENS_HEAT_PUMP_TEMPERATURE_RANGE`` (10 K) and
-``HENS_HEAT_PUMP_SIZE_RANGE`` (0.25 of the condenser duty, never above the
-full load) bound one pass, ``HENS_HEAT_PUMP_PASSES`` (15) the passes, and
+``HENS_HEAT_PUMP_SIZE_RANGE`` (0.25 of the condenser duty, or of a
+refrigerator's cooling, never above the full load) bound one pass, ``HENS_HEAT_PUMP_PASSES`` (15) the passes, and
 ``HENS_HEAT_PUMP_TOLERANCE_TEMPERATURE`` (0.1 K) and
 ``HENS_HEAT_PUMP_TOLERANCE_SIZE`` (0.001) say when the point stands. A
 machine the network shrinks under a twentieth of its starting size does
@@ -396,6 +442,23 @@ not pay: the loop stops there and its record says it was dropped
 ``HENS_HEAT_PUMP_FREE`` to ``False`` to keep the target's streams; a machine
 the loop cannot free keeps them quietly, with a warning only when the
 option is set in the call.
+
+The machine is recorded as it runs at the point it ends at. Its own capital
+is what its target's cost law gives it there: a compressor by its suction
+flow, a motor by its work, internal exchangers by their area, a machine
+shared over periods each at the most any period asks. A Carnot machine under
+the default objective, which its target does not price, keeps
+``heat_pump_cost`` per kW of condenser. Its COP and ``load_fraction`` are
+those of its useful side, the condensers of a heat pump and the evaporators
+of a refrigerator, whose size is the one a pass bounds. A step to a machine
+over ``HPR_CAPITAL_BUDGET`` with the exchangers on its streams, or under its
+turndown in a period, is refused. A machine that starts over the budget is
+brought down to it where a network fits around the smaller one, also at a
+higher yearly cost, since the design leaves out one that is over. Until it is
+within the budget the loop runs all its passes, and after a pass that fails or
+costs more it holds the temperatures and changes the size alone.
+The loop runs CoolProp's cycle, whichever model the target used
+(``free.backend``), and a machine targeted on TESPy says so in a warning.
 
 Each network keeps its own machine: ``NetworkHeatPump.free`` holds the
 design point the loop started at (the target's) and the one it ended at,
@@ -441,6 +504,9 @@ prices, and the loop shrank every machine toward nothing; the drop rule
 stops those loops early. The passes of the machines that settled ranged
 from 3 to 16.
 
+The loop can end at a dearer machine from one starting size, temperature or
+``dt_cont`` multiplier than from another, so compare a few of them.
+
 The machine is freed on the topology evolution adopted; the search over
 topologies keeps the target's streams. A VC+MVR machine or a parallel
 vapour compression machine with more than one condenser or evaporator (a
@@ -460,7 +526,8 @@ checked by solving the moved site network's duties again, priced by the
 site balance, and the site is evolved once, from the point the loop keeps.
 
 A multiplier and size at which no heat pump target is found, or no network
-is designed around its streams, is left out with a warning. ``record=`` is
+is designed around its streams, is left out with a warning, and so is a
+multiplier at which the process needs none of what the machine gives. ``record=`` is
 not available with ``heat_pump=``.
 
 On a problem with several periods the heat pump is solved as one machine
@@ -497,8 +564,10 @@ shared design
 (``options={"HPR_MULTIPERIOD_OPTIMIZATION_ENABLED": True}``), whose streams
 it writes with a value per period; any other target there holds one
 period's streams and is refused. Electricity and the compressor are not
-in the new case: its targets and any network designed on it price the
-exchangers and the utilities only.
+in the new case: its targets price the exchangers, the utilities and the heat
+a refrigerator rejects to outside air, and a network designed on it the
+exchangers and the utilities only. ``heat_pump=`` on the original problem
+gives a network with the machine's whole bill.
 
 The three HPR shortcuts accept a current, local, unmodified scalar HPR result;
 strings, whole result collections and other target kinds are unsupported.

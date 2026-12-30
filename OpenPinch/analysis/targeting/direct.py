@@ -40,6 +40,7 @@ from .utilities import (
     compute_utility_emissions,
     get_utility_targets,
     net_assisted_duties,
+    rejected_heat_charges,
 )
 
 __all__ = [
@@ -194,6 +195,7 @@ def compute_direct_integration_targets(
     else:
         area_data = {}
 
+    air_cost, air_emissions = rejected_heat_charges(zone, idx)
     target_data = (
         zonal_targets
         | {
@@ -213,13 +215,17 @@ def compute_direct_integration_targets(
                 zone.cold_utilities,
                 period_idx=idx,
                 carbon_price=zone.config.costing.carbon_price,
-            ),
+            )
+            + air_cost,
             "utility_emissions": compute_utility_emissions(
                 zone.hot_utilities,
                 zone.cold_utilities,
                 period_idx=idx,
                 annual_op_time=zone.config.costing.annual_op_time,
-            ),
+            )
+            + Value(air_emissions, "t/y"),
+            "rejected_heat_cost": air_cost,
+            "rejected_heat_emissions": air_emissions,
             "hot_pinch": hot_pinch,
             "cold_pinch": cold_pinch,
             "period_id": sid,
@@ -461,11 +467,14 @@ def build_area_cost_target_data(
         config=zone.config,
     )
     annual_utility_cost = Value(
-        compute_utility_cost(
-            zone.hot_utilities,
-            zone.cold_utilities,
-            period_idx=idx,
-            carbon_price=zone.config.costing.carbon_price,
+        (
+            compute_utility_cost(
+                zone.hot_utilities,
+                zone.cold_utilities,
+                period_idx=idx,
+                carbon_price=zone.config.costing.carbon_price,
+            )
+            + rejected_heat_charges(zone, idx)[0]
         )
         * float(zone.config.costing.annual_op_time),
         "$/y",

@@ -36,12 +36,15 @@ def test_the_machine_holds_its_duties_electricity_and_compressor_cost():
         hpr_cold_streams={"c": _stream("HP_C1", 70.0)},
         w_net=30.0,
         cop_h=100.0 / 30.0,
+        asked_loads=[120.0],
     )
 
     machine = heat_pump_machine(
         solved, name="HP", cycle="carnot", cost_per_kw=300.0, costing=costing
     )
 
+    # The load asked for, beside the one the search came to.
+    assert (machine.asked_load, machine.load) == pytest.approx((120.0, 100.0))
     assert (machine.machine, machine.cycle) == ("HP", "carnot")
     assert machine.condenser_duty == pytest.approx(100.0)
     assert machine.evaporator_duty == pytest.approx(70.0)
@@ -163,6 +166,10 @@ def test_a_machine_of_several_periods_is_sized_on_its_largest_and_run_on_each():
     assert machine.work == pytest.approx(0.25 * 20.0 + 0.75 * 40.0)
     assert machine.cop == pytest.approx((0.25 * 60.0 + 0.75 * 100.0) / 35.0)
     assert machine.capital_cost == pytest.approx(300.0 * 100.0)
+    # What it does in each period, which a call at other weights prices.
+    assert machine.period_ids == ("base", "peak")
+    assert machine.work_by_period == pytest.approx((20.0, 40.0))
+    assert machine.duty_by_period == pytest.approx((60.0, 100.0))
 
 
 def test_a_vapour_compression_machine_of_several_periods_is_installed_for_each():

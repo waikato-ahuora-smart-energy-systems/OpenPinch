@@ -170,6 +170,12 @@ fixed.
        heat pump.
      - Fixed
 
+**In a network.** A network designed or retrofitted with a heat pump is chosen
+on the same objective, counted for the whole plant: under
+``"operating_cost"`` its operating cost a year ($/y), since a network's cost
+over its heat pump's duty would favour the larger machine where the plant
+costs more to run. See :doc:`../guides/heat-pumps-in-network-design`.
+
 **What fixes the load.** ``"least_work"`` and ``"payback"`` fix the load
 themselves; any objective does with ``HPR_ENFORCE_HEATING_DUTY``. Heating a
 design leaves unserved is then penalised, as a refrigerator's unserved
@@ -195,7 +201,9 @@ capital, in $, under any objective: capital over it is a feasibility penalty,
 its relative excess counted as a duty violation of the same share of the
 target, and a final design over it is not a target. A shared multi-period
 vapour compression machine is installed within the budget, every size
-scaled down alike where its peak machine is over it.
+scaled down alike where its peak machine is over it. The condensers and
+evaporators count, in a target and in a network, where they are the exchangers
+on the machine's streams.
 
 **The summed year.** A shared multi-period design's year is never an average
 of per-period ratios. A per-kW objective is the year's cost over the year's

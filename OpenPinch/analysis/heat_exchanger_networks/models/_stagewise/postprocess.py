@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from operator import is_not
+
 import numpy as np
 
 from ...solver.piecewise import branch_fractions
@@ -10,7 +12,12 @@ from .._base import area as _area
 from .._base import piecewise as _piecewise
 from .._base.costing import set_period_totals_and_costs
 from .._base.values import _value
+from . import free_streams as _free
 from . import staged_utilities as _staged
+
+# How far (K) a solved stage boundary may lie from the temperature its duties
+# give: what the checks on an extracted network allow.
+_BOUNDARY_TOLERANCE = 1e-3
 
 
 def get_post_process(owner) -> None:
@@ -19,6 +26,69 @@ def get_post_process(owner) -> None:
     if owner.mSuccess != 1:
         return
     owner._get_multiperiod_post_process()
+
+
+def settle_boundaries(owner) -> None:
+    """Put each stream's stage boundaries where its solved duties leave it.
+
+    A solver may report another temperature at a boundary the stream reaches
+    unchanged, against the model's own balances. Only a stream of one line
+    whose recovery matches alone change its temperature is settled.
+    """
+
+    for n in range(owner.N_periods):
+        duties = owner.Q_r_by_period[n]
+        for i in range(owner.I):
+            if _settles(owner, "hot", n, i):
+                _settle(
+                    owner.T_h_by_period[n][i],
+                    [
+                        -sum(_value(duties[i][j][k]) for j in range(owner.J))
+                        / owner.f_h_period[n][i]
+                        for k in range(owner.S)
+                    ],
+                )
+        for j in range(owner.J):
+            if _settles(owner, "cold", n, j):
+                _settle(
+                    owner.T_c_by_period[n][j][::-1],
+                    [
+                        sum(_value(duties[i][j][k]) for i in range(owner.I))
+                        / owner.f_c_period[n][j]
+                        for k in reversed(range(owner.S))
+                    ],
+                )
+
+
+def _settles(owner, side: str, n: int, index: int) -> bool:
+    """Whether a stream's recovery duties alone give its boundaries: it runs,
+    is one line, does not move in the model and has no utility between
+    stages."""
+
+    if side == "hot":
+        flow = owner.f_h_period[n][index]
+        segmented = _piecewise._hot_parent_segmented(owner, index)
+        mids, ends = owner.T_h_mid_by_period, owner.T_h_by_period
+    else:
+        flow = owner.f_c_period[n][index]
+        segmented = _piecewise._cold_parent_segmented(owner, index)
+        mids, ends = owner.T_c_mid_by_period, owner.T_c_by_period
+    return not (
+        flow <= 0.0
+        or segmented
+        or _free.is_free(owner, side, index)
+        or any(map(is_not, mids[n][index], ends[n][index]))
+    )
+
+
+def _settle(boundaries, changes) -> None:
+    """Walk a stream from its inlet by each stage's temperature change."""
+
+    temperature = _value(boundaries[0])
+    for boundary, change in zip(boundaries[1:], changes, strict=True):
+        temperature += change
+        if abs(_value(boundary) - temperature) > _BOUNDARY_TOLERANCE:
+            boundary.set_value(temperature, skip_validation=True)
 
 
 def _get_multiperiod_post_process(owner) -> None:

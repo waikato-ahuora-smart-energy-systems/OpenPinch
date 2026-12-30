@@ -12,11 +12,14 @@ the same interface.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+from dataclasses import asdict
 from typing import Any
 
 import numpy as np
 
 from ...contracts.hpr_design_point import (
+    HeatPumpCompressor,
     HeatPumpDesignLevel,
     HeatPumpDesignPoint,
     HeatPumpPerformance,
@@ -32,9 +35,17 @@ from ...domain.targets import (
     DirectRefrigerationTarget,
     IndirectRefrigerationTarget,
 )
+from ._multiperiod.operation import compressors_turndown_gap
+from .common.capital import (
+    CompressorDuty,
+    MachineComponents,
+    installed_capital,
+    installed_machine,
+)
 from .common.encoding import DutyAllocationRequest, StageDutyRequest
+from .common.machine_capital import machine_components
 from .common.preprocessing import machine_inputs
-from .common.shared import cycle_limits
+from .common.shared import _CARNOT_MOTOR_FLUID, _model_stages, cycle_limits
 from .common.streams import get_ambient_air_stream, get_carnot_hpr_cycle_streams
 from .cycles.carnot_cycles import CascadeCarnotCycle, ParallelCarnotCycles
 from .cycles.cascade_vapour_compression_cycle import (
@@ -49,7 +60,9 @@ __all__ = [
     "design_point",
     "evaluate_design_point",
     "level_offsets",
+    "machine_capital",
     "period_points",
+    "turndown_gap",
     "with_level_offsets",
 ]
 
@@ -272,7 +285,68 @@ def evaluate_design_point(
         evaporator_streams=_profiles(streams, StreamType.Cold),
         air_duty=float(point.air_duty),
         air_streams=_air_streams(point, args),
+        # No fluid to size a compressor on: its motor.
+        compressors=(
+            HeatPumpCompressor(
+                fluid=_CARNOT_MOTOR_FLUID,
+                volume_flow=0.0,
+                shaft_power=max(float(cycle.work), 0.0),
+            ),
+        ),
     )
+
+
+def machine_capital(performances: Sequence[HeatPumpPerformance]) -> float:
+    """The installed capital ($) of the one machine that runs at each of
+    ``performances``, one per period: its compressors, motors and internal
+    exchangers, each at the most any period asks of it. Its process and air
+    exchangers are not in it: a network prices them as its own."""
+    return installed_capital(
+        installed_machine([_installed(performance) for performance in performances])
+    )
+
+
+def turndown_gap(
+    points: Sequence[HeatPumpDesignPoint], performances: Sequence[HeatPumpPerformance]
+) -> float:
+    """How far under its turndown the one machine that runs at each of
+    ``performances`` sits, summed over its compressors and the periods, as
+    shares of what is installed: the rule its target ran it by
+    (``HPR_TURNDOWN_DUTY`` and ``HPR_TURNDOWN_PRESSURE_RATIO`` of its
+    ``points``' options). 0 where it holds."""
+    hpr = Configuration.from_options(points[0].options).hpr
+    periods = [[_installed(one)] for one in performances]
+    installed = [installed_machine([machine for (machine,) in periods])]
+    return sum(
+        compressors_turndown_gap(
+            needed, installed, hpr.turndown_duty, hpr.turndown_pressure_ratio
+        )
+        for needed in periods
+    )
+
+
+def _installed(performance: HeatPumpPerformance) -> MachineComponents:
+    """What a machine at ``performance`` alone would install."""
+    return MachineComponents(
+        compressors=tuple(
+            CompressorDuty(**one.model_dump()) for one in performance.compressors
+        ),
+        exchanger_areas=performance.internal_areas,
+    )
+
+
+def _components(cycle, args) -> dict[str, tuple]:
+    """A solved cycle's compressors and internal exchanger areas (m2), as
+    its target prices them; its process and air exchangers, a network's, at 0."""
+    (machine,) = machine_components(
+        [_model_stages(cycle)], process_areas=(0.0, 0.0, 0.0, 0.0), args=args
+    )
+    return {
+        "compressors": tuple(
+            HeatPumpCompressor(**asdict(one)) for one in machine.compressors
+        ),
+        "internal_areas": machine.exchanger_areas,
+    }
 
 
 def _vapour_compression(
@@ -371,6 +445,7 @@ def _vapour_compression(
         evaporator_streams=_profiles(streams, StreamType.Cold),
         air_duty=float(point.air_duty),
         air_streams=_air_streams(point, args),
+        **_components(cycle, args),
     )
 
 
@@ -436,12 +511,31 @@ def _with_dead_stages(point, performance, top: int, bottom: int):
     def idle(levels):
         return tuple(level.model_copy(update={"duty": 0.0}) for level in levels)
 
+    def off(stages: list[int]):
+        """The dead ``stages``' compressors, which run no fluid here."""
+        fluids = point.state["refrigerants"]
+        return tuple(
+            HeatPumpCompressor(
+                fluid=str(fluids[min(stage, len(fluids) - 1)]),
+                volume_flow=0.0,
+                shaft_power=0.0,
+            )
+            for stage in stages
+        )
+
     n_evap = len(point.evaporators)
+    n_stages = len(point.condensers) + n_evap - 1
+    # An internal heat exchanger and a cascade exchanger a stage.
+    above, below = (0.0, 0.0) * top, (0.0, 0.0) * bottom
     return performance.model_copy(
         update={
             "condensers": idle(point.condensers[:top]) + performance.condensers,
             "evaporators": performance.evaporators
             + idle(point.evaporators[n_evap - bottom :]),
+            "compressors": off(list(range(top)))
+            + performance.compressors
+            + off(list(range(n_stages - bottom, n_stages))),
+            "internal_areas": above + performance.internal_areas + below,
         }
     )
 
@@ -541,6 +635,7 @@ def _vapour_compression_mvr(point, args, T_cond, T_evap) -> HeatPumpPerformance:
         evaporator_streams=_profiles(streams, StreamType.Cold),
         air_duty=float(point.air_duty),
         air_streams=_profiles(air, StreamType.Hot),
+        **_components(cycle, args),
     )
 
 

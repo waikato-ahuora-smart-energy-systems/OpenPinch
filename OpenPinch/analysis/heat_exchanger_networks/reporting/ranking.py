@@ -153,6 +153,17 @@ HEAT_PUMP_OBJECTIVE = "heat_pump_objective"
 RANKED_AFTER_HEAT_PUMPS = "ranked_after_heat_pumps"
 
 
+def without_heat_pump_ranking(network: HeatExchangerNetwork) -> HeatExchangerNetwork:
+    """``network`` without what a heat pump design ranked it on, which means
+    nothing beside the networks of another call."""
+    metrics = {
+        name: value
+        for name, value in network.summary_metrics.items()
+        if name != RANKED_AFTER_HEAT_PUMPS and not name.startswith(HEAT_PUMP_OBJECTIVE)
+    }
+    return network.model_copy(update={"summary_metrics": metrics})
+
+
 def ranking_cost(network: HeatExchangerNetwork | None, fallback):
     """The cost a network ranks by: its site total annual cost when it has
     one, else ``fallback`` (its total annual cost or objective)."""
@@ -213,6 +224,7 @@ __all__ = [
     "RANKED_AFTER_HEAT_PUMPS",
     "held_utility_levels",
     "holds_utility_levels",
+    "without_heat_pump_ranking",
     "network_structure_signature",
     "SITE_TOTAL_ANNUAL_COST",
     "outcome_ranking_key",

@@ -480,6 +480,55 @@ def test_two_failed_free_solves_in_a_row_end_the_loop():
     assert not outcome.converged
 
 
+def test_failed_free_solves_over_the_budget_go_on_every_other_one_at_its_temperatures():
+    # A machine over HPR_CAPITAL_BUDGET with its exchangers has to shrink, or
+    # the design leaves it out: a free solve that fails is tried again with
+    # the size alone free, then with the temperatures too, to the last pass.
+    calls = []
+
+    def solve_free(point, performance, model, temperature_range, size_range):
+        calls.append((temperature_range, size_range))
+
+    outcome = run_outer_loop(
+        _point(120.0, 60.0, 100.0),
+        FixedSolve(network="today", cost=100.0, over_budget=True),
+        evaluate=_evaluate,
+        solve_free=solve_free,
+        solve_fixed=lambda point, performance: None,
+        settings=OuterLoopSettings(passes=4),
+    )
+
+    assert calls == [(10.0, 0.25), (0.0, 0.125), (2.5, 0.0625), (0.0, 0.03125)]
+    assert outcome.network == "today"
+
+
+def test_a_worsening_step_over_the_budget_is_followed_by_one_at_its_temperatures():
+    # The step with the temperatures free costs more; the size alone, tried
+    # next, comes within the budget, and the temperatures are free again.
+    start = _point(120.0, 60.0, 100.0)
+    asked = []
+
+    def solve_free(point, performance, model, temperature_range, size_range):
+        asked.append(temperature_range)
+        return _point(120.0 + temperature_range, 60.0, 100.0 * (1.0 - size_range))
+
+    def solve_fixed(point, performance):
+        at_start = point.condensers[0].temperature == 120.0
+        return FixedSolve(network="smaller", cost=60.0 if at_start else 200.0)
+
+    outcome = run_outer_loop(
+        start,
+        FixedSolve(network="today", cost=100.0, over_budget=True),
+        evaluate=_evaluate,
+        solve_free=solve_free,
+        solve_fixed=solve_fixed,
+        settings=OuterLoopSettings(passes=3),
+    )
+
+    assert asked == [10.0, 0.0, 10.0]
+    assert outcome.network == "smaller"
+
+
 def _two_by_one() -> HeatPumpDesignPoint:
     """A cascade Carnot machine of two condensers over one evaporator."""
     return HeatPumpDesignPoint(

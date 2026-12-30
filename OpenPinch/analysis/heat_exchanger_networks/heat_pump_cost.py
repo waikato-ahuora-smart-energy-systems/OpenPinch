@@ -3,30 +3,72 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from types import SimpleNamespace
 
 from ...domain.heat_exchanger_network import HeatExchangerNetwork, NetworkHeatPump
-from ..economics import compute_capital_recovery_factor, effective_electricity_price
+from ..economics import (
+    compute_capital_cost,
+    compute_capital_recovery_factor,
+    effective_electricity_price,
+    effective_price,
+)
+from ..targeting.utilities import AmbientRates
+from .reporting.accounts import exchangers_on_machine
+
+
+def with_exchanger_capital(
+    network: HeatExchangerNetwork, heat_pumps: Sequence[NetworkHeatPump], costing
+) -> tuple[NetworkHeatPump, ...]:
+    """``heat_pumps`` with the installed cost ($) of ``network``'s exchangers
+    on each one's streams: each one's area at the ``COSTING_HX_*`` prices of
+    ``costing``, the network's own, a utility exchanger's as another's. It is
+    in the network's capital already, so no yearly cost of a machine holds
+    it."""
+    return tuple(
+        machine.model_copy(
+            update={
+                "exchanger_capital_cost": sum(
+                    compute_capital_cost(
+                        float(exchanger.area or 0.0),
+                        1,
+                        costing.hx_unit_cost,
+                        costing.hx_area_coeff,
+                        costing.hx_area_exp,
+                    ).value
+                    for exchanger in exchangers_on_machine(network, machine)
+                )
+            }
+        )
+        for machine in heat_pumps
+    )
 
 
 def network_with_heat_pumps(
-    network: HeatExchangerNetwork, heat_pumps: Sequence[NetworkHeatPump]
+    network: HeatExchangerNetwork,
+    heat_pumps: Sequence[NetworkHeatPump],
+    *,
+    costing=None,
 ) -> HeatExchangerNetwork:
     """``network`` with ``heat_pumps`` recorded on it and their annual cost
     (electricity and annualised capital) in its total.
 
     The utility cost includes the machines' electricity, a purchased
-    utility as a retrofit's designs count it; the capital cost stays the
-    network's own exchangers'.
+    utility as a retrofit's designs count it, and the heat they reject to
+    air; the capital cost stays the network's own exchangers'. With the
+    network's ``costing`` each machine records what those on its streams cost
+    installed (``with_exchanger_capital``); without, it keeps its record's.
     """
     machines = tuple(heat_pumps)
+    if costing is not None:
+        machines = with_exchanger_capital(network, machines, costing)
     added = sum(machine.annual_cost for machine in machines)
-    electricity = sum(machine.electricity_cost for machine in machines)
+    bought = sum(machine.operating_cost for machine in machines)
     total = network.total_annual_cost
     if total is not None:
         total += added
     utility = network.utility_cost
     if utility is not None:
-        utility += electricity
+        utility += bought
     metrics = dict(network.summary_metrics)
     site = metrics.get("site_total_annual_cost")
     if site is not None:
@@ -84,7 +126,14 @@ def network_with_component_electricity(
 
 
 def heat_pump_record(
-    target, *, machine: str, costing, cost_per_kw: float, period_weights=None
+    target,
+    *,
+    machine: str,
+    costing,
+    cost_per_kw: float,
+    period_weights=None,
+    refrigeration: bool = False,
+    ambient: Sequence[AmbientRates] = (),
 ) -> NetworkHeatPump:
     """A heat pump target as the machine a network records.
 
@@ -98,7 +147,11 @@ def heat_pump_record(
     ($ per kW of condenser capacity). It is annualised at the capital
     recovery factor of ``COSTING_DISCOUNT_RATE`` and
     ``COSTING_SERVICE_LIFE``. The condenser and evaporator are exchangers
-    of the network, priced there.
+    of the network, priced there. A refrigerator's COP (``refrigeration``)
+    is its cooling over its work, over several periods too, and the heat its
+    condensers reject to air costs what the case's ``ambient`` rates in each
+    period (``ambient_rates``) make it alone; a network that uses the same
+    coolers prices it again (``costing.priced_heat_pumps``).
     """
     work = float(target.hpr_work)
     condenser = _duty(target.hpr_hot_streams)
@@ -107,6 +160,9 @@ def heat_pump_record(
     details = getattr(target, "hpr_details", None)
     internal = tuple(getattr(details, "hpr_machine_internal_capital_costs", None) or ())
     outputs = getattr(details, "period_outputs", None)
+    periods: dict[str, tuple] = {}
+    rejected = _heat_to_air([details], refrigeration)
+    shares = (1.0,)
     if period_weights and outputs:
         # A shared design over several periods: the target's own fields
         # hold one period, its period outputs every one.
@@ -123,8 +179,24 @@ def heat_pump_record(
         delivered = {
             p: _duty(output["hpr_hot_streams"]) for p, output in running.items()
         }
+        # What its COP counts: a refrigerator's cooling, else its heat.
+        useful = {
+            p: _duty(output["hpr_cold_streams"]) if refrigeration else delivered[p]
+            for p, output in running.items()
+        }
+        periods = {
+            "period_ids": tuple(share),
+            "work_by_period": tuple(
+                float(running[p]["w_net"]) if p in running else 0.0 for p in share
+            ),
+            "duty_by_period": tuple(useful.get(p, 0.0) for p in share),
+        }
+        shares = tuple(share.values())
+        rejected = _heat_to_air(
+            [SimpleNamespace(**running.get(p, {})) for p in share], refrigeration
+        )
         work = sum(share[p] * float(output["w_net"]) for p, output in running.items())
-        cop = sum(share[p] * delivered[p] for p in running) / work if work else cop
+        cop = sum(share[p] * useful[p] for p in running) / work if work else cop
         condenser = max(delivered.values(), default=0.0)
         evaporator = max(
             (_duty(output["hpr_cold_streams"]) for output in running.values()),
@@ -166,6 +238,72 @@ def heat_pump_record(
         annual_capital_cost=capital
         * compute_capital_recovery_factor(costing.discount_rate, costing.service_life),
         load_fraction=_load_fraction(getattr(target, "hpr_load", None)),
+        refrigeration=refrigeration,
+        asked_load=max(getattr(details, "asked_loads", None) or (), default=None),
+        **periods,
+        **rejected_heat_terms(
+            rejected,
+            shares,
+            tuple(rates.rate(heat) for rates, heat in zip(ambient, rejected)),
+            costing,
+        ),
+    )
+
+
+def _heat_to_air(details, refrigeration: bool) -> tuple[float, ...]:
+    """The heat (kW) a refrigerator's condensers reject to air in each of
+    ``details``. What a heat pump's reject is left to the case's cold
+    utility, which the network's coolers buy."""
+    if not refrigeration:
+        return ()
+    return tuple(
+        float(getattr(one, "Q_amb_cold_condenser", 0.0) or 0.0) for one in details
+    )
+
+
+def rejected_heat_terms(
+    heat: Sequence[float],
+    shares: Sequence[float],
+    rates: Sequence[tuple[float, float]],
+    costing,
+) -> dict:
+    """What a machine's record holds on the ``heat`` (kW, one per period) it
+    rejects to air over ``shares`` of the year at ``rates``, each period's
+    price ($/MWh, before carbon) and emission factor (kg/kWh) of the case's
+    ambient rejector (``targeting.utilities.ambient_rates``); nothing where
+    it rejects none. Heat in periods with no share alone costs nothing, but is
+    held at its price, for a year that counts them."""
+    if not any(q > 0.0 for q in heat):
+        return {}
+    taken = [share * q for share, q in zip(shares, heat)]
+    mean = sum(taken)
+    if not mean > 0.0:
+        taken = list(heat)
+    rates = tuple(rates) or ((0.0, 0.0),) * len(heat)
+    price, factor = (
+        sum(q * rate[n] for q, rate in zip(taken, rates)) / sum(taken) for n in (0, 1)
+    )
+    return {
+        "rejected_heat": mean,
+        "rejected_by_period": tuple(heat),
+        "rejected_heat_price": price,
+        "rejected_heat_emission_factor": factor,
+        "rejected_heat_cost": mean
+        * effective_price(price, factor, getattr(costing, "carbon_price", 0.0))
+        * float(costing.annual_op_time)
+        / 1e3,
+    }
+
+
+def rejection_prices(
+    rates: Sequence[tuple[float, float]], costing
+) -> tuple[float, ...]:
+    """What each kW a machine rejects to air all year costs ($/y) at each
+    period's of ``rates`` (``rejected_heat_terms``), its carbon priced in."""
+    carbon = getattr(costing, "carbon_price", 0.0)
+    return tuple(
+        effective_price(price, factor, carbon) * float(costing.annual_op_time) / 1e3
+        for price, factor in rates
     )
 
 

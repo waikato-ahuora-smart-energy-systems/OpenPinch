@@ -15,7 +15,10 @@ import json
 import pytest
 
 from OpenPinch.application.problem import PinchProblem
-from OpenPinch.domain.heat_exchanger_network import HeatExchangerNetwork
+from OpenPinch.domain.heat_exchanger_network import (
+    HeatExchangerNetwork,
+    NetworkHeatPump,
+)
 from OpenPinch.resources import read_sample_case
 
 CASE = "Five-stream-Ciric-and-Floudas-1989.json"
@@ -1875,3 +1878,38 @@ def test_a_candidates_solves_log_their_failures_quietly(fake_solver, monkeypatch
     evaluator.ceiling(search._State(network, frozenset(), ()))
 
     assert levels == [logging.DEBUG]
+
+
+def test_a_design_pays_for_the_room_it_leaves_an_existing_refrigerator(fake_solver):
+    """The machine's 500 kW to air have 200 of the water's 400 kW beside the
+    design's two coolers of 100 kW, at 8.568 $/MWh, and the rest leaves at
+    100: its cost was one constant for every design (review of #878, air-1)."""
+    source = json.loads(read_sample_case(CASE))
+    source["utilities"][-1]["maximum_heat_flow"] = {"value": 400.0, "unit": "kW"}
+    machine = NetworkHeatPump(
+        machine="R1",
+        cycle="carnot",
+        condenser_duty=500.0,
+        evaporator_duty=400.0,
+        work=100.0,
+        cop=4.0,
+        electricity_cost=0.0,
+        capital_cost=0.0,
+        annual_capital_cost=0.0,
+        refrigeration=True,
+        rejected_heat=500.0,
+        rejected_by_period=(500.0,),
+    )
+    existing = _existing_network().model_copy(
+        update={"heat_pumps": (machine,), "utility_cost": 600_000.0}
+    )
+
+    result = PinchProblem(source).design.retrofit(existing, max_modifications=0)
+
+    (design,) = result.frontier
+    kept = design.network.heat_pumps[0]
+    assert kept.rejected_heat_cost == pytest.approx(
+        (200.0 * 8.568 + 300.0 * 100.0) * 8.4
+    )
+    assert design.utility_cost == pytest.approx(600_000.0 + kept.operating_cost)
+    assert design.network.utility_cost == pytest.approx(design.utility_cost)

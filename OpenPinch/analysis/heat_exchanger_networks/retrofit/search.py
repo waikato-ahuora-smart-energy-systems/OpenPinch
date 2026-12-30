@@ -34,6 +34,7 @@ from ...economics import compute_capital_recovery_factor
 from ...machine_approach import machine_multiplier, scaled_approaches
 from ...parallelism import supported_workers
 from ..context import ensure_target_results
+from ..costing import air_cost_beside
 from ..duty_optimisation import (
     DEFAULT_FEASIBILITY_APPROACH,
     WARM_START_IPOPT_OPTIONS,
@@ -244,6 +245,15 @@ class _Evaluated:
     added: dict[str, float] = field(default_factory=dict)
 
 
+class HeatPumpOverBudgetError(ValueError):
+    """A retrofit's heat pump that costs ``installed_capital_cost`` $, the new
+    exchangers on its streams in it, and so is over the capital budget."""
+
+    def __init__(self, message: str, installed_capital_cost: float):
+        super().__init__(message)
+        self.installed_capital_cost = installed_capital_cost
+
+
 def run_retrofit_search(
     problem,
     existing: HeatExchangerNetwork,
@@ -423,6 +433,14 @@ def run_retrofit_search(
                 UserWarning,
                 stacklevel=3,
             )
+    if base is None and evaluator.over_budget is not None:
+        raise HeatPumpOverBudgetError(
+            f"the heat pump {heat_pump.record.machine!r} costs "
+            f"{evaluator.over_budget:,.0f} $ with the new exchangers on its "
+            f"streams, over the capital budget of {heat_pump.capital_budget:,.0f} $ "
+            "(HPR_CAPITAL_BUDGET).",
+            evaluator.over_budget,
+        )
     if base is None and heat_pump is not None:
         raise ValueError(
             f"the existing network with the heat pump {heat_pump.record.machine!r} "
@@ -1127,8 +1145,10 @@ class _Evaluator:
         # The streams' contributions at the multiplier the existing network
         # was designed at.
         nominal = nominal_approach_temperature(config, settings.dt_cont_multiplier)
-        # The heat pump step the search starts from, if any.
+        # The heat pump step the search starts from, if any, and what its
+        # machine cost where a design was refused as over its budget.
         self.heat_pump = heat_pump
+        self.over_budget: float | None = None
         self.existing = frozenset(
             e.exchanger_id for e in _structural_exchangers(existing)
         )
@@ -1232,7 +1252,8 @@ class _Evaluator:
         # Solves that did not converge, or whose network failed its checks.
         self.failures = 0
         self._count_lock = threading.Lock()
-        costing = config.costing
+        self.machines = existing.heat_pumps
+        self.costing = costing = config.costing
         self.area_coeff = float(costing.hx_area_coeff)
         self.area_exp = float(costing.hx_area_exp)
         self.recovery_factor = float(
@@ -1576,6 +1597,11 @@ class _Evaluator:
             if self.heat_pump is not None:
                 # The machine's electricity, a constant of the step.
                 utility_cost += float(self.heat_pump.record.electricity_cost)
+            # What the plant's machines pay for their heat to air beside this
+            # design's coolers over what they record beside the existing ones.
+            utility_cost += air_cost_beside(
+                solved, self.machines, self.arrays, self.costing
+            )
             if self.base_utility_cost is None:
                 self.base_utility_cost = utility_cost
             savings = self.base_utility_cost - utility_cost
@@ -1607,6 +1633,23 @@ class _Evaluator:
                 # The machine itself, ahead of the matches that serve it:
                 # its compressor is a constant of the step.
                 record = self.heat_pump.record
+                # The new exchangers on its streams, as this retrofit prices
+                # them, beside its own capital.
+                record = record.model_copy(
+                    update={
+                        "exchanger_capital_cost": sum(
+                            priced.fixed_cost + priced.area_cost
+                            for move, priced in zip(
+                                state.moves, modifications, strict=True
+                            )
+                            if move.machine
+                        )
+                    }
+                )
+                budget = self.heat_pump.capital_budget
+                if budget is not None and record.installed_capital_cost > budget:
+                    self.over_budget = record.installed_capital_cost
+                    return None
                 solved = network_with_heat_pumps(solved, (record,))
                 modifications = (
                     HeatExchangerNetworkRetrofitModification(

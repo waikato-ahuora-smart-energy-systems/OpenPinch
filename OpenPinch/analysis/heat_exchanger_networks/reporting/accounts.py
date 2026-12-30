@@ -44,6 +44,17 @@ def machine_streams(network) -> frozenset[str]:
     )
 
 
+def exchangers_on_machine(network, machine) -> tuple:
+    """The network's exchangers on ``machine``'s streams, each once also where
+    both of its streams are the machine's."""
+    streams = _streams_of(network, machine)
+    return tuple(
+        exchanger
+        for exchanger in network.exchangers
+        if streams & {exchanger.source_stream, exchanger.sink_stream}
+    )
+
+
 def machine_heat_recovery(network, period_id: str | None) -> float | None:
     """The duty (kW) of the recovery exchangers on a machine's streams in one
     period: heat given to an evaporator or taken from a condenser. ``None``

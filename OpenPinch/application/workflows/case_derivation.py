@@ -575,11 +575,9 @@ def _case_with_utility_heat_pump_zones(
             running = next(stream for stream in each if stream is not None)
             mark = {"machine": machine, "role": role, "placement": "utility"}
             if point is not None:
-                # Over several periods, the design point of the period the
-                # stream is taken from: ``point`` holds one per period.
                 at = point
                 if by_period:
-                    at = point[next(i for i, s in enumerate(each) if s is not None)]
+                    at = _first_running_point(target, point, periods, each)
                 side = at.condensers if role == "condenser" else at.evaporators
                 level = _stream_level(running, side)
                 mark |= {} if level is None else {"level": level}
@@ -920,10 +918,8 @@ def _case_with_heat_pump_streams(
             if point is not None and role in ("condenser", "evaporator"):
                 at = point
                 if by_period:
-                    # The design point of the period the stream is taken
-                    # from: ``point`` holds one per period.
                     each = list(by_period[role].values())[index]
-                    at = point[next(i for i, s in enumerate(each) if s is not None)]
+                    at = _first_running_point(target, point, periods, each)
                 side = at.condensers if role == "condenser" else at.evaporators
                 level = _stream_level(stream, side)
             if stream.name in taken:
@@ -957,6 +953,14 @@ def _design_points(target):
     """The design point a target's stream levels are read from: its own, or
     over several periods (a shared design) one per period."""
     return period_points(target) if target.hpr_shared_design else design_point(target)
+
+
+def _first_running_point(target, point, periods, each):
+    """The design point of the period a stream is taken from: the first of
+    ``periods`` that ``each``, the stream in every period, has it in. ``point``
+    holds one per period with a load, so it is found by the period's name."""
+    first = next(p for p, s in zip(periods, each) if s is not None)
+    return dict(zip(target.hpr_details.period_outputs, point))[first]
 
 
 def _stream_level(stream, levels) -> int | None:

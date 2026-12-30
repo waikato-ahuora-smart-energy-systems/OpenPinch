@@ -6,6 +6,7 @@ every period.
 from __future__ import annotations
 
 import warnings
+from copy import copy
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Mapping, Sequence
 
@@ -167,6 +168,7 @@ class _DutyDesign:
         ``HENS_SOLVER_EVM`` solver).
         """
         from ....analysis.heat_exchanger_networks.costing import priced_heat_pumps
+        from ....analysis.targeting.utilities import ambient_rates
         from ...workflows.heat_pump_design import (
             heat_pump_network_case,
             with_heat_pumps,
@@ -243,8 +245,16 @@ class _DutyDesign:
         _runtime, configuration = split_runtime_and_configuration_options(options)
         root = self._problem._require_prepared_root_zone()
         with temporary_zone_configuration(root, configuration):
-            machines = priced_heat_pumps(network.heat_pumps, root.config.costing)
-        return with_heat_pumps(view, machines)
+            costing = copy(root.config.costing)
+            machines = priced_heat_pumps(
+                network.heat_pumps,
+                costing,
+                dict(zip(self._problem.period_ids, root.weights, strict=True)),
+                ambient_rates(root.cold_utilities, root.config, len(root.weights)),
+            )
+            return with_heat_pumps(
+                view, machines, costing=costing, problem=self._problem
+            )
 
     def _optimise_duties(
         self,

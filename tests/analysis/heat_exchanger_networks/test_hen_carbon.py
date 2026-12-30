@@ -282,7 +282,10 @@ def test_a_networks_emissions_count_its_heat_pumps_electricity(monkeypatch):
         electricity_emission_factor=0.4,
         annual_op_time=8300.0,
     )
-    network = SimpleNamespace(exchangers=(), heat_pumps=(SimpleNamespace(work=10.0),))
+    machine = SimpleNamespace(
+        work=10.0, rejected_heat=0.0, rejected_heat_emission_factor=0.0
+    )
+    network = SimpleNamespace(exchangers=(), heat_pumps=(machine,))
     monkeypatch.setattr(view, "network", lambda *, rank=1: network)
 
     assert view.utility_emissions().to("t/y").value == pytest.approx(33.2)

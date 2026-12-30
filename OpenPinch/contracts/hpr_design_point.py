@@ -17,6 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from .hpr_performance_map import JsonValue
 
 __all__ = [
+    "HeatPumpCompressor",
     "HeatPumpDesignLevel",
     "HeatPumpDesignPoint",
     "HeatPumpEvaluator",
@@ -74,9 +75,24 @@ class HeatPumpStreamProfile(BaseModel):
     segments: tuple[HeatPumpStreamProfile, ...] = ()
 
 
+class HeatPumpCompressor(BaseModel):
+    """One compression stage: its fluid, suction volume flow (m3/h), shaft
+    power (kW) and pressure ratio (0 where unknown)."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    fluid: str
+    volume_flow: float
+    shaft_power: float
+    pressure_ratio: float = 0.0
+
+
 class HeatPumpPerformance(BaseModel):
     """A machine at a design point: its net work, each level's duty, its
-    condenser and evaporator streams, and the air its evaporators draw on."""
+    condenser and evaporator streams, and the air its evaporators draw on;
+    and what its own capital is priced on, its compressors and the areas
+    (m2) of its internal exchangers, empty for an evaluator that sizes
+    none."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -87,6 +103,8 @@ class HeatPumpPerformance(BaseModel):
     evaporator_streams: tuple[HeatPumpStreamProfile, ...]
     air_duty: float = 0.0
     air_streams: tuple[HeatPumpStreamProfile, ...] = ()
+    compressors: tuple[HeatPumpCompressor, ...] = ()
+    internal_areas: tuple[float, ...] = ()
 
 
 class HeatPumpEvaluator(Protocol):

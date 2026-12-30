@@ -127,7 +127,9 @@ not converge or their solved network failed its checks. The search warns
 when more than a quarter failed, as the frontier may then miss better
 designs; a wider ``area_tolerance`` or other solver options may recover
 them.
-``result.selected`` is the design with the best net annual benefit.
+``result.selected`` is the design with the best net annual benefit; with a
+heat pump and ``HPR_OBJECTIVE`` ``"operating_cost"``, the one that costs least
+to run.
 
 ``strategy="stepwise"`` instead makes one modification per step, an area
 addition on an exchanger whose duty its area limits being one, and solves
@@ -305,6 +307,19 @@ Heat pumps
    records its share in ``load_fraction``. Each step of the result holds
    the best design of the plain search and every size's, so the result is
    never worse than the search without a heat pump.
+
+   ``HPR_OBJECTIVE`` says what best is. Under ``"auto"`` and
+   ``"total_annualised_cost"`` it is the net annual benefit. Under
+   ``"operating_cost"`` it is the utility cost a year, the heat pump's
+   electricity in it, and ``result.selected`` is the design that costs least
+   to run, whatever its capital. Under ``"payback"`` and ``"least_work"`` a
+   step keeps the design best on that, and ``result.selected`` is still the
+   one of them with the best net annual benefit, which can be one that pays
+   back later or has no heat pump. ``dominated`` goes by net annual benefit
+   under every objective, so under ``"operating_cost"`` the selected design can
+   be marked: do not drop marked rows there. Under these three a step
+   lists the plain search's design too, after the one it keeps, where that is
+   another, and ``steps`` in ``result.frame()`` says which step each is of.
 
    The search once also offered a linked heat pump: one evaporator at the
    end of a hot stream linked by its COP to one condenser at the end of a

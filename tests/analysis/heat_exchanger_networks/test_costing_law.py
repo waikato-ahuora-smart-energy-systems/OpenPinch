@@ -206,6 +206,44 @@ def test_a_repriced_heat_pump_records_its_new_costs():
     assert _check_cost_consistency(priced) == []
 
 
+def test_a_repriced_heat_pump_records_what_the_exchangers_on_its_streams_cost():
+    # At the call's prices, whatever it recorded before: 5,500 $ and 100 m^2 at
+    # 150 $/m^2, at a recovery factor of 1.
+    problem = _four_stream_at(4000.0)
+    machine = NetworkHeatPump(
+        machine="HP1",
+        cycle="carnot",
+        condenser_duty=600.0,
+        evaporator_duty=450.0,
+        work=150.0,
+        cop=4.0,
+        electricity_cost=15_000.0,
+        capital_cost=50_000.0,
+        annual_capital_cost=50_000.0,
+        exchanger_capital_cost=1.0,
+        streams=({"zone": "Site/Process A", "name": "Raw Milk"},),
+    )
+    recovery, *others = _NETWORK.exchangers
+    network = _NETWORK.model_copy(
+        update={
+            "heat_pumps": (machine,),
+            "exchangers": (
+                recovery.model_copy(update={"capital_cost": 1.0}),
+                *others,
+            ),
+        }
+    )
+
+    priced = priced_network(
+        network,
+        problem_to_solver_arrays(problem, 10.0),
+        problem.master_zone.config.costing,
+    )
+
+    (repriced,) = priced.heat_pumps
+    assert repriced.exchanger_capital_cost == pytest.approx(20_500.0, rel=1e-12)
+
+
 def test_a_repriced_network_keeps_its_process_components_electricity():
     # The network records 25 kW of a process component's compressor; priced
     # again it kept the record and lost the cost (review of 0.13.0, V-18).
@@ -479,6 +517,76 @@ def test_a_multiperiod_networks_utility_cost_is_weighted_by_period():
 
     assert steady.utility_cost > 0.0
     assert varying.utility_cost == pytest.approx(steady.utility_cost, rel=1e-12)
+
+
+def test_a_networks_machine_is_priced_at_the_weights_of_the_case():
+    """A machine that draws 100, 200 and 600 kW costs what a steady 260 kW
+    does at the crude case's weights of 0.2, 0.6 and 0.2, whatever mean its
+    record holds (review 2026-12-25, D-02)."""
+    problem = PinchProblem(
+        source="OpenPinch/tutorials/sample_cases/crude_preheat_train_multiperiod.json"
+    )
+    arrays = problem_to_solver_arrays(problem, 1.0)
+    machine = NetworkHeatPump(
+        machine="HP1",
+        cycle="carnot",
+        condenser_duty=2_400.0,
+        evaporator_duty=1_800.0,
+        work=300.0,
+        cop=4.0,
+        electricity_cost=1.0,
+        capital_cost=0.0,
+        annual_capital_cost=0.0,
+        period_ids=("turndown", "base", "peak"),
+        work_by_period=(100.0, 200.0, 600.0),
+        duty_by_period=(400.0, 800.0, 2_400.0),
+    )
+    network = _steam_heater((0.0, 0.0, 0.0)).model_copy(
+        update={"heat_pumps": (machine,)}
+    )
+
+    priced = priced_network(network, arrays, problem.master_zone.config.costing)
+
+    (repriced,) = priced.heat_pumps
+    assert repriced.work == pytest.approx(260.0, rel=1e-12)
+    assert priced.utility_cost == pytest.approx(repriced.electricity_cost, rel=1e-12)
+
+
+def test_a_networks_rejected_heat_is_priced_at_the_cases_ambient_rejector():
+    """130 kW to air over the year at the crude case's cooling water of 10
+    $/MWh over 8,300 h, in the utility cost beside the electricity (V-04)."""
+    problem = PinchProblem(
+        source="OpenPinch/tutorials/sample_cases/crude_preheat_train_multiperiod.json"
+    )
+    arrays = problem_to_solver_arrays(problem, 1.0)
+    machine = NetworkHeatPump(
+        machine="R1",
+        cycle="carnot",
+        condenser_duty=300.0,
+        evaporator_duty=200.0,
+        work=65.0,
+        cop=2.0,
+        electricity_cost=1.0,
+        capital_cost=0.0,
+        annual_capital_cost=0.0,
+        period_ids=("turndown", "base", "peak"),
+        work_by_period=(25.0, 50.0, 150.0),
+        duty_by_period=(25.0, 50.0, 150.0),
+        rejected_heat=1.0,
+        rejected_by_period=(50.0, 100.0, 300.0),
+        rejected_heat_price=99.0,
+    )
+    network = _steam_heater((0.0, 0.0, 0.0)).model_copy(
+        update={"heat_pumps": (machine,)}
+    )
+
+    priced = priced_network(network, arrays, problem.master_zone.config.costing)
+
+    (repriced,) = priced.heat_pumps
+    assert repriced.rejected_heat_cost == pytest.approx(130.0 * 10.0 * 8.3)
+    assert priced.utility_cost == pytest.approx(
+        repriced.electricity_cost + repriced.rejected_heat_cost, rel=1e-12
+    )
 
 
 def _heated_in_two_periods(weights: list[float]) -> PinchProblem:
