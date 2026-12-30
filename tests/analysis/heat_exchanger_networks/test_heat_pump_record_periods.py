@@ -124,6 +124,27 @@ def test_a_call_prices_the_rejected_heat_at_its_own_rejector_and_weights():
     assert kept.rejected_heat_cost == pytest.approx(330.0 * 20.0 * 8.3)
 
 
+def test_rejected_heat_keeps_its_recorded_mean_without_a_cases_weights():
+    # 0.2 x 100 + 0.6 x 300 + 0.2 x 600 = 320 kW at 20 $/MWh, as recorded:
+    # not the first period's 100 kW.
+    from OpenPinch.analysis.heat_exchanger_networks.costing import priced_heat_pumps
+
+    record = _three_period_record((0.2, 0.6, 0.2)).model_copy(
+        update={
+            "rejected_heat": 320.0,
+            "rejected_by_period": (100.0, 300.0, 600.0),
+            "rejected_heat_price": 20.0,
+            "rejected_heat_cost": 1.0,
+        }
+    )
+
+    (machine,) = priced_heat_pumps([record], COSTING)
+
+    assert machine.rejected_heat == pytest.approx(320.0)
+    assert machine.rejected_heat_cost == pytest.approx(320.0 * 20.0 * 8.3)
+    assert machine.rejected_by_period == (100.0, 300.0, 600.0)
+
+
 def test_a_years_cop_is_the_years_heat_over_the_years_work():
     # 0.2 x 300 + 0.6 x 600 + 0.2 x 200 = 460 kW of heat for
     # 0.2 x 100 + 0.6 x 150 + 0.2 x 100 = 130 kW of work: 3.538, where the

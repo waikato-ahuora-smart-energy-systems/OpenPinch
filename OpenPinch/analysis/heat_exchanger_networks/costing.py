@@ -260,14 +260,20 @@ def _rejected_heat(
     heat = machine.rejected_by_period
     if not heat:
         return {}
+    own = (machine.rejected_heat_price, machine.rejected_heat_emission_factor)
+    if machine.period_ids and weights is None:
+        # No shares of the year to take each period at: its recorded mean.
+        mean = (machine.rejected_heat,)
+        return rejected_heat_terms(mean, (1.0,), (own,), costing) | {
+            "rejected_by_period": heat
+        }
     shares = (1.0,)
     rates = tuple(ambient or ())
-    if machine.period_ids and weights is not None:
+    if machine.period_ids:
         places = _places(machine, weights)
         given = [float(weight) for weight in weights.values()]
         shares = tuple(given[n] / sum(given) for n in places)
         rates = tuple(rates[n] for n in places) if rates else ()
-    own = (machine.rejected_heat_price, machine.rejected_heat_emission_factor)
     return {"rejected_heat": 0.0, "rejected_heat_cost": 0.0} | rejected_heat_terms(
         heat, shares, rates or (own,) * len(heat), costing
     )
