@@ -324,9 +324,12 @@ Heat exchanger networks
   design's own network, and a refrigerator that gives its heat to cooling water
   and is idle in one of two periods got none. (One that gives it to outside air
   still gets none there, with a warning.) Changed
-  results: 11 of 104 reviewed designs are 0.003 to 12.7 % cheaper (one with an
-  ammonia refrigerator costs 392,449 $/y, 429,255 before), one is 0.015 %
-  dearer.
+  results: 10 of 104 reviewed designs are 0.02 to 12.7 % cheaper (one with an
+  ammonia refrigerator costs 392,449 $/y, 429,255 before) and none is dearer;
+  one with two evaporators costs 380,352 $/y, 412,015 before. Of 22 more
+  refrigerators three over two periods are 2 to 7 % dearer: the free heat pump
+  loop now starts from a pinch design that was lost before and keeps its full
+  ``dt_cont``, or settles on another machine.
 - A design over several periods gets its heat pump or refrigerator also where
   the period listed first needs no heating or cooling. The machine was left out
   as having nothing to serve, while the same plant with its periods listed the
