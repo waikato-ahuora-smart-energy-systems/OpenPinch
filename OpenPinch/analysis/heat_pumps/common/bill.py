@@ -8,25 +8,26 @@ the condensers reject to the ambient coolers by duty.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import partial
 from typing import NamedTuple
 
 import numpy as np
 
 from ....analysis.economics import effective_electricity_price
 from ....domain.configuration import Configuration
-from ....domain.emission_accounting import accounted_emission_factor
 from ...settlement import Side, over_their_ranges
 from ...targeting.context import wanted_of_the_mains
+from ...targeting.cooling_bill import (
+    Cooling,
+    case_cooling,
+    utility_rates,
+    without_pockets,
+)
 from ...targeting.utilities import (
-    AMBIENT_ORDER,
-    ambient_sink,
     chillers_at_their_duty,
     cooling_margin,
     is_default_utility,
-    price_at,
-    priced_at_need,
     utility_side,
-    with_ambient_sink,
     without_a_machine,
 )
 from .air import CascadeWithAir
@@ -55,30 +56,6 @@ class Water(NamedTuple):
         """The lowest temperature (degC), before the machine's own approach,
         of heat it takes: it returns at its given temperature."""
         return max(self.supply, self.target) + self.approach
-
-
-class Cooling(NamedTuple):
-    """The cold utilities of a ``CaseBill``: their levels, a row a utility of
-    its price ($/MWh, carbon in) and emission factor (kg/kWh), the ambient
-    ``coolers`` in price order, and what is ``beyond`` their limits."""
-
-    side: Side
-    rates: np.ndarray
-    coolers: tuple[int, ...]
-    beyond: np.ndarray
-
-    def charge(self, T, offered, rejected: float) -> np.ndarray:
-        """The cost and emissions of the heat on offer above each of ``T`` and
-        of the ``rejected`` heat (kW), which goes to ambient by duty."""
-        sent = np.zeros(len(self.rates))
-        if offered[-1] > 0.0:
-            sent = self.side.duties(T, offered)
-        left = max(float(offered[-1]) - float(sent.sum()), 0.0) + rejected
-        for i in self.coolers:
-            more = min(left, max(float(self.side.limits[i] - sent[i]), 0.0))
-            sent[i] += more
-            left -= more
-        return sent @ self.rates + left * self.beyond
 
 
 @dataclass(frozen=True)
@@ -195,45 +172,22 @@ def case_bill(
             ]
         )
 
-    def rates(utilities) -> np.ndarray:
-        return np.array(
-            [
-                (
-                    price_at(utility, period_idx, carbon_price),
-                    accounted_emission_factor(utility, period_idx),
-                )
-                for utility in utilities
-            ]
-        ).reshape(-1, 2)
-
     def cooling(need: float) -> Cooling:
         cold = base_target.cold_utilities
         if not is_direct:
             wanted = wanted_of_the_mains(base_target)[1]
             cold = chillers_at_their_duty(cold, wanted, period_idx)
-        cold = with_ambient_sink(cold, config, period_idx)
-        cold = tuple(priced_at_need(cold, need, period_idx))
-        places = [(getattr(u, AMBIENT_ORDER, None) or {}) for u in cold]
-        coolers = sorted(
-            (i for i, place in enumerate(places) if period_idx in place),
-            key=lambda i: places[i][period_idx],
+        return case_cooling(
+            cold,
+            config,
+            period_idx,
+            need=need,
+            side=partial(side, is_hot=False),
+            cooler_rate=partial(_cooler_rate, costing=costing),
         )
-        factor = float(costing.utility_emission_factor)
-        beyond = np.array(
-            [float(costing.utility_price) + carbon_price * factor, factor]
-        )
-        costs, levels = rates(cold), side(cold, False)
-        sink = ambient_sink(cold, period_idx)
-        if sink is not None:
-            at = next(i for i, utility in enumerate(cold) if utility is sink)
-            for i in {at, *coolers}:
-                costs[i] = _cooler_rate(costs[i], costing)
-            if np.isinf(levels.limits[at]):
-                beyond = costs[at]
-        return Cooling(levels, costs, tuple(coolers), beyond)
 
     hot = tuple(base_target.hot_utilities)
-    hot_rates = rates(hot)
+    hot_rates = utility_rates(hot, period_idx, carbon_price)
     if costing.hpr_price_ratio_heat_to_ele is not None:
         electricity = effective_electricity_price(costing)
         hot_rates[:, 0] = float(costing.hpr_price_ratio_heat_to_ele) * electricity
@@ -344,13 +298,7 @@ def _without_pockets(cascade: CascadeWithAir, *, is_hot: bool, more=None):
         T = rising[::-1]
     if not is_hot:
         T, H = T[::-1], H[::-1]
-    least = np.minimum.accumulate(H)
-    # Where the flow falls back below its least, the curve is flat to there.
-    into = np.flatnonzero((H[1:] < least[:-1]) & (least[:-1] < H[:-1]))
-    if into.size:
-        part = (H[into] - least[into]) / (H[into] - H[into + 1])
-        T = np.insert(T, into + 1, T[into] + part * (T[into + 1] - T[into]))
-        least = np.insert(least, into + 1, least[into])
+    T, least = without_pockets(T, H)
     if not is_hot:
         return T[::-1], least[::-1]
     return T, least

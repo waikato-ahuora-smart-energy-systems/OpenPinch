@@ -578,6 +578,8 @@ class DirectOrcTarget(GraphBackedTarget, UtilitySummaryTarget):
     orc_total_annualized_cost_change: float
     # The CO2 change against no ORC (t/y): negative when it saves CO2.
     orc_emissions_change: Any = None
+    # Why the target has no machine: it is then the case without an ORC.
+    no_machine_reason: Optional[str] = None
 
 
 AnyTargetModel = (

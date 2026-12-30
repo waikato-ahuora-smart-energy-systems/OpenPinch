@@ -80,14 +80,6 @@ _ZONAL_SITES = ("zonal_site.json", "zonal_site_multiperiod.json")
 _DEARER = "improves on the baseline"
 _NO_MINIMUM = "failed to return any local minima"
 _NO_OPTIMUM = "failed to return an optimal result"
-_NO_ORC_GAIN = {
-    "No beneficial ORC": (
-        "region",
-        "community",
-        "no heating",
-        "Four-stream-Yee-and-Grossmann-1990-1.json",
-    )
-}
 _COLD_SURPLUS = ("chocolate_factory.json", "dairy_chilling_multiperiod.json")
 
 # By target method, what it answers where it does not add up: a part of the
@@ -168,12 +160,10 @@ TABLE: dict[str, dict[str, tuple[str, ...]]] = {
     },
     "carnot_orc": {
         **_NOTHING_TO_COOL,
-        **_NO_ORC_GAIN,
         "is too cold for an ORC": _COLD_SURPLUS,
     },
     "organic_rankine_cycle": {
         **_NOTHING_TO_COOL,
-        **_NO_ORC_GAIN,
         "No configured ORC working fluid can evaporate": _COLD_SURPLUS,
     },
     "brayton_heat_pump": _NOT_AVAILABLE,

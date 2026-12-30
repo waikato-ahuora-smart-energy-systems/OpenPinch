@@ -1940,6 +1940,8 @@ class TargetAccessor:
         minimises the total annual cost change: annualised ORC capital, less
         the value of the power, plus the change in cooling. Hot utility is
         unchanged. Returns ``None`` when there is no surplus below the pinch.
+        Where no ORC pays, the target is the case without one, with a warning
+        and the reason in ``no_machine_reason``.
 
         On a multiperiod problem with ``ORC_MULTIPERIOD_OPTIMIZATION_ENABLED``
         one machine serves every period: each unit evaporates at one

@@ -16,6 +16,7 @@ from .inputs import OrcTargetInputs
 from .profile import OrcHeatSource
 
 __all__ = [
+    "OrcDoesNotPay",
     "OrcSearchResult",
     "OrcTargetingError",
     "initial_points",
@@ -32,7 +33,11 @@ _NO_PAYBACK = 1000.0
 
 
 class OrcTargetingError(ValueError):
-    """No ORC design pays, or the search found no valid design."""
+    """No ORC can work on the surplus, or the search found no valid design."""
+
+
+class OrcDoesNotPay(OrcTargetingError):
+    """No ORC design pays, or none within ``ORC_CAPITAL_BUDGET``."""
 
 
 @dataclass(frozen=True)
@@ -58,6 +63,7 @@ def evaluate_carnot_orc(
         Q_in=design.Q_in_total,
         Q_out=design.Q_out_total,
         inputs=inputs,
+        bill_change=source.bill_change(design),
     )
     return design, costs
 
@@ -185,12 +191,12 @@ def require_beneficial(
     best: OrcSearchResult | None, inputs: OrcTargetInputs
 ) -> OrcSearchResult:
     """Return ``best`` if it saves money within ``ORC_CAPITAL_BUDGET``,
-    else raise ``OrcTargetingError``: at least 1 $/y on its total annualised
+    else raise ``OrcDoesNotPay``: at least 1 $/y on its total annualised
     cost change, or, under "operating_cost" and "payback", on its operation
     (power less cooling)."""
     budget = inputs.capital_budget
     if best is not None and budget is not None and best.costs.capital_cost > budget:
-        raise OrcTargetingError(
+        raise OrcDoesNotPay(
             f"No ORC within ORC_CAPITAL_BUDGET ({float(budget):g} $): every "
             "design found costs more to install."
         )
@@ -202,12 +208,12 @@ def require_beneficial(
             else best.costs.power_value - best.costs.cooling_cost_change
         )
         if saving is None or saving < _MIN_BENEFIT:
-            raise OrcTargetingError(
+            raise OrcDoesNotPay(
                 "No beneficial ORC: no design's power is worth more than its cooling."
             )
         return best
     if best is None or best.costs.total_annualized_cost_change > -_MIN_BENEFIT:
-        raise OrcTargetingError(
+        raise OrcDoesNotPay(
             "No beneficial ORC: no design's power is worth more than its "
             "annualised capital and cooling."
         )

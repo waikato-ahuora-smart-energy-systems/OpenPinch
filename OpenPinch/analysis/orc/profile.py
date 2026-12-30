@@ -3,8 +3,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 import numpy as np
+
+if TYPE_CHECKING:
+    from .bill import OrcBill
 
 __all__ = ["OrcHeatSource", "orc_heat_source_from_gcc", "share_at"]
 
@@ -23,6 +27,9 @@ class OrcHeatSource:
 
     T: np.ndarray
     H: np.ndarray
+    # The period's utility bill (``OrcBill``); None where an ORC's cooling has
+    # a price of its own.
+    bill: OrcBill | None = None
 
     def __post_init__(self) -> None:
         T = np.asarray(self.T, dtype=float)
@@ -48,6 +55,11 @@ class OrcHeatSource:
     def surplus(self) -> float:
         """Heat rejected to cold utility below the pinch, in kW."""
         return float(self.H[-1])
+
+    def bill_change(self, design) -> float | None:
+        """The change of the utility bill ($/y) with an ORC of ``design``, or
+        ``None`` where the source has no bill."""
+        return None if self.bill is None else self.bill.change(self, design)
 
     def heat_at(self, T_s: float) -> float:
         """Cascaded heat at shifted temperature ``T_s`` (linear in T)."""

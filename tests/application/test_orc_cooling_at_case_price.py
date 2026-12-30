@@ -12,7 +12,6 @@ import warnings
 import pytest
 
 from OpenPinch import PinchProblem
-from OpenPinch.analysis.orc.search import OrcTargetingError
 
 
 def test_orc_cooling_cost_change_is_its_utility_cost_change_over_the_year():
@@ -174,13 +173,17 @@ def test_an_orc_that_relieves_the_cheaper_main_counts_that_mains_price():
     )
 
 
-def test_an_orc_that_loses_money_on_the_bill_is_refused():
-    # K3: at half load the bill rises by 24,119 $/y, so the ORC loses 7,721
-    # $/y; it was returned as saving 24,026 $/y.
-    problem = _two_mains(ORC_LOAD_FRACTION=0.5)
+def test_an_orc_at_half_load_relieves_the_dearer_main():
+    # K3: at half load the search took heat above LPS (2 $/MWh), where the bill
+    # rises by 24,119 $/y, and the ORC was refused. Below LPS its 500 kW leave
+    # HW at 20 $/MWh and 463 kW go to CU at 12: -36,905 $/y.
+    orc = _two_mains(ORC_LOAD_FRACTION=0.5).target.carnot_orc()
 
-    with pytest.raises(OrcTargetingError, match="ORC_LOAD_FRACTION"):
-        problem.target.carnot_orc()
+    assert orc.orc_evaporating_temperatures[0] < 139.0
+    assert float(orc.orc_cooling_cost_change) == pytest.approx(
+        (float(orc.orc_condenser_duty) * 12.0 - 500.0 * 20.0) * 8.3, rel=1e-6
+    )
+    assert float(orc.orc_total_annualized_cost_change) < -43_800.0
 
 
 def test_an_orcs_co2_change_is_that_of_the_utilities():
@@ -194,6 +197,136 @@ def test_an_orcs_co2_change_is_that_of_the_utilities():
         float(orc.utility_emissions.value) - float(base.utility_emissions.value),
         rel=1e-6,
     )
+
+
+def _sold_main(heat=20000.0, **options):
+    """Heat from 220 to 60 degC beside a main at 140 degC sold at 20 $/MWh."""
+
+    def stream(name, supply, target, duty):
+        return {
+            "zone": "P",
+            "name": name,
+            "t_supply": supply,
+            "t_target": target,
+            "heat_flow": duty,
+            "dt_cont": 5.0,
+        }
+
+    def utility(name, supply, target, price):
+        return {
+            "name": name,
+            "type": "Cold",
+            "t_supply": supply,
+            "t_target": target,
+            "price": price,
+            "dt_cont": 5.0,
+        }
+
+    return PinchProblem(
+        {
+            "streams": [
+                stream("H", 220.0, 60.0, heat),
+                stream("C", 20.0, 40.0, 100.0),
+            ],
+            "utilities": [
+                utility("LPS", 140.0, 141.0, -20.0),
+                utility("CW", 15.0, 20.0, 2.0),
+            ],
+            "options": options,
+        },
+        project_name="P",
+    )
+
+
+def test_an_orc_beside_a_sold_main_is_the_size_that_pays():
+    # C-19: 8,750 kW of the process heat raises steam sold at 20 $/MWh. The
+    # search priced all the heat an ORC takes at the cooling water's 2 $/MWh, so
+    # it chose 12,555 kW, on which the bill loses 837,537 $/y, and the call was
+    # refused. By hand, level by level over evaporating temperature and duty,
+    # 7,760 kW at 82 degC saves 295,719 $/y.
+    problem = _sold_main()
+    base = problem.target.direct_heat_integration()
+    orc = problem.target.carnot_orc(maximum_restarts=1, maximum_iterations=60)
+    hours = problem.master_zone.config.costing.annual_op_time
+
+    change = float(orc.orc_total_annualized_cost_change)
+    bill = (float(orc.utility_cost) - float(base.utility_cost)) * hours
+    capital = float(orc.orc_annualized_capital_cost)
+    assert change == pytest.approx(
+        capital - float(orc.orc_power_value) + bill, rel=1e-9
+    )
+    assert change < -295_700.0
+
+
+def test_a_shared_orc_beside_a_sold_main_is_the_size_that_pays():
+    # C-19: two periods alike need the machine of one, but a shared ORC was
+    # searched at the water's price and refused.
+    heat = {"values": [20000.0, 20000.0], "unit": "kW"}
+    problem = _sold_main(
+        heat,
+        PROBLEM_PERIOD_IDS=["a", "b"],
+        ORC_MULTIPERIOD_OPTIMIZATION_ENABLED=True,
+    )
+    orc = problem.target.carnot_orc(
+        maximum_restarts=1, maximum_iterations=60, period_id="a"
+    )
+
+    assert float(orc.orc_total_annualized_cost_change) < -295_700.0
+
+
+def test_an_orc_that_frees_a_limited_cooler_prices_the_chiller_within_its_limit():
+    # The case needs 5,300 kW of cooling and its water gives 5,100, so what the
+    # chiller rejects costs the default cooler's 50 $/MWh: 20 + 50 x 1.2 = 80.
+    # An ORC of 315 kW brings the need to 4,985 kW, and the water takes it all:
+    # 20 + 2 x 1.2 = 22.4. The finished bill kept 80.
+    def stream(name, supply, target, duty):
+        return {
+            "zone": "P",
+            "name": name,
+            "t_supply": supply,
+            "t_target": target,
+            "heat_flow": duty,
+            "dt_cont": 5.0,
+        }
+
+    def utility(name, supply, target, price, **limit):
+        return {
+            "name": name,
+            "type": "Cold",
+            "t_supply": supply,
+            "t_target": target,
+            "price": price,
+            "dt_cont": 5.0,
+            **limit,
+        }
+
+    problem = PinchProblem(
+        {
+            "streams": [
+                stream("H", 200.0, 60.0, 5000.0),
+                stream("K", 12.0, 5.0, 300.0),
+            ],
+            "utilities": [
+                utility("CW", 15.0, 20.0, 2.0, maximum_heat_flow=5100.0),
+                utility("Chill", 0.0, 2.0, 20.0),
+            ],
+            "options": {"COSTING_UTILITY_PRICE": 50.0},
+        },
+        project_name="P",
+    )
+
+    def chiller_price(target):
+        return next(
+            float(u.price.to("$/MWh").value)
+            for u in target.cold_utilities
+            if u.name == "Chill"
+        )
+
+    assert chiller_price(problem.target.direct_heat_integration()) == pytest.approx(
+        80.0
+    )
+    orc = problem.target.carnot_orc(maximum_restarts=1, maximum_iterations=30)
+    assert chiller_price(orc) == pytest.approx(22.4)
 
 
 def _main_and_coolers(*coolers, **options):
@@ -346,14 +479,17 @@ def test_an_orcs_changes_are_the_same_after_an_earlier_target(zone, shared):
     assert changes(later) == pytest.approx(alone, rel=1e-6)
 
 
-def test_a_losing_orc_is_refused_after_an_earlier_target_too():
-    # L3: at half load it loses money on the bill, but the compressor's
-    # electricity, counted as its saving, made it pay.
-    problem = _beside_a_compressor(ORC_LOAD_FRACTION=0.5)
+def test_a_losing_orc_is_not_offered_after_an_earlier_target_either():
+    # L3: at this capital the best ORC loses 5,500 $/y, but the compressor's
+    # electricity, 27,216 $/y counted as its saving, made it pay.
+    problem = _beside_a_compressor(
+        ORC_LOAD_FRACTION=0.5, COSTING_ORC_EQUIPMENT_COST=8.0e6
+    )
     problem.target.direct_heat_integration(zone="P")
 
-    with pytest.raises(OrcTargetingError, match="ORC_LOAD_FRACTION"):
-        problem.target.carnot_orc(zone="P")
+    with pytest.warns(UserWarning, match="No beneficial ORC"):
+        orc = problem.target.carnot_orc(zone="P")
+    assert orc.orc_n_stages == 0
 
 
 def test_a_shared_orc_with_only_a_main_counts_the_years_bill():

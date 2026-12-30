@@ -51,20 +51,24 @@ def orc_costs(
     Q_in: float,
     Q_out: float,
     inputs: OrcTargetInputs,
+    bill_change: float | None = None,
 ) -> OrcCosts:
     """Return the annual cost change of an ORC against no ORC.
 
-    The ORC takes ``Q_in`` from the process, which then needs that much less
-    cooling, and its condenser needs ``Q_out`` of cooling. Its net power is
-    valued at the electricity price. A negative total means it pays.
+    Its cooling costs ``bill_change`` ($/y), what it makes of the case's utility
+    bill. Without one, the ORC takes ``Q_in`` from the process, which then needs
+    that much less cooling, and its condenser needs ``Q_out`` of cooling. Its net
+    power is valued at the electricity price. A negative total means it pays.
     """
     machine = orc_machine_capital_costs(W_net, inputs)
     capital = float(machine.sum())
     annualized = capital * float(inputs.capital_recovery_factor)
     W_total = float(np.maximum(np.asarray(W_net, dtype=float), 0.0).sum())
     power_value = W_total * inputs.power_value
-    cooling_change = (float(Q_out) - float(Q_in)) * inputs.cooling_value
-    cooling_change += float(Q_in) * (inputs.cooling_value - inputs.relieved_value)
+    cooling_change = bill_change
+    if cooling_change is None:
+        cooling_change = (float(Q_out) - float(Q_in)) * inputs.cooling_value
+        cooling_change += float(Q_in) * (inputs.cooling_value - inputs.relieved_value)
     return OrcCosts(
         machine_capital_costs=tuple(float(c) for c in machine),
         capital_cost=capital,

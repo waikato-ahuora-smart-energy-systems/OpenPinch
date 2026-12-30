@@ -18,6 +18,11 @@ Breaking changes and new refusals
   machine size without a network, and returned a design with no machine.
 - ``POWER_BOILER_EFFICIENCY`` is removed. A case stored with it still loads, with
   a warning, and leaves it out; a call given it is refused.
+- ``carnot_orc`` and ``organic_rankine_cycle`` no longer raise
+  ``OrcTargetingError`` where no ORC pays. They return the case without one,
+  with a warning and the reason in ``no_machine_reason``; no stages, no power
+  and no cost change. A surplus too cold for an ORC and an unknown fluid still
+  raise.
 
 Changed results
 
@@ -28,6 +33,15 @@ Changed results
   higher: 187.3 kW of work from steam at 20 $/MWh is charged 31,085 $/y for
   36,570, and the turbine of the packaged ``pulp_mill`` earns 8.12 million $/y for
   7.51.
+- An ORC is sized on the utility bill it really changes, each utility at its own
+  price, for one period and for a machine shared by periods. The search priced
+  all the heat an ORC takes alike, so beside a steam main sold at 20 $/MWh it
+  chose one that lost 837,537 $/y of income, and the call was refused; it now
+  finds one below the main that saves 295,800 $/y. A case with one cooler does not
+  change, and none of the packaged cases does.
+- Where an ORC brings the cooling of a case back within the limit of its water,
+  a chiller beside it is priced at the water again, not at the cooler beyond the
+  limit.
 - The dt_cont multiplier scales the approach of a machine, ``HPR_DT_CONT``,
   ``HPR_DT_ENV_CONT`` and ``ORC_DT_CONT``, as it scales every stream's
   contribution, in a target, a design, a retrofit and the case

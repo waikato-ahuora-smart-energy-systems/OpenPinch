@@ -137,6 +137,7 @@ def evaluate_simulated_orc(
         Q_in=design.Q_in_total,
         Q_out=design.Q_out_total,
         inputs=inputs,
+        bill_change=source.bill_change(design),
     )
     return design, costs
 

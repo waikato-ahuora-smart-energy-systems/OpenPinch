@@ -291,6 +291,22 @@ def shared_simulated_orc(
     return installed, operation, _year_costs(installed, operation, periods, inputs)
 
 
+def _cooling_change(
+    period: SharedOrcPeriod, design: OrcDesign, inputs: OrcTargetInputs
+) -> float:
+    """What a period's operation makes of its cooling's cost ($/y, as if it
+    ran all year): the change of its utility bill, or the ORC's own price of
+    cooling where that is set, each period's its own (Codex review of #821)."""
+    change = period.source.bill_change(design)
+    if change is not None:
+        return change
+    price = period.cooling_value
+    if price is None:
+        price = inputs.cooling_value
+    relieved = price if period.relieved_value is None else period.relieved_value
+    return design.Q_out_total * float(price) - design.Q_in_total * float(relieved)
+
+
 def _year_costs(
     installed: OrcDesign,
     operation: dict[str, OrcDesign],
@@ -304,26 +320,9 @@ def _year_costs(
     power = sum(
         period.share * operation[period.period_id].W_net_total for period in periods
     )
-    # Each period's cooling at its own price (Codex review of #821).
     cooling_change = sum(
-        period.share
-        * (
-            operation[period.period_id].Q_out_total
-            - operation[period.period_id].Q_in_total
-        )
-        * (
-            inputs.cooling_value
-            if period.cooling_value is None
-            else float(period.cooling_value)
-        )
+        period.share * _cooling_change(period, operation[period.period_id], inputs)
         for period in periods
-    )
-    cooling_change += sum(
-        period.share
-        * operation[period.period_id].Q_in_total
-        * (float(period.cooling_value) - float(period.relieved_value))
-        for period in periods
-        if period.cooling_value is not None and period.relieved_value is not None
     )
     power_value = power * inputs.power_value
     return OrcCosts(

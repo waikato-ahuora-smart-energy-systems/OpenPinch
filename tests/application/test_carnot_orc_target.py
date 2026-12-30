@@ -5,7 +5,6 @@ from __future__ import annotations
 import pytest
 
 from OpenPinch import PinchProblem
-from OpenPinch.analysis.orc.search import OrcTargetingError
 from OpenPinch.domain.enums import TargetType
 from OpenPinch.domain.targets import DirectOrcTarget
 
@@ -101,14 +100,22 @@ def test_no_surplus_below_the_pinch_gives_no_orc_target():
     assert problem.target.carnot_orc() is None
 
 
-def test_an_orc_that_does_not_pay_is_reported():
+def test_where_no_orc_pays_the_target_is_the_case_with_the_reason():
+    # It raised an error, which ended a call for many zones or periods.
     problem = _problem()
+    base = problem.target.direct_heat_integration()
 
-    with pytest.raises(OrcTargetingError, match="No beneficial ORC"):
-        problem.target.carnot_orc(
+    with pytest.warns(UserWarning, match="Site: No beneficial ORC"):
+        target = problem.target.carnot_orc(
             options={"COSTING_ORC_EQUIPMENT_COST": 1e12},
             maximum_iterations=20,
         )
+
+    assert "No beneficial ORC" in target.no_machine_reason
+    assert target.orc_n_stages == 0
+    assert target.orc_net_power == target.orc_total_annualized_cost_change == 0.0
+    assert float(target.utility_cost) == pytest.approx(float(base.utility_cost))
+    assert target.cold_utility_target == pytest.approx(base.cold_utility_target)
 
 
 def test_orc_results_are_reported_with_units():

@@ -2,8 +2,9 @@
 
 The ORC is a heat engine on a zone's process surplus below the pinch: its
 evaporators take heat the process would otherwise reject to cold utility, and
-its condensers reject what is not turned into power to cooling. It shares no
-code or settings with heat pump and refrigeration targeting.
+its condensers reject what is not turned into power to cooling. With heat pump
+and refrigeration targeting it shares the price of the cooling left
+(``targeting.cooling_bill``), and no settings.
 """
 
 from __future__ import annotations
@@ -36,13 +37,25 @@ from ..targeting.utilities import (
     charge_rejected_heat,
     compute_utility_cost,
     compute_utility_emissions,
+    cooling_margin,
+    priced_at_need,
     retarget_residual_utilities,
     with_ambient_sink,
 )
+from .bill import (
+    condenser_needed,
+    orc_bill,
+    orc_columns,
+    orc_residual_gcc,
+    rejects_by_duty,
+    with_condenser,
+)
 from .carnot import OrcDesign
+from .costing import OrcCosts
 from .inputs import OrcTargetInputs
-from .profile import orc_heat_source_from_gcc, share_at
+from .profile import orc_heat_source_from_gcc
 from .search import (
+    OrcDoesNotPay,
     OrcSearchResult,
     OrcTargetingError,
     optimise_carnot_orc,
@@ -185,9 +198,69 @@ def compute_direct_orc_target(
 
     ``ORC_MODEL``, set by the calling method, selects ``"carnot"`` or
     ``"simulated"``; the simulated search starts from the Carnot design.
-    Returns ``None`` when the zone has no surplus below the pinch. Raises
-    ``OrcTargetingError`` when the surplus is too cold or no ORC pays.
+    Returns ``None`` when the zone has no surplus below the pinch. Where no ORC
+    pays, the target is the case without one and says why
+    (``no_machine_reason``). Raises ``OrcTargetingError`` when the surplus is
+    too cold or the case names an unknown fluid.
     """
+    try:
+        return _orc_target(zone, args)
+    except OrcDoesNotPay as error:
+        reason = str(error)
+    warnings.warn(
+        f"{zone.address}: {reason} The target is the case without an ORC.",
+        UserWarning,
+        stacklevel=2,
+    )
+    idx, period_id = get_period_index(period_ids=zone.period_ids, args=args)
+    base = without_turbine(zone.targets[TargetType.DI.value])
+    cost, emitted = base._cost_and_emissions_without_components()
+    dt_phase_change = float(zone.config.thermal.dt_phase_change)
+    none = OrcSearchResult(
+        design=OrcDesign((), (), float(zone.config.orc.t_cond), (), ()),
+        costs=OrcCosts((), 0.0, 0.0, 0.0, 0.0, 0.0),
+        x=(),
+    )
+    return DirectOrcTarget.model_validate(
+        {
+            **_target_identity(zone, idx, period_id),
+            "pt": deepcopy(base.pt),
+            "graphs": orc_graphs(base.pt, none.design, dt_phase_change),
+            "hot_utilities": base.hot_utilities.copy(deep=True),
+            "cold_utilities": base.cold_utilities.copy(deep=True),
+            "hot_utility_target": base.hot_utility_target,
+            "cold_utility_target": base.cold_utility_target,
+            "heat_recovery_target": base.heat_recovery_target,
+            "heat_recovery_limit": base.heat_recovery_limit,
+            "degree_of_int": base.degree_of_int,
+            "utility_cost": cost,
+            "utility_emissions": Value(emitted, "t/y"),
+            "hot_pinch": base.hot_pinch,
+            "cold_pinch": base.cold_pinch,
+            **_orc_summary(none, model=str(zone.config.orc.model)),
+            "orc_emissions_change": Value(0.0, "t/y"),
+            "no_machine_reason": reason,
+        }
+    )
+
+
+def _target_identity(zone: Zone, idx: int, period_id) -> dict:
+    """The fields of an ORC target that say what it is a target of."""
+    return {
+        "zone_name": zone.name,
+        "scope": zone.address,
+        "zone_type": zone.type,
+        "type": TargetType.DORC.value,
+        "parent_zone": zone.parent_zone,
+        "config": zone.config,
+        "period_id": period_id,
+        "period_idx": idx,
+    }
+
+
+def _orc_target(zone: Zone, args: dict | None) -> DirectOrcTarget | None:
+    """``compute_direct_orc_target``, raising ``OrcDoesNotPay`` where no ORC
+    pays."""
     idx, period_id = get_period_index(period_ids=zone.period_ids, args=args)
     base_target = without_turbine(zone.targets[TargetType.DI.value])
     pt = deepcopy(base_target.pt)
@@ -214,8 +287,12 @@ def compute_direct_orc_target(
             f"({zone.config.costing.utility_price:g} $/MWh); give a cold utility "
             "that starts near ENV_TEMPERATURE.",
             UserWarning,
-            stacklevel=3,
+            stacklevel=4,
         )
+    by_the_bill = cooling is not None and _priced_by_the_bill(zone.config.costing)
+    if by_the_bill and source is not None:
+        bill = orc_bill(base_target, zone.config, inputs, idx)
+        source = replace(source, bill=bill)
     _warn_condenser_below_cooler(cold_utilities, inputs, period_idx=idx)
     model = str(zone.config.orc.model)
     if shared_over_periods:
@@ -263,7 +340,7 @@ def compute_direct_orc_target(
     emitted = None
     if cooling is not None:
         emitted = float(utilities["utility_emissions"].to("t/y").value) - base_emitted
-    if cooling is not None and _priced_by_the_bill(zone.config.costing):
+    if by_the_bill:
         if shared_over_periods:
             change = _shared_bill_change(
                 shared, periods, period_targets, inputs, zone.config.costing
@@ -271,26 +348,12 @@ def compute_direct_orc_target(
         else:
             change = (utilities["utility_cost"] - base_cost) * inputs.annual_hours
         result = _settled(result, change)
-        try:
-            require_beneficial(result, inputs)
-        except OrcTargetingError as error:
-            raise OrcTargetingError(
-                "No beneficial ORC: the best design found costs more than it saves "
-                "once the utility bill prices its cooling. An ORC of another size "
-                "may still pay: try other values of ORC_LOAD_FRACTION."
-            ) from error
+        require_beneficial(result, inputs)
     return DirectOrcTarget.model_validate(
         {
-            "zone_name": zone.name,
-            "scope": zone.address,
-            "zone_type": zone.type,
-            "type": TargetType.DORC.value,
-            "parent_zone": zone.parent_zone,
-            "config": zone.config,
+            **_target_identity(zone, idx, period_id),
             "pt": pt,
             "graphs": orc_graphs(pt, result.design, inputs.dt_phase_change),
-            "period_id": period_id,
-            "period_idx": idx,
             **utilities,
             **_orc_summary(result, model=model),
             "orc_emissions_change": _orc_emissions_change(
@@ -332,8 +395,8 @@ def _priced_by_the_bill(costing) -> bool:
 
 def _settled(result: OrcSearchResult, change: float) -> OrcSearchResult:
     """``result`` with ``change``, the change of the utility bill ($/y), as
-    its cooling cost change. The search prices all cooling an ORC takes over
-    alike; the bill knows which utilities it relieves (K3)."""
+    its cooling cost change: the figure the search charged it (``OrcBill``),
+    read from the finished target."""
     costs = result.costs
     total = costs.annualized_capital_cost - costs.power_value + change
     return replace(
@@ -415,8 +478,14 @@ def _shared_periods(
                 # Each period's cooling at its own price (Codex review of #821).
                 _, cooling, relieved = _cooling_with_an_orc(target, zone.config, at)
                 inputs = orc_target_inputs(
-                    zone.config, args, cooling=cooling, relieved=relieved
+                    machine_configuration(zone),
+                    args,
+                    cooling=cooling,
+                    relieved=relieved,
                 )
+                if cooling is not None and _priced_by_the_bill(zone.config.costing):
+                    bill = orc_bill(target, zone.config, inputs, at)
+                    source = replace(source, bill=bill)
                 periods.append(
                     SharedOrcPeriod(
                         pid,
@@ -432,13 +501,6 @@ def _shared_periods(
     return tuple(periods), targets
 
 
-def _condenser_needed(cooler, dt_cont: float, *, period_idx: int) -> float:
-    """The lowest temperature (degC) at which a condenser gives all its heat
-    to ``cooler``: the cooler's return plus both approaches (its shifted
-    maximum temperature is its return plus its own)."""
-    return float(cooler.shifted_maximum_temperature[period_idx]) + float(dt_cont)
-
-
 def _warn_condenser_below_cooler(cold_utilities, inputs, *, period_idx: int) -> None:
     """Warn when the ambient cooler returns too warm for the ORC's condenser
     (review finding 74; V-06): its heat is then booked by duty and the power
@@ -446,7 +508,7 @@ def _warn_condenser_below_cooler(cold_utilities, inputs, *, period_idx: int) -> 
     cooler = ambient_sink(cold_utilities, period_idx)
     if cooler is None:
         return
-    needed = _condenser_needed(cooler, inputs.dt_cont, period_idx=period_idx)
+    needed = condenser_needed(cooler, inputs.dt_cont, period_idx=period_idx)
     if inputs.T_cond < needed - tol:
         warnings.warn(
             f"The ORC condenses at {inputs.T_cond:g} degC (ORC_T_COND) but "
@@ -455,7 +517,7 @@ def _warn_condenser_below_cooler(cold_utilities, inputs, *, period_idx: int) -> 
             "charged to the case's ambient coolers all the same; raise ORC_T_COND "
             "for the power that allows, or give a colder cold utility.",
             UserWarning,
-            stacklevel=4,
+            stacklevel=5,
         )
 
 
@@ -483,92 +545,6 @@ def _orc_summary(result: OrcSearchResult, *, model: str) -> dict:
     }
 
 
-def _orc_profiles(design: OrcDesign, dt_phase_change: float):
-    """Each unit's evaporator profile; a step where the design has none."""
-    return design.profiles or tuple(
-        ((T_s, T_s - dt_phase_change), (0.0, 1.0)) for T_s in design.T_evap_shifted
-    )
-
-
-def _orc_columns(
-    T_vals: np.ndarray,
-    columns: dict,
-    design: OrcDesign,
-    dt_phase_change: float,
-) -> tuple[np.ndarray, dict, np.ndarray]:
-    """Put ``columns`` on the problem table grid plus the evaporator points.
-
-    Returns the falling grid, the columns on it (original rows keep their
-    values; inserted rows are interpolated) and the heat the ORC takes at or
-    above each grid temperature.
-    """
-    profiles = _orc_profiles(design, dt_phase_change)
-    T = np.asarray(T_vals, dtype=float)
-    extra = [t for T_profile, _ in profiles for t in T_profile]
-    new_T = np.array(
-        sorted({t for t in extra if not np.any(np.abs(T - t) <= tol)}), dtype=float
-    )
-    grid = np.concatenate([T, new_T])
-    order = np.argsort(-grid, kind="stable")
-    grid = grid[order]
-    ascending = np.argsort(T, kind="stable")
-    projected = {}
-    for label, values in columns.items():
-        values = np.asarray(values, dtype=float)
-        projected[label] = np.concatenate(
-            [values, np.interp(new_T, T[ascending], values[ascending])]
-        )[order]
-    taken = np.zeros_like(grid)
-    for (T_profile, share), Q in zip(profiles, design.Q_in, strict=True):
-        taken = taken + Q * share_at(grid, np.asarray(T_profile), np.asarray(share))
-    return grid, projected, taken
-
-
-def orc_residual_gcc(
-    T_vals: np.ndarray,
-    H_net: np.ndarray,
-    design: OrcDesign,
-    dt_phase_change: float,
-) -> tuple[np.ndarray, np.ndarray]:
-    """Return the GCC with the ORC evaporators as sinks, on shifted T.
-
-    Each evaporator takes its heat along its profile, so the cascade falls by
-    the heat taken at or above each temperature. Designs without profiles
-    take each unit's heat over ``dt_phase_change`` below its temperature.
-    """
-    grid, columns, taken = _orc_columns(T_vals, {"H": H_net}, design, dt_phase_change)
-    return grid, columns["H"] - taken
-
-
-def _with_condenser(
-    T_vals: np.ndarray,
-    H_net: np.ndarray,
-    design: OrcDesign,
-    *,
-    dt_cont: float,
-    dt_phase_change: float,
-) -> tuple[np.ndarray, np.ndarray]:
-    """Add the condenser's reject to a cascade as a source at its temperature."""
-    T_shifted = float(design.T_cond) - float(dt_cont)
-    T_profile = (T_shifted, T_shifted - dt_phase_change)
-    T = np.asarray(T_vals, dtype=float)
-    H = np.asarray(H_net, dtype=float)
-    new_T = np.array(
-        sorted({t for t in T_profile if not np.any(np.abs(T - t) <= tol)}),
-        dtype=float,
-    )
-    grid = np.concatenate([T, new_T])
-    order = np.argsort(-grid, kind="stable")
-    ascending = np.argsort(T, kind="stable")
-    values = np.concatenate([H, np.interp(new_T, T[ascending], H[ascending])])
-    grid = grid[order]
-    # The cascade gains the reject at and below the condenser.
-    rejected = design.Q_out_total * share_at(
-        grid, np.asarray(T_profile), np.asarray((0.0, 1.0))
-    )
-    return grid, values[order] + rejected
-
-
 def orc_graphs(
     pt: ProblemTable,
     design: OrcDesign,
@@ -586,7 +562,7 @@ def orc_graphs(
         ProblemTableLabel.H_NET_COLD,
     )
     available = {label: pt[label] for label in labels if label.value in pt.columns}
-    grid, columns, taken = _orc_columns(
+    grid, columns, taken = orc_columns(
         pt[ProblemTableLabel.T], available, design, dt_phase_change
     )
     graphs = {}
@@ -640,13 +616,15 @@ def _residual_utility_summary(
         base_target.cold_utilities, base_target.config, period_idx
     )
     # A cooler too warm for the condenser takes its heat by duty (V-06).
-    cooler = ambient_sink(cold_utilities, period_idx)
-    by_duty = cooler is not None and (
-        _condenser_needed(cooler, dt_cont, period_idx=period_idx)
-        > float(design.T_cond) - dt_phase_change + tol
+    by_duty = rejects_by_duty(
+        cold_utilities,
+        design.T_cond,
+        dt_cont=dt_cont,
+        dt_phase_change=dt_phase_change,
+        period_idx=period_idx,
     )
     if not by_duty:
-        T_vals, residual = _with_condenser(
+        T_vals, residual = with_condenser(
             T_vals, residual, design, dt_cont=dt_cont, dt_phase_change=dt_phase_change
         )
     # Heat taken that is not there has to come from hot utility (V-08).
@@ -671,6 +649,13 @@ def _residual_utility_summary(
         H_net=net,
         is_process_stream=True,
     )["updates"]
+    rejected = design.Q_out_total if by_duty else 0.0
+    margin = cooling_margin(cold_utilities, period_idx)
+    if margin is not None:
+        # A limit binds, or no longer does, with the ORC in place.
+        cooling = float(net[-1]) + rejected
+        need = max(margin.need + cooling - float(base_target.cold_utility_target), 0.0)
+        cold_utilities = priced_at_need(cold_utilities, need, period_idx)
     net_pt = ProblemTable({ProblemTableLabel.T: T_vals, ProblemTableLabel.H_NET: net})
     hot_utilities, cold_utilities = retarget_residual_utilities(
         T_vals=T_vals,
@@ -688,7 +673,7 @@ def _residual_utility_summary(
     )
     cold_utilities = charge_rejected_heat(
         cold_utilities,
-        design.Q_out_total if by_duty else 0.0,
+        rejected,
         base_target.config,
         period_idx=period_idx,
         machine="the ORC",
