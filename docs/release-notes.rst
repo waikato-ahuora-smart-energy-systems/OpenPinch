@@ -565,11 +565,17 @@ Heat exchanger networks
   thrown away and the pinch design came back alone; its temperatures are now
   read from its duties. Of two such two-period cases, one goes from 219,707 to
   215,150 $/y and one from 253,840 to 243,135 $/y.
-- A thermal derivative or evolution task started from a network whose approach
-  differs in its last digit runs. It failed with "Cannot set a disallowed
-  match's constant 3.75 to 3.749999999999999", and its network was missing from
-  the result: in two such cases the best goes from 294,779 to 288,764 $/y and
-  from 264,032 to 239,864 $/y.
+- A thermal derivative or evolution task no longer ends on "Cannot set a
+  disallowed match's constant 3.75 to 3.749999999999999", or "2.625 to 86.99".
+  The approach of a match its simplified network does not allow stays as it is, wherever the
+  solver left it; the network was missing from the result. In six two-period
+  cases the best goes from 294,779 to 288,764 $/y, from 264,032 to 239,864,
+  from 402,885 to 373,568, from 661,620 to 629,627, from 590,933 to 585,290
+  and from 345,439 to 259,143.
+- A simplified network, one without the stages it hardly uses, takes its cold
+  streams in at their supply temperature. Where a stage left out had carried
+  heat they came in warmer, so the network was refused and the dearer one
+  kept: 395,473 for 390,893 $/y in one two-period case.
 
 0.13.1 (2026-12-28)
 -------------------
