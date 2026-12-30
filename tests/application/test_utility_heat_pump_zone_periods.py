@@ -15,6 +15,7 @@ from OpenPinch import PinchProblem
 from OpenPinch.application.workflows.case_derivation import (
     _case_with_utility_heat_pump_zones,
 )
+from OpenPinch.application.workflows.heat_pump_design import heat_pump_design_case
 from tests.analysis.heat_pumps.two_level_site import two_level_site_source
 
 # Heat pump mechanics with a small search: heat at the electricity price,
@@ -111,6 +112,38 @@ def test_the_zones_write_each_heat_pump_stream_in_every_period():
     }
     assert len(records["HP_H1"]["heat_flow"].get("values", ())) == 2
     assert len(records["HP_C1"]["t_supply"].get("values", ())) == 2
+
+
+@pytest.mark.parametrize("periods", [("base", "peak"), ("peak", "base")])
+def test_a_machine_that_only_one_period_runs_joins_the_site_in_either_order(periods):
+    """B wants no steam at base, so the target holds a design point for peak
+    alone. Listed (base, peak), the point was looked for by its place among all
+    the periods and the whole site design stopped with an IndexError (recheck
+    of S5, 2026-12-31)."""
+    source = two_level_site_source(PERIODS | {"PROBLEM_PERIOD_IDS": list(periods)})
+    wanted = {"base": 0.0, "peak": 800.0}
+    source["streams"][1]["heat_flow"] = {
+        "values": [wanted[period] for period in periods],
+        "unit": "kW",
+    }
+    problem = PinchProblem(source=source, project_name="periods")
+
+    run = heat_pump_design_case(
+        problem,
+        1.0,
+        placement="utility",
+        load={"fraction": 1.0},
+        levels={"condensers": 1, "evaporators": 1},
+    )
+
+    condenser, _evaporator = [
+        stream
+        for stream in run.case.to_problem_json()["streams"]
+        if stream["heat_pump"] is not None
+    ]
+    given = dict(zip(periods, condenser["heat_flow"]["values"]))
+    assert given == {"base": 0.0, "peak": pytest.approx(800.0, rel=1e-3)}
+    assert condenser["heat_pump"]["level"] == 0
 
 
 def test_with_heat_pump_streams_takes_a_shared_design_on_a_site_of_periods():

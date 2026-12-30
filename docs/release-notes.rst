@@ -335,6 +335,7 @@ Heat exchanger networks
   as having nothing to serve, while the same plant with its periods listed the
   other way had it: a plant that needs heat in its second period only costs
   116,024 $/y with its heat pump in both orders, and cost 131,074 in one.
+  A site design takes such a machine in either order too.
 - A network shows the load its heat pump was asked for beside the one it serves.
   A target's load is a starting size, which the network may change, also with
   ``HPR_ENFORCE_HEATING_DUTY``: a design asked for 750 kW can return a machine
