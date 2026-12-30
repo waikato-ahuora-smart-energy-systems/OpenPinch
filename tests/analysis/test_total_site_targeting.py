@@ -227,13 +227,19 @@ def test_compute_indirect_integration_targets_auto_aligns_utility_profile_grids(
         rejected_heat_cost=0.0,
         rejected_heat_emissions=0.0,
     )
-    zone.net_hot_streams.add(
+    net_hot_streams = StreamCollection()
+    net_hot_streams.add(
         Stream(
             name="NetHot",
             supply_temperature=300.0,
             target_temperature=100.0,
             heat_flow=20.0,
         )
+    )
+    monkeypatch.setattr(
+        indirect,
+        "_reconstruct_subzone_direct_profiles",
+        lambda *_args, **_kwargs: (net_hot_streams, StreamCollection()),
     )
 
     site_pt = ProblemTable(

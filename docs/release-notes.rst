@@ -47,6 +47,15 @@ Breaking changes and new refusals
 
 Changed results
 
+- A utility heat pump or refrigerator on a process or a unit operation without
+  zones of its own serves what that zone needs. It found nothing to serve,
+  because the zone's utility row held 0 kW; with one unit operation around the
+  same streams it worked. That base row of such a call now holds the zone's own
+  utilities. Total Site calls still give such a zone no utility row.
+- ``direct_heat_integration``, ``heat_exchanger_area_and_cost`` and
+  ``energy_transfer`` answer on a region and a community with
+  ``include_subzones=True``, with a row for every zone. They raised
+  ``RuntimeError``.
 - The heat behind a turbine's power costs and emits what the same steam does for
   a process. It was divided by ``POWER_BOILER_EFFICIENCY`` (0.85), so one kWh of
   a main cost a turbine 17.6 % more, although a price of a hot utility is one of

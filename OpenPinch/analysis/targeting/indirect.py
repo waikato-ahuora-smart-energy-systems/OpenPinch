@@ -87,7 +87,7 @@ def compute_subzone_aggregate_target(
     # components' work in it: the caller charges only the rest.
     machine_electricity = component_work = 0.0
 
-    for subzone in zone.subzones.values():
+    for subzone in _parts(zone):
         # A child Site takes part through its Total Site result (review
         # finding 19); any other child through its Direct Integration.
         t = without_turbine(
@@ -300,7 +300,7 @@ def _processes_by_temperature(zone: Zone, idx: int | None):
     """The shifted temperatures of each process of the zone, those of its sites
     too, with the heat (kW) it wants below and offers above each of them, and its
     (hot, cold) utilities by temperature with no limit."""
-    for child in zone.subzones.values():
+    for child in _parts(zone):
         site_target = _child_site_target(child)
         if site_target is not None:
             yield from site_target._processes
@@ -495,9 +495,7 @@ def _least_cost_settlement(
     programme settles the processes and the site at once
     (``least_site_cost``).
     """
-    if not zone.subzones:
-        return None
-    free = [_child_site_target(child) is None for child in zone.subzones.values()]
+    free = [_child_site_target(child) is None for child in _parts(zone)]
     fixed = [
         tuple([float(u.heat_flow[idx]) for u in side] for side in utilities)
         for utilities, is_process in zip(children, free, strict=True)
@@ -626,11 +624,6 @@ def _reconstruct_subzone_direct_profiles(
     zone's own Direct Integration profiles remain
     independent.
     """
-    if not zone.subzones:
-        zone.subzone_net_hot_streams = StreamCollection()
-        zone.subzone_net_cold_streams = StreamCollection()
-        return zone.net_hot_streams, zone.net_cold_streams
-
     period_idx, _period_id = get_period_index(period_ids=zone.period_ids, args=args)
     zone.subzone_net_hot_streams = StreamCollection()
     zone.subzone_net_cold_streams = StreamCollection()
@@ -642,7 +635,7 @@ def _reconstruct_subzone_direct_profiles(
     # The utilities the site pools, so that its process and utility profiles
     # are of one balance.
     for subzone, (hot_utilities, cold_utilities) in zip(
-        zone.subzones.values(), children, strict=True
+        _parts(zone), children, strict=True
     ):
         if _child_site_target(subzone) is not None:
             # A child Site takes part through its own Total Site result:
@@ -895,7 +888,7 @@ def _pooled_utilities(
 def _children_utilities(zone: Zone, idx: int | None, duties: _Duties) -> list[tuple]:
     """The (hot, cold) utilities of each of the zone's children
     (``_child_utilities``)."""
-    return [_child_utilities(child, idx, duties) for child in zone.subzones.values()]
+    return [_child_utilities(child, idx, duties) for child in _parts(zone)]
 
 
 def _rejected_heat(zone: Zone, idx: int | None, cold_utilities) -> tuple[float, float]:
@@ -935,11 +928,19 @@ def _added_up(
     )
 
 
+def _parts(zone: Zone) -> list[Zone]:
+    """The zones whose utilities ``zone`` settles: those it holds, or itself, its
+    own only part, for a process or a unit operation that holds none. Such a zone
+    is asked only for the base of a utility heat pump."""
+    alone = zone.type in (ZoneType.P.value, ZoneType.UO.value)
+    return list(zone.subzones.values()) or ([zone] if alone else [])
+
+
 def _processes_and_sites(zone: Zone) -> tuple[list[Zone], list[Zone]]:
     """The zone's children that share its limits, and its child sites, each of
     which holds them for itself: a ``maximum_heat_flow`` is the limit of one
     site (the user, 2026-12-27)."""
-    children = list(zone.subzones.values())
+    children = _parts(zone)
     sites = [child for child in children if _child_site_target(child) is not None]
     return [child for child in children if child not in sites], sites
 

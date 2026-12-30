@@ -443,6 +443,9 @@ placement selects a compatible scalar HPR residual. Without it, the established
 ordinary process workflow applies. With it, the source study remains unchanged:
 direct integration returns ``ResidualUtilityTarget``, all integration returns
 ``TargetOutput``, and placement returns a solved residual ``PinchProblem``.
+Direct and all integration, area and cost, energy transfer, exergy, cogeneration,
+heat pump, refrigeration and ORC targets run on a region, a community, a site, a
+process and a unit operation, with and without ``include_subzones``.
 For all integration, omitted ``include_subzones`` means true for ordinary cases
 and false for a scalar HPR or residual case; explicit expansion is unsupported
 for a frozen scalar basis.
