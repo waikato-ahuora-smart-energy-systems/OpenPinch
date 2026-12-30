@@ -401,15 +401,16 @@ def test_exergy_targeting_service_auto_selects_total_site_first(monkeypatch):
 
 
 def test_exergy_after_a_direct_target_of_a_site_stands_on_its_total_site_target():
-    # Review of 0.13.0 (C-25): 0.7712 after a Direct target of the site,
-    # 0.4517 after a Total Site one.
+    # Review of 0.13.0 (C-25, V-23): 0.7712 after a Direct target of the site,
+    # 0.4517 after a Total Site one, which left out the heat transfer inside
+    # its processes. This site has one process, so the two are the same.
     problem = PinchProblem("basic_pinch.json")
     problem.target.direct_heat_integration()
 
     target = problem.target.exergy()
 
     assert target.type == TargetType.II.value
-    assert target.ETE == pytest.approx(0.4517, abs=5e-5)
+    assert target.ETE == pytest.approx(0.7712, abs=5e-5)
 
 
 def test_exergy_targeting_service_honours_explicit_base_target_type(monkeypatch):

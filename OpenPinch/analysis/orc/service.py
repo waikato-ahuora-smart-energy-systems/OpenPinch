@@ -47,6 +47,7 @@ from .bill import (
     orc_bill,
     orc_columns,
     orc_residual_gcc,
+    orc_streams,
     rejects_by_duty,
     with_condenser,
 )
@@ -349,9 +350,16 @@ def _orc_target(zone: Zone, args: dict | None) -> DirectOrcTarget | None:
             change = (utilities["utility_cost"] - base_cost) * inputs.annual_hours
         result = _settled(result, change)
         require_beneficial(result, inputs)
+    hot_streams, cold_streams = orc_streams(
+        result.design,
+        dt_cont=inputs.dt_cont,
+        dt_phase_change=inputs.dt_phase_change,
+    )
     return DirectOrcTarget.model_validate(
         {
             **_target_identity(zone, idx, period_id),
+            "orc_hot_streams": hot_streams,
+            "orc_cold_streams": cold_streams,
             "pt": pt,
             "graphs": orc_graphs(pt, result.design, inputs.dt_phase_change),
             **utilities,

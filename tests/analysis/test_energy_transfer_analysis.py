@@ -233,6 +233,12 @@ def test_energy_transfer_service_handles_period_context_and_error_paths():
         )
 
 
+def test_the_diagram_says_why_it_cannot_stand_on_a_heat_pump():
+    # The refusal named the target's type and not what is wrong with it.
+    with pytest.raises(ValueError, match="leaves a machine's streams out"):
+        _normalize_energy_transfer_base_target_type(TargetType.DHP.value)
+
+
 def test_ensure_energy_transfer_base_target_reports_missing_and_stale_refreshes():
     zone = SimpleNamespace(
         name="Plant",

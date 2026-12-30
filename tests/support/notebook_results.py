@@ -102,7 +102,9 @@ NOTEBOOK_RESULTS: dict[str, tuple[str, ...]] = {
         "area_cost.total_cost",
         "exergy.exergy_sources",
         "by_period(period_area_cost, 'area')",
-        "by_period(period_exergy, 'exergy_sources')",
+        # This site gives its surplus to cooling water, at ambient temperature,
+        # so it has no exergy source.
+        "by_period(period_exergy, 'exergy_sinks')",
         "[exergy_curve, exergy_loads]",
     ),
     "08_carnot_heat_pump_and_refrigeration.ipynb": (

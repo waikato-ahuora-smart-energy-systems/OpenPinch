@@ -13,8 +13,9 @@ Prerequisites
 None for the zone's own heat target: a call that names no ``base_target``
 stands on the Total Site target of a site, community or region and on the
 Direct target of a process or a unit operation, solved when it is missing.
-What was run before makes no difference. For another target, such as a heat
-pump's, run it first and name it.
+What was run before makes no difference. For another target, run it first and
+name it as ``base_target``: a heat pump, a refrigerator (each on the process or
+on the utility system) or an ORC.
 
 Sample Case
 -----------
@@ -42,14 +43,34 @@ The selected thermal target is enriched with fields such as
 ``exergy_sources``, ``exergy_sinks``, ``ETE``, ``exergy_released``,
 ``exergy_req_min``, and ``exergy_des_min``.
 
-``ETE`` is the exergy transfer effectiveness of the Balanced Composite Curves:
-the exergy gained by the cold balanced composite over the exergy released by
-the hot balanced composite (``exergy_released``). Both include the utilities
-(and any heat-pump streams) and are taken relative to ``ENV_TEMPERATURE``.
-Below ambient the roles swap: cooling a stream there raises its exergy, so the
-hot curve gains and the cold curve releases. ETE is at most 100 percent; the
-shortfall is the exergy destroyed in heat transfer. Across periods, ETE is
-weighted by ``exergy_released``.
+``ETE`` is the exergy transfer effectiveness: the exergy gained by the streams
+that gain over the exergy released by those that release it
+(``exergy_released``), relative to ``ENV_TEMPERATURE``. Every target is counted
+in one way, each stream at its real temperatures:
+
+- the process streams of the zone and of all zones below it,
+- the utilities the target itself reports, after its machine where it has one,
+- the streams of its machine: a heat pump's or refrigerator's condensers and
+  evaporators, an ORC's evaporators and condenser.
+
+Below ambient the roles swap: cooling a stream there raises its exergy, so a
+hot stream gains and a cold one releases. ETE lies between 0 and 1; the
+shortfall is the exergy destroyed in heat transfer, and
+``exergy_released * (1 - ETE)`` is the destruction that utility placement
+reports for the same utilities. A machine's work is not part of it, nor is what
+is destroyed inside the machine. Steam that one process raises and another uses
+leaves the site's balance, so it is not counted. For ``pulp_mill`` as a site the
+effectiveness is 0.634. Across periods, ETE is weighted by ``exergy_released``.
+
+``exergy_sources`` and ``exergy_sinks`` belong to the net load, not to all heat
+transfer: what is left over below the pinch and what is still needed above it.
+On a process that is its grand composite curve, on a site what its processes
+give to the utility mains and take from them, and after a machine what the
+machine leaves of either. A site that gives its surplus to cooling water near
+ambient temperature has next to no source: ask for a process (``zone=...``) to
+see the exergy of the heat itself. The heat an ORC or a heat pump rejects to a cooler is
+not part of the load it leaves. ``exergy_req_min`` and ``exergy_des_min`` are
+read from the exergetic grand composite curve of the same load.
 
 ``exergy_des_min`` is the exergy of the below-pinch surplus rejected to cold
 utility, read from the bottom of the exergetic grand composite curve. It is
@@ -72,6 +93,12 @@ Graph accessors are available after enrichment:
 
    gcc_x = problem.plot.exergetic_grand_composite_curve()
    nlp_x = problem.plot.exergetic_net_load_profiles()
+
+The exergetic net load profile is not laid out like the ordinary one, which
+puts the surplus left of zero and the deficit right of it. Both exergy curves
+run along the positive axis. The surplus is summed from the cold end and the
+deficit from the hot end, so each starts at zero and ends at its total,
+``exergy_sources`` or ``exergy_sinks``.
 
 Use ``zone=...``, ``include_subzones=True``, and ``period_id=...`` on
 ``problem.target.exergy`` when the exergy scope needs to match a specific

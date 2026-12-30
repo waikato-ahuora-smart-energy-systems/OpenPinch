@@ -451,12 +451,10 @@ def test_exergy_curves_already_on_real_temperatures_are_not_moved():
     [
         (TargetType.DI.value, False, set()),
         (TargetType.II.value, True, {"H_HOT_UT", "H_COLD_UT"}),
-        (TargetType.DHP.value, False, {"H_HOT_HP", "H_COLD_HP"}),
-        (
-            TargetType.IHP.value,
-            True,
-            {"H_HOT_UT", "H_COLD_UT", "H_HOT_HP", "H_COLD_HP"},
-        ),
+        # What a heat pump leaves of the process is on shifted temperatures,
+        # and of the site's mains on real ones.
+        (TargetType.DHP.value, False, set()),
+        (TargetType.IHP.value, True, {"H_NET_HOT", "H_NET_COLD"}),
     ],
 )
 def test_exergy_spec_marks_curves_built_on_real_temperatures(
@@ -484,7 +482,19 @@ def test_exergy_spec_marks_curves_built_on_real_temperatures(
     pt = {ProblemTableLabel.T: np.array([100.0, 50.0, 0.0])}
     for offset, name in enumerate(columns, start=1):
         pt[ProblemTableLabel[name]] = np.array([0.0, float(offset), 2.0 * offset])
-    target = SimpleNamespace(type=target_type, pt=pt, config=None)
+    left = SimpleNamespace(
+        temperatures=pt[ProblemTableLabel.T],
+        net=pt[ProblemTableLabel.H_NET],
+        cooling=pt[ProblemTableLabel.H_NET_HOT],
+        heating=pt[ProblemTableLabel.H_NET_COLD],
+        temperature_basis="real" if gcc_is_real else "shifted",
+    )
+    target = SimpleNamespace(
+        type=target_type,
+        pt=pt,
+        config=None,
+        hpr_residual=SimpleNamespace(profile=left),
+    )
 
     spec = _resolve_target_exergy_spec(target)
 

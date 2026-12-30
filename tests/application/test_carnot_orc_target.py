@@ -61,6 +61,41 @@ def test_carnot_orc_turns_surplus_into_power_without_extra_hot_utility():
     assert all(t > 30.0 for t in target.orc_evaporating_temperatures)
 
 
+def test_an_orc_target_carries_the_streams_of_its_machine():
+    target = _problem().target.carnot_orc(stages=2, maximum_iterations=20)
+
+    heat_in, supplies = [], []
+    for stream in target.orc_cold_streams:
+        heat_in.append(float(stream.heat_flow[0]))
+        supplies.append(float(stream.supply_temperature[0]))
+        assert stream.target_temperature[0] > stream.supply_temperature[0]
+    (condenser,) = target.orc_hot_streams
+
+    assert sum(heat_in) == pytest.approx(target.orc_heat_in)
+    assert sorted(supplies) == pytest.approx(
+        sorted(target.orc_evaporating_temperatures)
+    )
+    assert float(condenser.heat_flow[0]) == pytest.approx(target.orc_condenser_duty)
+    assert float(condenser.supply_temperature[0]) == 30.0
+
+
+def test_exergy_stands_on_the_target_of_an_orc():
+    # It was refused: "Unsupported exergy base_target_type 'Direct ORC'".
+    problem = _problem()
+    base = problem.target.exergy(base_target=problem.target.direct_heat_integration())
+    orc = problem.target.carnot_orc(stages=2, maximum_iterations=20)
+
+    target = problem.target.exergy(base_target=orc)
+
+    assert target.type == TargetType.DORC.value
+    assert 0.0 < target.ETE < 1.0
+    # The ORC takes most of the surplus's exergy, and adds no heating.
+    assert target.exergy_sources < 0.5 * base.exergy_sources
+    assert target.exergy_sinks == pytest.approx(base.exergy_sinks, abs=1e-6)
+    destroyed = target.exergy_released * (1.0 - target.ETE)
+    assert destroyed < base.exergy_released * (1.0 - base.ETE)
+
+
 def test_carnot_orc_settings_reach_the_design():
     problem = _problem()
 

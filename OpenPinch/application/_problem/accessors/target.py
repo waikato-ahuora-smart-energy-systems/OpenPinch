@@ -2212,7 +2212,8 @@ class TargetAccessor:
         """Target the exergy of ``zone``'s streams and utilities, relative to
         ``ENV_TEMPERATURE``: the exergy each side supplies and takes, and the
         destruction of its heat recovery. With ``base_target``, on the case that
-        target leaves; without, on the zone's own heat target, as
+        target leaves: a heat pump's, a refrigerator's and an ORC's count the
+        machine's own streams too. Without, on the zone's own heat target, as
         ``cogeneration``.
         """
         runtime = dict(options or {})

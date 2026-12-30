@@ -39,6 +39,20 @@ Changed results
   chose one that lost 837,537 $/y of income, and the call was refused; it now
   finds one below the main that saves 295,800 $/y. A case with one cooler does not
   change, and none of the packaged cases does.
+- Exergy is counted in one way for every target: the process streams of the zone
+  and of all zones below it, the utilities the target itself reports and the
+  streams of its machine, each at its real temperatures. A site's ``ETE`` left
+  out what its processes destroy inside themselves, a Region's came to 1.06, and
+  a heat pump's was read with the utilities of the case without it. ``ETE`` of a
+  site: ``pulp_mill`` 0.634 for 0.670, ``zonal_site`` 0.796 for 0.922,
+  ``chocolate_factory`` 0.700 for 0.857 and ``basic_pinch`` 0.771 for 0.452. The
+  exergy destroyed is now the one utility placement reports for the same
+  utilities. Direct targets do not change.
+- ``exergy_sources`` of a site is what its processes give to the utility mains and
+  ``exergy_sinks`` what they take, as on a process. The two were the other way
+  round: 85.5 and 10.9 MW on ``pulp_mill`` are now 10.9 and 85.5. After a heat
+  pump they, ``exergy_req_min`` and ``exergy_des_min`` belong to the load that the
+  heat pump leaves.
 - Where an ORC brings the cooling of a case back within the limit of its water,
   a chiller beside it is priced at the water again, not at the cooler beyond the
   limit.
@@ -805,11 +819,16 @@ Turbines, ORC, vapour recompression and exergy
   right) or, with unit operations, on their summed use without heat recovery:
   the 16 processes of ``pulp_mill`` sum to 21,087 kW instead of 31,390. Exergy
   of ``basic_pinch`` was 0.77 or 0.45 by the call before, and an error on a
-  fresh problem; it is 0.45. Name a heat pump's or refrigerator's target to
+  fresh problem; it is the site's, 0.77 as counted now. Name a heat pump's or refrigerator's target to
   stand on it. Both now also take ``include_subzones=True`` on any site or
   region, where they could raise.
 - The year of an all-periods cogeneration run counts a period without turbine
   work as 0 kW. The yearly summary and the Excel export raised an error.
+- ``exergy`` takes the target of a refrigerator, on the process or on the utility
+  system, and of an ORC as ``base_target``; it refused both. The target of an ORC
+  holds its machine's streams in ``orc_hot_streams`` and ``orc_cold_streams``.
+- ``energy_transfer`` says why it cannot stand on a machine's target: its diagram
+  leaves a machine's streams out.
 - The exergetic figures show their turning point at ambient temperature. The
   point was dropped where it lay on one line with its neighbours. No number
   moves.

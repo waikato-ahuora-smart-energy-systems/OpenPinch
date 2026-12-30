@@ -13,6 +13,8 @@ from functools import partial
 import numpy as np
 
 from ...domain.configuration import Configuration, tol
+from ...domain.stream import Stream
+from ...domain.stream_collection import StreamCollection
 from ..targeting.cooling_bill import Cooling, case_cooling, without_pockets
 from ..targeting.utilities import (
     ambient_sink,
@@ -25,7 +27,13 @@ from .carnot import OrcDesign
 from .inputs import OrcTargetInputs
 from .profile import OrcHeatSource, share_at
 
-__all__ = ["OrcBill", "orc_bill", "orc_residual_gcc", "rejects_by_duty"]
+__all__ = [
+    "OrcBill",
+    "orc_bill",
+    "orc_residual_gcc",
+    "orc_streams",
+    "rejects_by_duty",
+]
 
 
 @dataclass(frozen=True, eq=False)
@@ -190,6 +198,36 @@ def orc_residual_gcc(
     """
     grid, columns, taken = orc_columns(T_vals, {"H": H_net}, design, dt_phase_change)
     return grid, columns["H"] - taken
+
+
+def orc_streams(
+    design: OrcDesign, *, dt_cont: float, dt_phase_change: float
+) -> tuple[StreamCollection, StreamCollection]:
+    """The condensers and the evaporators of ``design`` as hot and cold streams
+    on real temperatures, one for each step of an evaporator's profile. A
+    machine that stands idle has none."""
+    hot, cold = StreamCollection(), StreamCollection()
+
+    def add(collection, name, supply, target, heat):
+        if heat > tol:
+            collection.add(
+                Stream(
+                    name=name,
+                    supply_temperature=supply,
+                    target_temperature=target,
+                    heat_flow=heat,
+                    is_process_stream=False,
+                )
+            )
+
+    T_cond = design.T_cond
+    add(hot, "ORC_H1", T_cond, T_cond - dt_phase_change, design.Q_out_total)
+    profiles = _orc_profiles(design, dt_phase_change)
+    for unit, ((T, share), Q) in enumerate(zip(profiles, design.Q_in, strict=True), 1):
+        for step, heat in enumerate(Q * np.diff(share), 1):
+            warm, cool = T[step - 1] - dt_cont, T[step] - dt_cont
+            add(cold, f"ORC_C{unit}_{step}", cool, warm, float(heat))
+    return hot, cold
 
 
 def with_condenser(

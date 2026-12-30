@@ -1075,3 +1075,34 @@ def test_exergy_and_utility_placement_destroy_the_same_exergy(monkeypatch):
     assert _destroyed(placed.target.exergy(zone="P")) == pytest.approx(
         period.thermodynamic.exergy_destruction.value, rel=1e-6
     )
+
+
+def test_exergy_and_placement_destroy_the_same_exergy_on_a_site(monkeypatch):
+    # The site's figure left out what its processes destroy inside themselves.
+    def first_start(problem, *, method, **_kwargs):
+        start = OptimisationCandidate(0.0, problem.initial_points[0])
+        return OptimisationResult(method, (start,))
+
+    monkeypatch.setitem(
+        optimise_utility_placement.__kwdefaults__, "runner", first_start
+    )
+    problem = _problem(
+        [
+            {**stream, "zone": zone}
+            for stream, zone in zip(_FOUR_STREAMS, ("P1", "P2", "P2", "P1"))
+        ],
+        [
+            _utility("HPS", "Hot", 250.0, 249.0, 40.0),
+            _utility("CW", "Cold", 20.0, 30.0, 5.0),
+        ],
+    )
+
+    placed = problem.target.utility_placement(isothermal=2)
+
+    (period,) = placed.utility_placement_result.best.period_results
+    site = placed.target.exergy()
+    assert site.type == "Indirect"
+    assert 0.0 < site.ETE < 1.0
+    assert _destroyed(site) == pytest.approx(
+        period.thermodynamic.exergy_destruction.value, rel=1e-6
+    )

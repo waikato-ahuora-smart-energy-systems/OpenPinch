@@ -24,6 +24,7 @@ from OpenPinch.analysis.exergy.service import (
 )
 from OpenPinch.domain.configuration import Configuration
 from OpenPinch.domain.enums import GraphType, ProblemTableLabel, TargetType
+from OpenPinch.domain.hpr import HPRResidualData, HPRResidualProfile
 from OpenPinch.domain.problem_table import ProblemTable
 from OpenPinch.domain.stream_collection import StreamCollection
 from OpenPinch.domain.targets import (
@@ -65,32 +66,31 @@ def _ts_problem_table() -> ProblemTable:
     )
 
 
-def _dhp_problem_table() -> ProblemTable:
-    return _make_problem_table(
-        {
-            ProblemTableLabel.T: [90.0, 45.0, 20.0, -15.0],
-            ProblemTableLabel.H_NET_W_AIR: [0.0, 18.0, 30.0, 42.0],
-            ProblemTableLabel.H_NET_HOT: [28.0, 18.0, 6.0, 0.0],
-            ProblemTableLabel.H_NET_COLD: [0.0, 7.0, 16.0, 24.0],
-            ProblemTableLabel.H_HOT_UT: [12.0, 9.0, 2.0, 0.0],
-            ProblemTableLabel.H_COLD_UT: [0.0, 2.0, 5.0, 9.0],
-            ProblemTableLabel.H_HOT_HP: [8.0, 6.0, 2.0, 0.0],
-            ProblemTableLabel.H_COLD_HP: [0.0, 1.0, 4.0, 8.0],
-        }
+def _residual(basis: str) -> HPRResidualData:
+    """What a heat pump leaves of a load that needs 30 kW and gives 40 kW."""
+    return HPRResidualData(
+        profile=HPRResidualProfile(
+            temperatures=(90.0, 45.0, 20.0, -15.0),
+            net=(30.0, 0.0, 15.0, 40.0),
+            heating=(30.0, 0.0, 0.0, 0.0),
+            cooling=(0.0, 0.0, 15.0, 40.0),
+            temperature_basis=basis,
+        ),
+        period_id="0",
+        mode="heat_pump",
+        physical_temperatures=(90.0, -15.0),
+        physical_hot_composite=(0.0, 0.0),
+        physical_cold_composite=(0.0, 0.0),
+        thermal_slices=(),
     )
 
 
-def _ihp_problem_table() -> ProblemTable:
-    return _make_problem_table(
-        {
-            ProblemTableLabel.T: [110.0, 55.0, 15.0, -25.0],
-            ProblemTableLabel.H_NET_UT: [0.0, 14.0, 26.0, 38.0],
-            ProblemTableLabel.H_NET_HP: [0.0, 6.0, 12.0, 18.0],
-            ProblemTableLabel.H_HOT_UT: [18.0, 12.0, 4.0, 0.0],
-            ProblemTableLabel.H_COLD_UT: [0.0, 5.0, 11.0, 18.0],
-            ProblemTableLabel.H_HOT_HP: [10.0, 7.0, 3.0, 0.0],
-            ProblemTableLabel.H_COLD_HP: [0.0, 2.0, 6.0, 10.0],
-        }
+def _a_zone_without_streams() -> SimpleNamespace:
+    return SimpleNamespace(
+        hot_streams=StreamCollection(),
+        cold_streams=StreamCollection(),
+        hot_utilities=StreamCollection(),
+        cold_utilities=StreamCollection(),
     )
 
 
@@ -127,7 +127,8 @@ def _make_direct_heat_pump_target() -> DirectHeatPumpTarget:
         zone_name="Plant",
         type=TargetType.DHP.value,
         config=config,
-        pt=_dhp_problem_table(),
+        pt=_di_problem_table(),
+        hpr_residual=_residual("shifted"),
         hot_utilities=StreamCollection(),
         cold_utilities=StreamCollection(),
         hot_utility_target=0.0,
@@ -154,7 +155,8 @@ def _make_indirect_heat_pump_target() -> IndirectHeatPumpTarget:
         zone_name="Plant",
         type=TargetType.IHP.value,
         config=config,
-        pt=_ihp_problem_table(),
+        pt=_ts_problem_table(),
+        hpr_residual=_residual("real"),
         hot_utilities=StreamCollection(),
         cold_utilities=StreamCollection(),
         hot_utility_target=0.0,
@@ -256,7 +258,7 @@ def test_build_exergy_nlp_curves_handles_empty_constant_and_cross_ambient_branch
 def test_apply_exergy_targeting_populates_graphs_and_scalar_targets(factory):
     target = factory()
 
-    apply_exergy_targeting(target)
+    apply_exergy_targeting(target, zone=_a_zone_without_streams())
 
     assert GraphType.GCC_X.value in target.graphs
     assert GraphType.NLP_X.value in target.graphs
@@ -273,13 +275,13 @@ def test_apply_exergy_targeting_populates_graphs_and_scalar_targets(factory):
 def test_apply_exergy_targeting_returns_unsupported_targets_unchanged():
     target = SimpleNamespace(type="unsupported", graphs={})
 
-    assert apply_exergy_targeting(target) is target
+    assert apply_exergy_targeting(target, zone=None) is target
 
 
 def test_total_site_serialization_includes_exergy_fields_after_enrichment():
     target = _make_total_site_target()
 
-    apply_exergy_targeting(target)
+    apply_exergy_targeting(target, zone=_a_zone_without_streams())
     payload = serialize_target(target)
 
     assert payload["exergy_sources"] == {"value": target.exergy_sources, "unit": "kW"}

@@ -16,7 +16,13 @@ ENERGY_TRANSFER_TARGET_ORDER = (TargetType.II.value, TargetType.DI.value)
 def normalize_base_target_type(base_target_type: object | None) -> str | None:
     """Validate an explicit energy-transfer base-target override."""
     return _normalize_base_target_type(
-        base_target_type, ENERGY_TRANSFER_TARGET_ORDER, service="energy-transfer"
+        base_target_type,
+        ENERGY_TRANSFER_TARGET_ORDER,
+        service="energy-transfer",
+        reason=(
+            "The diagram stacks the heat cascades of the process streams and "
+            "leaves a machine's streams out."
+        ),
     )
 
 
