@@ -222,10 +222,15 @@ def test_of_two_retrofits_with_one_score_the_better_net_benefit_is_kept():
     assert result.frontier[1].network == full.network
 
 
-def _retrofit(monkeypatch, **held):
-    """A retrofit at heat pump sizes 1.0 and 0.5, whose machines cost
+def _retrofit(
+    monkeypatch, sizes=(1.0, 0.5), target_budgets=None, estimated=None, **held
+):
+    """A retrofit at heat pump ``sizes``, 1.0 and 0.5, whose machines cost
     800,000 and 400,000 $, held to ``held`` (its objective and budget): the
-    sizes searched and what the join was asked."""
+    sizes searched and what the join was asked. The budget each size is
+    targeted once more within is added to ``target_budgets``; a target puts its
+    machine at ``estimated`` $."""
+    from contextlib import nullcontext
     from dataclasses import replace
     from types import SimpleNamespace
 
@@ -233,10 +238,16 @@ def _retrofit(monkeypatch, **held):
         RetrofitSettings,
     )
     from OpenPinch.application.workflows import heat_pump_retrofit
+    from OpenPinch.domain.value import Value
     from tests.application.heat_pump_stream_cases import step_of_no_size
 
     base = SimpleNamespace(frontier=(SimpleNamespace(network=object()),))
     searched, asked = [], {}
+    budgets = [] if target_budgets is None else target_budgets
+
+    def configured(_root, configuration):
+        budgets.extend((configuration or {}).values())
+        return nullcontext()
 
     def search(problem, existing, settings, **arguments):
         if "heat_pump" in arguments:
@@ -248,13 +259,16 @@ def _retrofit(monkeypatch, **held):
         record = plain.record.model_copy(
             update={"capital_cost": 800_000.0 * load_fraction}
         )
-        return replace(plain, record=record), object()
+        return replace(plain, record=record), SimpleNamespace(
+            hpr_capital_cost=None if estimated is None else Value(estimated, "$")
+        )
 
     case = SimpleNamespace(
         _build_execution_master_zone=lambda: object(),
         to_problem_json=lambda: {"streams": []},
     )
     monkeypatch.setattr(heat_pump_retrofit, "run_retrofit_search", search)
+    monkeypatch.setattr(heat_pump_retrofit, "temporary_zone_configuration", configured)
     monkeypatch.setattr(heat_pump_retrofit, "heat_pump_step", step)
     monkeypatch.setattr(heat_pump_retrofit, "heat_pump_case", lambda *a, **k: case)
     monkeypatch.setattr(heat_pump_retrofit, "snapshot_problem", lambda p: p)
@@ -264,10 +278,10 @@ def _retrofit(monkeypatch, **held):
         lambda first, *rest, **kwargs: asked.update(kwargs),
     )
     heat_pump_retrofit.retrofit_with_heat_pump(
-        SimpleNamespace(period_ids={"0": 0}),
+        SimpleNamespace(period_ids={"0": 0}, _require_prepared_root_zone=object),
         object(),
         RetrofitSettings(heat_pump_cycle="carnot"),
-        sizes=(1.0, 0.5),
+        sizes=sizes,
         **held,
     )
     return searched, asked
@@ -278,6 +292,42 @@ def test_a_heat_pump_size_over_the_capital_budget_is_not_searched(monkeypatch):
         searched, _asked = _retrofit(monkeypatch, capital_budget=500_000.0)
 
     assert [step.record.load_fraction for step in searched] == [0.5]
+
+
+def test_a_size_over_the_budget_is_targeted_once_more_within_a_lower_one(monkeypatch):
+    # The target spends the budget by its own estimate of the exchangers, and
+    # the machine comes out 25 % dearer: the target's budget is lowered by that
+    # share, and by the 2 % a free heat pump over its budget aims below it.
+    budgets = []
+
+    with pytest.warns(UserWarning, match="over the capital budget.*may fit"):
+        _retrofit(
+            monkeypatch,
+            sizes=(1.0,),
+            target_budgets=budgets,
+            capital_budget=640_000.0,
+        )
+
+    assert budgets == [pytest.approx(0.98 * 640_000.0 / 1.25)]
+
+
+def test_a_target_that_spent_less_than_the_budget_is_held_below_what_it_spent(
+    monkeypatch,
+):
+    # A budget between what the target puts its machine at and what the
+    # retrofit does would not bind on the target at 98 % of its share.
+    budgets = []
+
+    with pytest.warns(UserWarning, match="over the capital budget"):
+        _retrofit(
+            monkeypatch,
+            sizes=(1.0,),
+            target_budgets=budgets,
+            estimated=500_000.0,
+            capital_budget=640_000.0,
+        )
+
+    assert budgets == [pytest.approx(0.98 * 500_000.0 / 1.25)]
 
 
 def test_a_retrofits_search_holds_the_heat_pump_to_the_capital_budget(monkeypatch):

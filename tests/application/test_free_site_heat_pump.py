@@ -241,6 +241,42 @@ def test_a_site_point_over_the_budget_with_its_machines_exchangers_is_refused(
     assert given["solve_fixed"](start, heat_pump_free.evaluated(start)) is None
 
 
+def test_a_site_check_over_the_budget_sizes_the_next_pass(monkeypatch):
+    # The start's network gives the machine no exchangers to pay for; the
+    # checked one takes it past the budget, so the next pass may not grow it.
+    from types import SimpleNamespace
+
+    from OpenPinch.application.workflows import heat_pump_free
+
+    run = _site_run()
+    given = _stub_site_loop(monkeypatch, _site_network(1000.0))
+    solved = _site_network(900.0)
+    solved.exchangers.append(
+        SimpleNamespace(source_stream="HP condenser.HP_H1", sink_stream="B.C", area=1e4)
+    )
+    monkeypatch.setattr(heat_pump_free, "site_duty_network", lambda *a, **k: solved)
+    boxes = []
+    monkeypatch.setattr(
+        heat_pump_free,
+        "free_heat_pump_point",
+        lambda *args, condenser, **kwargs: boxes.append(condenser[2]),
+    )
+    heat_pump_free.free_site_heat_pump(
+        run,
+        SimpleNamespace(result=None),
+        arguments={},
+        capital_budget=1.5 * run.record.capital_cost,
+    )
+    start = given["start"]
+
+    given["solve_fixed"](start, heat_pump_free.evaluated(start))
+    given["solve_free"](
+        start, heat_pump_free.evaluated(start), _local_model(start), 0.0, 0.5
+    )
+
+    assert boxes[0][1] < 1.0
+
+
 def test_a_site_run_re_solves_duties_each_pass_and_evolves_once(monkeypatch):
     # User 2026-12-18 ("Yes, evolve once", review row R10): each pass on a
     # site machine is checked by re-solving the moved site network's duties,

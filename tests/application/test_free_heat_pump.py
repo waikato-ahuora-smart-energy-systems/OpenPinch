@@ -508,8 +508,35 @@ def test_a_dearer_network_within_the_budget_beats_a_start_over_it(monkeypatch):
         capital_budget=2.0 * capital,
     )
     start = design_point(run.target)
+    fixed = solve_fixed(start, evaluate_design_point(start))
 
-    assert solve_fixed(start, evaluate_design_point(start)).cost < today.cost
+    assert fixed.cost < today.cost
+    assert (today.over_budget, fixed.over_budget) == (True, False)
+
+
+def test_a_kept_check_still_over_the_budget_says_so(monkeypatch):
+    # Cheaper to install than the start, so the loop may go on from it, but the
+    # design would still leave it out.
+    from types import SimpleNamespace
+
+    run = _half_load_run()
+    capital = run.record.capital_cost
+    _today, solve_fixed = _checks_within(
+        monkeypatch,
+        run,
+        SimpleNamespace(
+            total_annual_cost=1000.0, exchangers=_exchangers_worth(run, 1.5 * capital)
+        ),
+        SimpleNamespace(
+            total_annual_cost=1000.0,
+            exchangers=_exchangers_worth(run, 1.2 * capital),
+            source_metadata={},
+        ),
+        capital_budget=2.0 * capital,
+    )
+    start = design_point(run.target)
+
+    assert solve_fixed(start, evaluate_design_point(start)).over_budget
 
 
 def test_a_tespy_machine_is_moved_on_coolprop_and_says_so(monkeypatch):

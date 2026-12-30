@@ -17,6 +17,7 @@ from ...analysis.heat_exchanger_networks.errors import WorkflowContractError
 from ...analysis.heat_exchanger_networks.heat_pump_cost import (
     heat_pump_record,
     network_with_heat_pumps,
+    with_exchanger_capital,
 )
 from ...analysis.heat_exchanger_networks.reporting.ranking import (
     HEAT_PUMP_OBJECTIVE,
@@ -553,7 +554,9 @@ def design_with_heat_pump(
                     stacklevel=2,
                 )
                 continue
-        for load in loads:
+        # A load designed over the budget is followed by a smaller one, once.
+        tried = [(load, capital_budget is not None) for load in loads]
+        for load, may_shrink in tried:
             for approach in approaches:
                 if _past_deadline():
                     # A site design's time limit (HENS_SITE_TIME_LIMIT) bounds
@@ -618,6 +621,15 @@ def design_with_heat_pump(
                     )
                     continue
                 runs.extend(designed)
+                smaller = (
+                    _load_within_budget(
+                        designed, float(capital_budget), network_costing
+                    )
+                    if may_shrink
+                    else None
+                )
+                if smaller is not None:
+                    tried.append((smaller, False))
     if skipped:
         warnings.warn(
             f"{skipped} heat pump design{'s were' if skipped > 1 else ' was'} "
@@ -637,6 +649,28 @@ def design_with_heat_pump(
         settings=asked_options,
         costing=network_costing,
     )
+
+
+def _load_within_budget(designed, capital_budget: float, costing) -> dict | None:
+    """The load to design once more at where every heat pump network of the
+    ``(run, view)`` pairs ``designed`` is over ``capital_budget`` with the
+    exchangers on the machine's streams at ``costing``: the share of its load
+    that the cheapest one to install would cost the budget at, its cost taken
+    as going with its size. ``None`` where one is within it."""
+    from ...analysis.heat_exchanger_networks.results.selection import ranked_networks
+
+    machines = [
+        with_exchanger_capital(outcome.network, (run.record,), costing)[0]
+        for run, view in designed
+        for outcome in ranked_networks(view.result)
+    ]
+    cheapest = min(
+        machines, key=lambda machine: machine.installed_capital_cost, default=None
+    )
+    if cheapest is None or not cheapest.load_fraction:
+        return None
+    share = capital_budget / cheapest.installed_capital_cost
+    return {"fraction": share * cheapest.load_fraction} if share < 1.0 else None
 
 
 def _costing(problem, options: Mapping):
@@ -1076,7 +1110,8 @@ def heat_pump_design_view(
                 f"Heat pump {run.record.machine} costs {min(over_budget):,.0f} $ "
                 "with the exchangers on its streams, over the capital budget of "
                 f"{float(capital_budget):,.0f} $ (HPR_CAPITAL_BUDGET); "
-                f"{len(over_budget)} of its networks are left out.",
+                f"{len(over_budget)} of its networks are left out. A smaller load "
+                "in heat_pump may fit.",
                 UserWarning,
                 stacklevel=2,
             )

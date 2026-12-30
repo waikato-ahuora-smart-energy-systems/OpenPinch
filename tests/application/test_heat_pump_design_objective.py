@@ -118,6 +118,10 @@ def test_heat_pump_networks_rank_on_their_objective_ahead_of_plain_ones():
 A_DOLLAR_A_M2 = SimpleNamespace(hx_unit_cost=0.0, hx_area_coeff=1.0, hx_area_exp=1.0)
 
 
+# The view of a design that found no network.
+NO_VIEW = SimpleNamespace(result=SimpleNamespace(ranked_networks=(), method=None))
+
+
 def _exchangers(installed):
     """Two exchangers on the streams of machine HP, of ``installed`` $ in all."""
     return tuple(
@@ -382,7 +386,7 @@ def test_a_design_frees_each_heat_pump_within_the_budget_it_asks(monkeypatch):
         return run, view
 
     monkeypatch.setattr(design, "heat_pump_design_case", lambda *a, **k: object())
-    monkeypatch.setattr(design, "_design_or_trimmed", lambda d, run, m: (run, None))
+    monkeypatch.setattr(design, "_design_or_trimmed", lambda d, run, m: (run, NO_VIEW))
     # The stub run has no case to collect failed fits on (W12 row 12.0).
     monkeypatch.setattr(design, "_fixed_because", lambda run, arguments: "")
     monkeypatch.setattr(design, "_freed", freed)
@@ -397,6 +401,54 @@ def test_a_design_frees_each_heat_pump_within_the_budget_it_asks(monkeypatch):
     assert budgets == [2e5]
 
 
+def test_a_heat_pump_over_the_budget_is_designed_once_more_at_a_smaller_load(
+    monkeypatch,
+):
+    # The machine freed at 0.8 of the load costs 400,000 $, exchangers and all:
+    # at half of that load it may fit a budget of 200,000. It is over again
+    # there, and is not tried a third time.
+    import OpenPinch.analysis.heat_exchanger_networks.results.selection as selection
+    import OpenPinch.application.workflows.heat_pump_design as design
+
+    loads = []
+
+    def case(*_args, load=None, **_kwargs):
+        loads.append(load)
+        return object()
+
+    def designed(*_args, **_kwargs):
+        streams = tuple({"zone": "Site/P", "name": name} for name in ("HP_H1", "HP_C1"))
+        machine = _record(capital_cost=100_000.0, load_fraction=0.8, streams=streams)
+        network = _outcome(
+            "HP", utility=0.0, total=0.0, exchangers=_exchangers(300_000.0)
+        )
+        return [
+            (
+                SimpleNamespace(record=machine),
+                SimpleNamespace(result=(network,)),
+            )
+        ]
+
+    monkeypatch.setattr(selection, "ranked_networks", lambda result: result)
+    monkeypatch.setattr(design, "heat_pump_design_case", case)
+    monkeypatch.setattr(design, "_designed", designed)
+    monkeypatch.setattr(design, "_scaled", lambda problem, multiplier: problem)
+    monkeypatch.setattr(design, "_load_fractions", lambda *a, **k: [1.0])
+    prices = {
+        "COSTING_HX_UNIT_COST": 0.0,
+        "COSTING_HX_AREA_COEFF": 1.0,
+        "COSTING_HX_AREA_EXP": 1.0,
+    }
+    _view_asked(
+        monkeypatch,
+        {"options": {"HPR_CAPITAL_BUDGET": 2e5}},
+        multipliers=[1.0],
+        call_options=prices,
+    )
+
+    assert loads == [{"fraction": 1.0}, {"fraction": pytest.approx(0.4)}]
+
+
 def test_a_heat_pump_is_targeted_with_the_calls_settings_under_its_own(monkeypatch):
     # The target never saw the call's options=. A key in both places is the
     # heat pump's own; a key of the network's search is not the target's.
@@ -409,7 +461,7 @@ def test_a_heat_pump_is_targeted_with_the_calls_settings_under_its_own(monkeypat
         return object()
 
     monkeypatch.setattr(design, "heat_pump_design_case", case)
-    monkeypatch.setattr(design, "_design_or_trimmed", lambda d, run, m: (run, None))
+    monkeypatch.setattr(design, "_design_or_trimmed", lambda d, run, m: (run, NO_VIEW))
     monkeypatch.setattr(design, "_fixed_because", lambda run, arguments: "")
     monkeypatch.setattr(design, "_scaled", lambda problem, multiplier: problem)
     monkeypatch.setattr(design, "_load_fractions", lambda *a, **k: [0.5])
@@ -473,6 +525,18 @@ def test_a_heat_pump_over_the_capital_budget_is_not_designed(monkeypatch):
         )
 
     assert result.network.heat_pumps == (cheap,)
+
+
+def test_a_heat_pump_over_the_budget_names_a_smaller_load_as_the_way_out(monkeypatch):
+    dear = _record(capital_cost=900_000.0)
+
+    with pytest.warns(UserWarning, match="smaller load.*may fit"):
+        _ranked_view(
+            monkeypatch,
+            "auto",
+            [(dear, 100_000.0, 100_000.0)],
+            capital_budget=500_000.0,
+        )
 
 
 def test_a_heat_pump_pays_back_the_exchangers_on_its_streams_too(monkeypatch):

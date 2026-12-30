@@ -432,7 +432,17 @@ def _moved(
         over = machine.installed_capital_cost - float(capital_budget)
         return cost + _OVER_BUDGET_PRICE * max(over, 0.0)
 
-    incumbent = replace(incumbent, cost=ranked_cost(incumbent.cost, run.record, check))
+    def is_over(record, network) -> bool:
+        """Whether the machine is over the budget on ``network``."""
+        return capital_budget is not None and installed(
+            record, network
+        ).installed_capital_cost > float(capital_budget)
+
+    incumbent = replace(
+        incumbent,
+        cost=ranked_cost(incumbent.cost, run.record, check),
+        over_budget=is_over(run.record, check),
+    )
 
     def placed(point, performance):
         """``run`` with its machine at ``point``, costed as the design is."""
@@ -693,13 +703,19 @@ def _moved(
                     )
             except (WorkflowContractError, ValueError):
                 return None
-            if network is None or over_budget(moved.record, network):
+            if network is None:
+                return None
+            # The next pass sizes the machine by what this network makes it
+            # cost, whether or not it is within the budget.
+            solved_checks.append(network)
+            if over_budget(moved.record, network):
                 return None
             return FixedSolve(
                 network=(moved, network),
                 cost=ranked_cost(
                     site_cost(network) + moved.record.annual_cost, moved.record, network
                 ),
+                over_budget=is_over(moved.record, network),
             )
 
         def optimised(start_network):
@@ -737,6 +753,7 @@ def _moved(
                 moved.record,
                 network,
             ),
+            over_budget=is_over(moved.record, network),
         )
 
     outcome = run_outer_loop(

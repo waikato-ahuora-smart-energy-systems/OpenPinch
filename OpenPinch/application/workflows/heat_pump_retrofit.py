@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import warnings
+from contextlib import nullcontext
 from dataclasses import replace
 from types import SimpleNamespace
 
@@ -13,7 +14,10 @@ from ...analysis.heat_exchanger_networks.retrofit.heat_pump_targets import (
     as_piped_heat_pump,
     as_piped_heater_load,
 )
-from ...analysis.heat_exchanger_networks.retrofit.search import run_retrofit_search
+from ...analysis.heat_exchanger_networks.retrofit.search import (
+    HeatPumpOverBudgetError,
+    run_retrofit_search,
+)
 from ...analysis.heat_exchanger_networks.solver.arrays import annual_cost_scales
 from ...contracts.synthesis.retrofit import HeatExchangerNetworkRetrofitResult
 from ...domain.enums import StreamType
@@ -449,6 +453,34 @@ def joined(base, *sized, objective: str = "auto") -> HeatExchangerNetworkRetrofi
     )
 
 
+# The share of its budget a heat pump over it is targeted within again, as a
+# free heat pump over its budget is shrunk towards.
+_BUDGET_AIM = 0.98
+
+
+def _target_within(problem, budget: float | None):
+    """``problem``'s heat pump targets held to a capital ``budget`` of their
+    own, or to the problem's with ``None``."""
+    if budget is None:
+        return nullcontext()
+    return temporary_zone_configuration(
+        problem._require_prepared_root_zone(), {"HPR_CAPITAL_BUDGET": budget}
+    )
+
+
+def _lower_budget(
+    solved, capital_budget: float, over: HeatPumpOverBudgetError
+) -> float:
+    """What the target ``solved`` is held to so that its machine, ``over`` the
+    ``capital_budget`` with the exchangers the retrofit gives it, comes within
+    it. A target spends up to the budget by its own estimate of them, whatever
+    its load, so a smaller load alone would cost about as much."""
+    budget = float(capital_budget)
+    estimated = getattr(solved, "hpr_capital_cost", None)
+    spent = budget if estimated is None else float(estimated.to("$").value)
+    return _BUDGET_AIM * min(spent, budget) * budget / over.installed_capital_cost
+
+
 def retrofit_with_heat_pump(
     problem,
     existing,
@@ -491,37 +523,37 @@ def retrofit_with_heat_pump(
         for held in getattr(existing, "heat_pumps", ())
         for record in held.streams
     )
-    for size in sizes:
+    # A size over the budget is followed by the same one targeted within a lower
+    # budget, once.
+    tried = [(size, None) for size in sizes]
+    for size, target_budget in tried:
         # A target with no machine (none the cycle can model pays), a case
         # that refuses the streams (process components, several process
         # zones) or a network that cannot serve them is a heat pump this
         # retrofit cannot use, not a failed retrofit.
         try:
-            step, solved = heat_pump_step(
-                problem,
-                base.frontier[0],
-                settings,
-                limits=limits,
-                machine=machine,
-                load_fraction=size,
-                taken=taken,
-            )
+            with _target_within(problem, target_budget):
+                step, solved = heat_pump_step(
+                    problem,
+                    base.frontier[0],
+                    settings,
+                    limits=limits,
+                    machine=machine,
+                    load_fraction=size,
+                    taken=taken,
+                )
             if step is None:
                 continue
             if capital_budget is not None and float(step.record.capital_cost) > float(
                 capital_budget
             ):
                 # Over HPR_CAPITAL_BUDGET (adoption row 5): not searched.
-                label = "" if size is None else f" at size {size:g}"
-                warnings.warn(
-                    f"the heat pump step{label} costs "
-                    f"{float(step.record.capital_cost):,.0f} $, over the capital "
-                    f"budget of {float(capital_budget):,.0f} $ "
-                    "(HPR_CAPITAL_BUDGET); it was left out of the retrofit.",
-                    UserWarning,
-                    stacklevel=2,
+                raise HeatPumpOverBudgetError(
+                    f"it costs {float(step.record.capital_cost):,.0f} $, over the "
+                    f"capital budget of {float(capital_budget):,.0f} $ "
+                    "(HPR_CAPITAL_BUDGET).",
+                    float(step.record.capital_cost),
                 )
-                continue
             derived = heat_pump_case(
                 problem,
                 solved,
@@ -569,8 +601,14 @@ def retrofit_with_heat_pump(
                 )
         except ValueError as error:
             label = "" if size is None else f" at size {size:g}"
+            hint = ""
+            if isinstance(error, HeatPumpOverBudgetError):
+                hint = " A smaller size in heat_pump_sizes may fit."
+                if target_budget is None:
+                    tried.append((size, _lower_budget(solved, capital_budget, error)))
             warnings.warn(
-                f"the heat pump step{label} was left out of the retrofit: {error}",
+                f"the heat pump step{label} was left out of the retrofit: "
+                f"{error}{hint}",
                 UserWarning,
                 stacklevel=2,
             )

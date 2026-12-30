@@ -100,5 +100,7 @@ def test_a_retrofits_machine_records_the_new_exchangers_on_its_streams():
 
 def test_a_retrofits_machine_over_the_budget_with_its_exchangers_is_refused():
     # 50,000 $ of compressors and 135,805 of exchangers.
-    with pytest.raises(ValueError, match=r"185,805 \$.*180,000 \$"):
+    with pytest.raises(ValueError, match=r"185,805 \$.*180,000 \$") as refused:
         _searched(capital_budget=180_000.0)
+
+    assert refused.value.installed_capital_cost == pytest.approx(185_805.0, abs=1.0)

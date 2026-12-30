@@ -280,11 +280,11 @@ Heat exchanger networks
   machine that draws 204.6 kW at 133,705 $ (145,059 before). A freed
   refrigerator's COP and ``load_fraction`` are those of its cooling, as its
   target's are, not of the heat it rejects (2.02, not 3.02), and it may grow to
-  all the cooling there is: one network costs 184,534 $/y (202,449 before). A shared refrigerator's COP over the
-  year is its cooling's too. A step of the loop to a machine over
-  ``HPR_CAPITAL_BUDGET`` or under its turndown is refused, and a machine
-  targeted on TESPy warns that it is moved on CoolProp's cycle
-  (``free.backend``).
+  all the cooling there is: one network costs 184,534 $/y (202,449 before). A
+  shared refrigerator's COP over the year is its cooling's too. A step of the
+  loop to a machine over ``HPR_CAPITAL_BUDGET`` or under its turndown is
+  refused, and a machine targeted on TESPy warns that it is moved on CoolProp's
+  cycle (``free.backend``).
 - A network pays for the heat its refrigerator rejects to outside air, at the
   price and CO2 of the case's ambient rejector, as the refrigerator's target
   does; heat that goes to cooling water was billed already. It was free in the
@@ -322,7 +322,10 @@ Heat exchanger networks
   its streams. They counted the compressors alone, so a machine of 211,381 $
   with 211,477 $ of exchangers passed a budget of 330,000 $; it is now left
   out, and the warning names 422,858 $. The free heat pump and a retrofit hold
-  the budget the same way. The machine's record has the new
+  the budget the same way. A machine over it is shrunk until a network fits, and
+  one still over is tried once more, a design at a smaller load and a retrofit
+  with its target held to a lower budget; the warning says what else may fit.
+  The machine's record has the new
   ``exchanger_capital_cost`` and ``installed_capital_cost`` ($). Costs and
   designs without a budget or a payback do not change.
 - ``HPR_OBJECTIVE`` ``"operating_cost"`` selects the network that costs least

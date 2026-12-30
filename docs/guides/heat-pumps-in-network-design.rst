@@ -261,6 +261,12 @@ more than that, with a warning that names the sum, and ``"payback"`` divides
 that sum by the yearly saving. The exchangers stay in the network's
 ``capital_cost``, so the total annual cost pays for them once.
 
+A load whose networks are all over the budget is designed once more at a
+smaller one, scaled by the budget over what the machine costs there. A
+retrofit tries such a size once more too, with its target held to a budget as
+much lower. If the machine is still over, give a smaller ``load``, or more
+``heat_pump_sizes`` in a retrofit.
+
 ``HPR_OBJECTIVE`` says what the networks are ranked on. Under ``"auto"`` and
 ``"total_annualised_cost"`` it is the total annual cost. Under
 ``"operating_cost"`` it is the operating cost a year ($/y), the electricity
@@ -448,7 +454,9 @@ of a refrigerator, whose size is the one a pass bounds. A step to a machine
 over ``HPR_CAPITAL_BUDGET`` with the exchangers on its streams, or under its
 turndown in a period, is refused. A machine that starts over the budget is
 brought down to it where a network fits around the smaller one, also at a
-higher yearly cost, since the design leaves out one that is over.
+higher yearly cost, since the design leaves out one that is over. Until it is
+within the budget the loop runs all its passes, and after a pass that fails or
+costs more it holds the temperatures and changes the size alone.
 The loop runs CoolProp's cycle, whichever model the target used
 (``free.backend``), and a machine targeted on TESPy says so in a warning.
 

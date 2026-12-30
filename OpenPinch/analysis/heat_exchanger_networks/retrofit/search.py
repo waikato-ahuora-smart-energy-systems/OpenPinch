@@ -245,6 +245,15 @@ class _Evaluated:
     added: dict[str, float] = field(default_factory=dict)
 
 
+class HeatPumpOverBudgetError(ValueError):
+    """A retrofit's heat pump that costs ``installed_capital_cost`` $, the new
+    exchangers on its streams in it, and so is over the capital budget."""
+
+    def __init__(self, message: str, installed_capital_cost: float):
+        super().__init__(message)
+        self.installed_capital_cost = installed_capital_cost
+
+
 def run_retrofit_search(
     problem,
     existing: HeatExchangerNetwork,
@@ -425,11 +434,12 @@ def run_retrofit_search(
                 stacklevel=3,
             )
     if base is None and evaluator.over_budget is not None:
-        raise ValueError(
+        raise HeatPumpOverBudgetError(
             f"the heat pump {heat_pump.record.machine!r} costs "
             f"{evaluator.over_budget:,.0f} $ with the new exchangers on its "
             f"streams, over the capital budget of {heat_pump.capital_budget:,.0f} $ "
-            "(HPR_CAPITAL_BUDGET)."
+            "(HPR_CAPITAL_BUDGET).",
+            evaluator.over_budget,
         )
     if base is None and heat_pump is not None:
         raise ValueError(
