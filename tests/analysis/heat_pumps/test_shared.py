@@ -1745,6 +1745,63 @@ def test_a_carnot_payback_takes_its_penalty_off_the_saving(monkeypatch):
     assert result.obj == pytest.approx(capital / (saving - penalty))
 
 
+@pytest.mark.parametrize(
+    ("evaluations", "mode", "steered"),
+    [
+        (1500, hp_shared.HPREvaluationMode.SEARCH, True),
+        (1500, hp_shared.HPREvaluationMode.FINAL, False),
+        (1_000_000, hp_shared.HPREvaluationMode.SEARCH, False),
+    ],
+)
+def test_few_evaluations_steer_a_payback_search_by_penalty_years(
+    monkeypatch, evaluations, mode, steered
+):
+    # Taken off the saving, a penalty makes a cliff that a short search did not
+    # get over: a Carnot refrigerator of 1.64 years was refused at 1,500
+    # evaluations (second check of #880). What is reported stays the payback.
+    from OpenPinch.contracts.hpr import HPRSearchBudget
+    from OpenPinch.domain.enums import HeatPumpAndRefrigerationCycle
+
+    monkeypatch.setattr(
+        hp_shared, "no_heat_pump_operating_cost", lambda _args: Value(1e7, "$/y")
+    )
+
+    def design(objective, life=20.0):
+        return hp_shared.evaluate_carnot_hpr_result(
+            args=_base_args(
+                hpr_type=HeatPumpAndRefrigerationCycle.CascadeCarnot.value,
+                objective=objective,
+                enforce_heating_duty=True,
+                serv_life=life,
+                search_budget=HPRSearchBudget(maximum_evaluations=evaluations),
+            ),
+            state=HPRParsedState(
+                Q_amb_hot=0.0,
+                Q_amb_cold=0.0,
+                T_cond=np.array([100.0]),
+                T_evap=np.array([60.0]),
+            ),
+            w_net=10.0,
+            w_hpr=np.array([10.0]),
+            Q_cond_total=np.array([40.0]),
+            Q_evap_total=np.array([30.0]),
+            artifact_mode=mode,
+        )
+
+    result = design("payback")
+    capital = float(result.hpr_capital_cost.to("$").value)
+    saving = 1e7 - float(result.hpr_operating_cost.to("$/y").value)
+    penalty = design("total_annualised_cost").feasibility_penalty
+
+    assert penalty > 0.0
+    if steered:
+        years = result.obj - capital / saving
+        assert years == pytest.approx(result.feasibility_penalty)
+        assert design("payback", 40.0).feasibility_penalty == pytest.approx(2 * years)
+    else:
+        assert result.obj == pytest.approx(capital / (saving - penalty))
+
+
 def test_a_payback_design_whose_penalty_is_above_its_saving_ranks_by_its_load():
     # It never pays back, and the final check says how much it serves. Failed
     # while searching, it gave the search nothing to climb: basic_pinch lost

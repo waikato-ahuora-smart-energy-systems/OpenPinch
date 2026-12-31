@@ -48,6 +48,12 @@ class HPRSearchBudget(BaseModel):
     maximum_iterations: int = Field(default=300, strict=True, ge=1)
     maximum_evaluations: int = Field(default=1_000_000, strict=True, ge=1)
 
+    @property
+    def limits_evaluations(self) -> bool:
+        """Whether the evaluations are fewer than the default."""
+        default = type(self).model_fields["maximum_evaluations"].default
+        return self.maximum_evaluations < default
+
 
 class HPRFailureDiagnostic(BaseModel):
     """One detached, bounded HPR failure fact."""

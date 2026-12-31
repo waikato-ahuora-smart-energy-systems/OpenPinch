@@ -120,7 +120,9 @@ Changed results
   The Carnot search under ``"payback"`` also starts from the least-work design,
   and finds a heat pump of one level each side for the whole load of
   ``basic_pinch`` (42.4 years) where it found none. ``maximum_evaluations``
-  limits the two searches together.
+  limits the two searches together: with it set, the payback search goes first
+  and the other has what is left. A search stopped by a small limit can end
+  without a design that serves the load, and its refusal names the limit.
 - ``direct_heat_integration``, ``heat_exchanger_area_and_cost`` and
   ``energy_transfer`` answer on a region and a community with
   ``include_subzones=True``, with a row for every zone. They raised

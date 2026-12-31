@@ -93,6 +93,12 @@ def test_search_budget_defaults_match_reusable_optimizer() -> None:
     assert HPRSearchBudget.model_validate_json(budget.model_dump_json()) == budget
 
 
+def test_a_search_budget_says_whether_it_limits_the_evaluations() -> None:
+    # A payback search steers by it: few evaluations need a gentler slope.
+    assert not HPRSearchBudget(maximum_iterations=5).limits_evaluations
+    assert HPRSearchBudget(maximum_evaluations=1500).limits_evaluations
+
+
 def test_failure_contract_is_bounded_detached_and_value_error_compatible() -> None:
     diagnostic = HPRFailureDiagnostic(
         category=HPRFailureCategory.CANDIDATE_PHYSICAL_INFEASIBILITY,

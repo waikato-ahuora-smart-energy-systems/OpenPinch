@@ -950,19 +950,24 @@ def run_hpr_candidate_search(
             raise ValueError("HPR initial points must be finite and within bounds.")
     budget = getattr(args, "search_budget", None) or HPRSearchBudget()
     spent = 0
-    if (
+    # Few designs serve a fixed load within their limits, and the search for
+    # the least work finds one easily; payback has many shallow basins. That
+    # design is one more start (C-13), searched for with at most half of the
+    # evaluations left, and what it uses is off the payback search's. Under a
+    # limit the payback search goes first and has it only with what is left:
+    # with few evaluations its basin is all the search would see.
+    seeded = (
         "Carnot" in str(args.hpr_type)
         and getattr(args, "objective", "auto") == "payback"
         and budget.maximum_evaluations > 1
-    ):
-        # Few designs serve a fixed load within their limits, and the search
-        # for the least work finds one easily; payback has many shallow
-        # basins. That design is one more start (C-13). Its search may use half
-        # of the evaluations, and what it uses is off the payback search's.
+    )
+
+    def least_work_start(evaluations: int) -> tuple[tuple[float, ...] | None, int]:
+        """The least-work design and the evaluations its search used."""
         least_work = copy(args)
         least_work.objective = "least_work"
         least_work.search_budget = budget.model_copy(
-            update={"maximum_evaluations": budget.maximum_evaluations // 2}
+            update={"maximum_evaluations": evaluations}
         )
         serving = run_hpr_candidate_search(
             objective=objective,
@@ -973,10 +978,14 @@ def run_hpr_candidate_search(
             revive=revive,
             refine=refine,
         )
-        spent = serving.diagnostics.evaluated_count
-        if serving:
-            best = min(serving, key=lambda candidate: candidate.objective)
-            starts = (*starts, best.point)
+        best = min(serving, key=lambda candidate: candidate.objective, default=None)
+        used = serving.diagnostics.evaluated_count
+        return (None if best is None else best.point), used
+
+    if seeded and not budget.limits_evaluations:
+        start, spent = least_work_start(budget.maximum_evaluations // 2)
+        if start is not None:
+            starts = (*starts, start)
     cached_scalar = _CachedHPRScalarObjective(
         objective=objective, args=args, spent=spent
     )
@@ -1131,6 +1140,18 @@ def run_hpr_candidate_search(
             point, value = _nelder_mead_polish(
                 cached_scalar, point, value, problem.bounds, budget
             )
+            left = budget.maximum_evaluations - cached_scalar.evaluated
+            if seeded and budget.limits_evaluations and left > 1:
+                start, used = least_work_start(left // 2)
+                cached_scalar.spent += used
+                if start is not None:
+                    _sweep_and_polish(
+                        cached_scalar,
+                        start,
+                        cached_scalar(start),
+                        problem.bounds,
+                        budget,
+                    )
             cached_scalar.report("sweep", 1, 1, "sweeps")
     except _HPRSearchBudgetExhausted:
         pass

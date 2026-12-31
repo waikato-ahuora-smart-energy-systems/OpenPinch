@@ -402,7 +402,10 @@ def no_heat_pump_operating_cost(args: HeatPumpTargetInputs) -> Value:
 
 
 def _payback(
-    costs: SimulatedHPRAnnualizedCostAccounting, args: HeatPumpTargetInputs
+    costs: SimulatedHPRAnnualizedCostAccounting,
+    args: HeatPumpTargetInputs,
+    *,
+    steering: bool = False,
 ) -> tuple[float, float]:
     """A design's payback in years, its $/y penalty off its annual saving on
     the operating cost with no heat pump (as ``_payback_year`` takes a shared
@@ -412,7 +415,11 @@ def _payback(
     2026-12-14). Where only the penalty keeps it from paying it is
     ``LONGEST_PAYBACK`` or more, the more the further the penalty is above
     the saving, which leads the search to designs that serve their load; the
-    final check refuses it (``reject_penalised_design``)."""
+    final check refuses it (``reject_penalised_design``).
+
+    ``steering`` a search of few evaluations, the penalty is added as years at
+    the service life. Off the saving it makes a cliff, which such a search does
+    not get over to the designs that serve their load."""
     capital = float(costs.hpr_capital_cost.to("$").value)
     saving = float(no_heat_pump_operating_cost(args).to("$/y").value) - float(
         costs.hpr_operating_cost.to("$/y").value
@@ -421,6 +428,9 @@ def _payback(
     alone = simple_payback(capital, saving)
     if penalty <= 0.0 or not np.isfinite(alone):
         return alone, 0.0
+    if steering:
+        added = penalty / hpr_penalty_cost_scale(args) * float(args.serv_life)
+        return alone + added, added
     if penalty < saving:
         years = min(simple_payback(capital, saving - penalty), LONGEST_PAYBACK)
     else:
@@ -782,7 +792,12 @@ def evaluate_carnot_hpr_result(
         )
     elif objective == "payback":
         # Simple payback in years, as for vapour compression.
-        years, penalty_years = _payback(costs, args)
+        years, penalty_years = _payback(
+            costs,
+            args,
+            steering=artifact_mode is HPREvaluationMode.SEARCH
+            and args.search_budget.limits_evaluations,
+        )
         if not np.isfinite(years):
             # It never pays back: no heat pump target (decided 2026-12-14).
             return HPRBackendResult.failure(reason=ZERO_USEFUL_DUTY_REASON)

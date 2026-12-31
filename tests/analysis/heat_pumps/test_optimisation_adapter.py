@@ -1026,9 +1026,48 @@ def test_a_carnot_payback_search_starts_from_the_least_work_design_too():
     assert min(candidate.objective for candidate in candidates) == 1.0
 
 
-def test_a_carnot_payback_search_and_its_first_search_share_one_budget():
-    # The search for the least work had the whole budget to itself, and only
-    # the payback search was counted (Codex on #880).
+def test_a_limited_payback_search_starts_from_the_least_work_with_what_is_left():
+    # Both searches count towards the one limit (Codex on #880).
+    from OpenPinch.contracts.hpr import HPRSearchBudget
+
+    ranked = []
+
+    def objective(point, args, debug=False):
+        ranked.append(args.objective)
+        away = abs(point[0] - 0.7321)
+        if args.objective == "least_work":
+            return _result(away**2)
+        return _result(1.0 if away < 1e-3 else 5.0)
+
+    def stops_early(*_args, **_kwargs):
+        return OptimisationResult(
+            method=OptimisationMethod.RBF,
+            candidates=(OptimisationCandidate(objective=5.0, point=(0.2,)),),
+        )
+
+    candidates = adapter.run_hpr_candidate_search(
+        objective=objective,
+        initial_points=[[0.1]],
+        bounds=[(0.0, 1.0)],
+        args=_base_args(
+            hpr_type=HeatPumpAndRefrigerationCycle.CascadeCarnot.value,
+            objective="payback",
+            max_multi_start=1,
+            search_budget=HPRSearchBudget(maximum_evaluations=3000),
+        ),
+        optimiser=stops_early,
+    )
+
+    first = ranked.index("least_work")
+    assert set(ranked[:first]) == {"payback"}
+    assert min(candidate.objective for candidate in candidates) == 1.0
+    assert candidates.diagnostics.evaluated_count == len(ranked) <= 3000
+
+
+def test_a_limited_carnot_payback_search_goes_before_the_least_work_one():
+    # With few evaluations the least-work start was all the payback search saw:
+    # 3.69 or 26.5 years where its own starts lead to 1.64 (second check of
+    # #880).
     from OpenPinch.contracts.hpr import HPRSearchBudget
 
     ranked = []
@@ -1049,9 +1088,7 @@ def test_a_carnot_payback_search_and_its_first_search_share_one_budget():
         ),
     )
 
-    assert set(ranked) == {"least_work", "payback"}
-    assert len(ranked) == 20
-    assert candidates.diagnostics.evaluated_count == 20
+    assert ranked == ["payback"] * 20
     assert adapter.search_exhausted(candidates)
 
 
