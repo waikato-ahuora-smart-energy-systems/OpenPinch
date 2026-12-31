@@ -95,6 +95,10 @@ class HeatPumpTargetInputs(BaseModel):
     refrigeration_allowance: float | None = None
     # Refrigeration: serve the whole target, also what water or air could take.
     enforce_cooling_duty: bool = False
+    # Refrigeration: serve all the cooling that neither air nor water can take,
+    # under any objective (``operating_inputs`` sets it for payback, which asks
+    # it of a design, as "least_work" does).
+    enforce_cold_cooling: bool = False
     # Heat pumps that must serve their whole target (enforce_heating_duty):
     # the hot utility the untargeted heating needs on its own.
     enforce_heating_duty: bool = False
@@ -193,6 +197,32 @@ def fixes_heating_load(args: Any) -> bool:
     ("least_work" and "payback", decided 2026-12-14)."""
     return bool(getattr(args, "enforce_heating_duty", False)) or (
         getattr(args, "objective", "auto") in ("least_work", "payback")
+    )
+
+
+def fixes_cold_cooling(args: Any) -> bool:
+    """Whether a refrigerator must serve all the cooling that neither air nor
+    cooling water can take: under an objective that compares designs of one
+    service, or in the operation of a machine designed under one."""
+    return bool(getattr(args, "enforce_cold_cooling", False)) or (
+        getattr(args, "objective", "auto") in ("least_work", "payback")
+    )
+
+
+def operating_inputs(args: HeatPumpTargetInputs) -> HeatPumpTargetInputs:
+    """A period's inputs to operate an installed machine on, and to judge that
+    operation on. Under payback the capital is sunk in operation: a period runs
+    on its costs, its load still fixed (a refrigerator's: the cooling only it
+    can serve), and the year is judged on its summed saving. Its own payback
+    failed a period that saves nothing alone (Codex review of #765)."""
+    if getattr(args, "objective", "auto") != "payback":
+        return args
+    return args.model_copy(
+        update={
+            "objective": "total_annualised_cost",
+            "enforce_heating_duty": True,
+            "enforce_cold_cooling": True,
+        }
     )
 
 

@@ -83,6 +83,8 @@ Changed results
   ``"least_work"`` that leaves cooling which neither air nor cooling water can
   take is refused, with how much. A cold room of 280 kW beside 900 kW of warm
   cooling was left whole on brine at 2.5 years; it is served, at 8.7 years.
+  A machine that periods share is held to the same in each period it runs in,
+  and its refusal names the period.
   The Carnot search under ``"payback"`` also starts from the least-work design,
   and finds a heat pump of one level each side for the whole load of
   ``basic_pinch`` (42.4 years) where it found none. ``maximum_evaluations``

@@ -55,6 +55,7 @@ from .common.bundles import (
     HPRBackendResult,
     MultiPeriodHPRTargetInputs,
     electricity_basis,
+    fixes_cold_cooling,
     fixes_heating_load,
 )
 from .common.capital import installed_capital, installed_machine
@@ -406,7 +407,7 @@ def reject_penalised_design(
             return _short_of_fixed_load(result, args)
         if (
             not getattr(args, "is_heat_pumping", True)
-            and getattr(args, "objective", "auto") in ("least_work", "payback")
+            and fixes_cold_cooling(args)
             and _unserved_cooling(result, args)
         ):
             # These two compare designs of the same service, so one that
@@ -714,8 +715,18 @@ def no_design_message(
     )
     if not _is_no_beneficial_heat_pump(failures):
         # A shared design's rejection may come from any period, and ``stage``
-        # is the first one's: each rejection states its own shortfall.
-        shortfall = "" if multiperiod else _enforced_duty_shortfall(stage, failures)
+        # is the first one's: the best one's rejection states its period and
+        # its own shortfall.
+        refused = failures[0][1] if failures else None
+        if not multiperiod:
+            shortfall = _enforced_duty_shortfall(stage, failures)
+        elif refused is not None and refused.period_ids:
+            shortfall = (
+                f" In period {refused.period_ids[0]!r}: "
+                f"{_bounded_failure_summary(refused.failure_reason)}"
+            )
+        else:
+            shortfall = ""
         return (
             f"{head} failed to return an optimal result."
             + shortfall

@@ -24,6 +24,7 @@ from ..common.bundles import (
     HeatPumpTargetInputs,
     HPRBackendResult,
     MultiPeriodHPRTargetInputs,
+    operating_inputs,
 )
 from ..common.capital import (
     MachineComponents,
@@ -507,14 +508,10 @@ def _idle(f_obj, off: np.ndarray, args: HeatPumpTargetInputs) -> HPRBackendResul
     duty), priced as an idle period on its utilities. Under payback, which
     scores a machine that saves nothing as no target, it is priced on its
     costs with its load still fixed."""
-    if getattr(args, "objective", "auto") == "payback":
-        args = args.model_copy(
-            update={"objective": "total_annualised_cost", "enforce_heating_duty": True}
-        )
     idle = evaluate_hpr_candidate(
         objective=f_obj,
         point=off,
-        args=args,
+        args=operating_inputs(args),
         artifact_mode=HPREvaluationMode.SEARCH,
     )
     return _as_idle_period(idle)

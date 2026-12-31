@@ -26,6 +26,7 @@ from ..common.bundles import (
     HeatPumpTargetInputs,
     HPRBackendResult,
     MultiPeriodHPRTargetInputs,
+    operating_inputs,
 )
 from ..common.capital import MachineComponents, installed_capital, installed_machine
 from ..common.shared import hpr_penalty_cost_scale, no_heat_pump_operating_cost
@@ -309,17 +310,6 @@ def _area_excess(result: HPRBackendResult, installed: CarnotMachine) -> float:
     return gap
 
 
-def _operating_args(args: HeatPumpTargetInputs) -> HeatPumpTargetInputs:
-    """A period's inputs to operate an installed machine on. Under payback
-    the capital is sunk in operation: a period runs on its costs, its load
-    still fixed, and the year is judged on its summed saving."""
-    if getattr(args, "objective", "auto") != "payback":
-        return args
-    return args.model_copy(
-        update={"objective": "total_annualised_cost", "enforce_heating_duty": True}
-    )
-
-
 def _cheaper_operations(
     operated: Sequence[HPRBackendResult],
     *,
@@ -347,7 +337,7 @@ def _cheaper_operations(
     capital_budget = getattr(period_args[0], "capital_budget", None)
     may_idle = getattr(period_args[0], "objective", "auto") != "payback"
     search_args = [
-        trial_args(_operating_args(args), DESCENT_EVALUATIONS) for args in period_args
+        trial_args(operating_inputs(args), DESCENT_EVALUATIONS) for args in period_args
     ]
 
     def cost_and_gap(results: Sequence[HPRBackendResult]) -> tuple[float, float]:
@@ -439,7 +429,7 @@ def operate_installed_carnot(
     operating cost and $/y penalty, at the service's no-heat-pump cost.
     """
     turndown = float(getattr(args, "turndown_duty", 0.0) or 0.0)
-    args = _operating_args(args)
+    args = operating_inputs(args)
     if getattr(args, "objective", "auto") in _PRICED_OBJECTIVES:
         cost, scale = _running_cost, hpr_penalty_cost_scale(args)
     else:
@@ -613,7 +603,7 @@ def design_and_operate_carnot(
                 operation
                 if operation.success
                 else evaluate_hpr_candidate(
-                    objective=pointed, point=point, args=_operating_args(case.args)
+                    objective=pointed, point=point, args=operating_inputs(case.args)
                 )
             )
             if payback
