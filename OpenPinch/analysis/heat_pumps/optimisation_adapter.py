@@ -71,6 +71,11 @@ OptimisationRunner = Callable[..., OptimisationResult]
 HPRRevival = Callable[..., tuple[float, ...] | Sequence[tuple[float, ...]] | None]
 
 _FAILED_CANDIDATE_OBJECTIVE = 1e30
+# The share of a limited payback search's evaluations kept for the least-work
+# start while no design serves the load. At 2,000 evaluations two refrigerators
+# are answered at every seed; with none kept one is refused at two of eight, and
+# with half the other at two of twelve.
+_HELD_FOR_LEAST_WORK = 0.3
 
 
 class _HPRSearchBudgetExhausted(Exception):
@@ -127,6 +132,8 @@ class _CachedHPRScalarObjective:
     penalty_weight: float = 0.0
     # Evaluations of the budget that an earlier search of the request used.
     spent: int = 0
+    # Evaluations of the budget kept back until a design is acceptable.
+    held: int = 0
 
     @property
     def evaluated(self) -> int:
@@ -166,7 +173,8 @@ class _CachedHPRScalarObjective:
             raise ValueError("HPR candidate coordinates must be finite.")
         if key not in self.cache:
             budget = getattr(self.args, "search_budget", None) or HPRSearchBudget()
-            if self.evaluated >= budget.maximum_evaluations:
+            held = 0 if self.designs else self.held
+            if self.evaluated >= budget.maximum_evaluations - held:
                 self.exhausted = True
                 raise _HPRSearchBudgetExhausted
             result = evaluate_hpr_candidate(
@@ -958,8 +966,9 @@ def run_hpr_candidate_search(
     # the least work finds one easily; payback has many shallow basins. That
     # design is one more start (C-13), searched for with at most half of the
     # evaluations left, and what it uses is off the payback search's. Under a
-    # limit the payback search goes first and has it only with what is left:
-    # with few evaluations its basin is all the search would see.
+    # limit the payback search goes first, since with few evaluations that
+    # start's basin is all it would see, and has it with what is left. Until a
+    # design serves the load it keeps ``_HELD_FOR_LEAST_WORK`` of them back.
     seeded = (
         "Carnot" in str(args.hpr_type)
         and getattr(args, "objective", "auto") == "payback"
@@ -993,6 +1002,8 @@ def run_hpr_candidate_search(
     cached_scalar = _CachedHPRScalarObjective(
         objective=objective, args=args, spent=spent
     )
+    if seeded and budget.limits_evaluations:
+        cached_scalar.held = int(_HELD_FOR_LEAST_WORK * budget.maximum_evaluations)
 
     warm_start_candidates = []
     problem = OptimisationProblem(
@@ -1144,21 +1155,29 @@ def run_hpr_candidate_search(
             point, value = _nelder_mead_polish(
                 cached_scalar, point, value, problem.bounds, budget
             )
-            left = budget.maximum_evaluations - cached_scalar.evaluated
-            if seeded and budget.limits_evaluations and left > 1:
-                start, used = least_work_start(left // 2)
-                cached_scalar.spent += used
-                if start is not None:
-                    _sweep_and_polish(
-                        cached_scalar,
-                        start,
-                        cached_scalar(start),
-                        problem.bounds,
-                        budget,
-                    )
             cached_scalar.report("sweep", 1, 1, "sweeps")
     except _HPRSearchBudgetExhausted:
         pass
+    cached_scalar.held = 0
+    left = budget.maximum_evaluations - cached_scalar.evaluated
+    if seeded and budget.limits_evaluations and left > 1:
+        # Where no design serves the load yet, the search may have stopped
+        # before the sweep of its own best point: that follows.
+        own = [] if cached_scalar.designs else sorted(cached_scalar.viable.values())
+        start, used = least_work_start(left // 2)
+        cached_scalar.spent += used
+        try:
+            for point in (start, *(candidate.point for candidate in own[:1])):
+                if point is not None:
+                    _sweep_and_polish(
+                        cached_scalar,
+                        point,
+                        cached_scalar(point),
+                        problem.bounds,
+                        budget,
+                    )
+        except _HPRSearchBudgetExhausted:
+            pass
     return _ranked_search_candidates(
         cached_scalar,
         backend_candidates,

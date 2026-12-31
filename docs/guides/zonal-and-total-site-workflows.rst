@@ -177,6 +177,11 @@ periods:
    seasonal.target.all_periods.indirect_heat_integration()
    year = seasonal.summary_frame(include_weighted_average=True)
 
+A period whose target failed has no answer. The year's row then leaves it out and
+says so in the ``Periods Left Out`` column and in the warnings of
+``problem.report()``. A period solved alone afterwards enters with the next
+``target.all_periods`` call.
+
 Next Steps
 ----------
 

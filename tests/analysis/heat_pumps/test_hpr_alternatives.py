@@ -150,7 +150,7 @@ def test_a_serving_carnot_refrigerator_is_a_candidate_behind_seventeen_that_fall
             is_heat_pumping=False,
             objective="payback",
             max_multi_start=1,
-            search_budget=HPRSearchBudget(maximum_evaluations=18),
+            search_budget=HPRSearchBudget(maximum_evaluations=30),
         ),
         optimiser=optimiser,
     )

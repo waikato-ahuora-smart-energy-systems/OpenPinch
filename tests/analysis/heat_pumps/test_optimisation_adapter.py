@@ -1064,17 +1064,23 @@ def test_a_limited_payback_search_starts_from_the_least_work_with_what_is_left()
     assert candidates.diagnostics.evaluated_count == len(ranked) <= 3000
 
 
-def test_a_limited_carnot_payback_search_goes_before_the_least_work_one():
+@pytest.mark.parametrize(("served", "first"), [(200.0, 20), (100.0, 14)])
+def test_a_limited_carnot_payback_search_goes_before_the_least_work_one(served, first):
     # With few evaluations the least-work start was all the payback search saw:
-    # 3.69 or 26.5 years where its own starts lead to 1.64 (second check of
-    # #880).
+    # 3.69 or 26.5 years where its own starts lead to 1.64. Where they lead to
+    # no design that serves the load, 3 in 10 evaluations are kept for that
+    # start: another refrigerator was refused (second check of #880).
     from OpenPinch.contracts.hpr import HPRSearchBudget
 
     ranked = []
 
     def objective(point, args, debug=False):
         ranked.append(args.objective)
-        return _result(1.0 + abs(point[0] - 0.7321))
+        return _result(1.0 + abs(point[0] - 0.7321)).with_updates(
+            Q_cond=np.array([served]),
+            Q_evap=np.array([0.75 * served]),
+            Q_ext_heat=200.0 - served,
+        )
 
     candidates = adapter.run_hpr_candidate_search(
         objective=objective,
@@ -1088,7 +1094,9 @@ def test_a_limited_carnot_payback_search_goes_before_the_least_work_one():
         ),
     )
 
-    assert ranked == ["payback"] * 20
+    assert ranked[:first] == ["payback"] * first
+    assert ranked[first : first + 1] == ["least_work"] * (first < 20)
+    assert len(ranked) == candidates.diagnostics.evaluated_count == 20
     assert adapter.search_exhausted(candidates)
 
 
