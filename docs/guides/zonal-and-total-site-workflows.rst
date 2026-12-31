@@ -84,8 +84,9 @@ zone has streams of its own. Beside streams on the top zone the call asks for
 ``zone=``, since those are a process too.
 
 In a retrofit, the streams of a site below the top zone are matched directly with
-those of its one process. Beside two or more processes they count as one more, and
-heat recovery loops link them.
+those of its process where the network covers that process alone. Where it covers
+two or more processes, of this site or another, they count as one more, and heat
+recovery loops link them. Place a stream on the process to match it directly.
 
 To choose otherwise, place the streams in zones you name. In every row, hot less
 cold utility equals the zone's cold duty less its hot duty.
@@ -179,8 +180,8 @@ periods:
 
 A period whose target failed has no answer. The year's row then leaves it out and
 says so in the ``Periods Left Out`` column and in the warnings of
-``problem.report()``. A period solved alone afterwards enters with the next
-``target.all_periods`` call.
+``problem.report(include_weighted_average=True)``. A period solved alone
+afterwards enters with the next ``target.all_periods`` call.
 
 Next Steps
 ----------

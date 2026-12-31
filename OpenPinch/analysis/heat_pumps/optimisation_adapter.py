@@ -72,10 +72,11 @@ HPRRevival = Callable[..., tuple[float, ...] | Sequence[tuple[float, ...]] | Non
 
 _FAILED_CANDIDATE_OBJECTIVE = 1e30
 # The share of a limited payback search's evaluations kept for the least-work
-# start while no design serves the load. At 2,000 evaluations two refrigerators
-# are answered at every seed; with none kept one is refused at two of eight, and
-# with half the other at two of twelve. A small limit keeps what that search
-# needs to find a design, up to the most it may take.
+# start while no design serves the load. A small limit keeps what that search
+# needs to find a design, up to the most it may take. No share suits every case:
+# a refrigerator was still refused at up to 2,000 evaluations that the payback
+# search alone would answer, and one was dearer at 3,000. From 3,000 on every
+# case tried has an answer.
 _HELD_FOR_LEAST_WORK = 0.3
 _FEWEST_HELD = 300
 _MOST_HELD = 0.7

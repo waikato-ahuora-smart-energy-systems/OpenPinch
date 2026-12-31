@@ -60,8 +60,9 @@ Breaking changes and new refusals
   without an answer is not in what ``all_periods`` returns. The weighted average
   of that target leaves the period out and says so, in a warning, in
   ``periods_left_out`` of its row, in the ``Periods Left Out`` column of the
-  summary and the workbook and in the warnings of ``problem.report()``. A period
-  solved alone afterwards enters with the next ``target.all_periods`` call. The
+  summary and the workbook and in the warnings of
+  ``problem.report(include_weighted_average=True)``. A period solved alone
+  afterwards enters with the next ``target.all_periods`` call. The
   period's heat rows stay, and a machine that an earlier call found there goes.
   A call whose own zone failed while zones below it were answered returns ``None``:
   their targets are in ``problem.results``.
@@ -89,7 +90,7 @@ Changed results
 - A retrofit of a site below the top zone with streams of its own beside several
   processes links them to these through heat recovery loops. They were left out:
   a site with two processes stayed at 439,733 $/y and now reaches 211,357 $/y.
-  Beside one process they are matched directly, as before.
+  Where the network covers one process alone they are matched directly, as before.
 - A stream label that fits several zones takes the one directly below the top
   zone, so ``S`` is ``R/S`` where there is also an ``R/T/S``. The Subzone
   Aggregate and Total Site rows of ``R/S`` and ``R`` left its stream out.
@@ -121,8 +122,11 @@ Changed results
   and finds a heat pump of one level each side for the whole load of
   ``basic_pinch`` (42.4 years) where it found none. ``maximum_evaluations``
   limits the two searches together: with it set, the payback search goes first
-  and the other has what is left. A search stopped by a small limit can end
-  without a design that serves the load, and its refusal names the limit.
+  and the other has what is left. With a small limit a Carnot refrigerator under
+  ``"payback"`` can be refused where 0.13.1 gave one, and the refusal names the
+  limit (seen up to 2,000 evaluations), or it can be dearer than there (seen up
+  to 3,000). From 3,000 on every case tried has an answer. At the default limit
+  the search takes longer: up to 1.6 times as long as in 0.13.1 in six cases.
 - ``direct_heat_integration``, ``heat_exchanger_area_and_cost`` and
   ``energy_transfer`` answer on a region and a community with
   ``include_subzones=True``, with a row for every zone. They raised
