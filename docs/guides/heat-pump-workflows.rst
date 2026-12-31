@@ -278,6 +278,11 @@ the workbook, and the warnings of ``problem.report()``::
     if target.no_machine_reason:
         print(target.no_machine_reason)
 
+Over several periods, a period whose search failed has no answer. The weighted
+average then leaves it out and says so in the ``Periods Left Out`` column and in
+the warnings of ``problem.report()``. A period solved alone afterwards enters with
+the next ``problem.target.all_periods`` call.
+
 With one machine shared by several periods, a call that names no period answers
 for the first period with a load, and says so. A refrigerator that costs more
 than the case's own cooling is returned with a warning, because its cooling was

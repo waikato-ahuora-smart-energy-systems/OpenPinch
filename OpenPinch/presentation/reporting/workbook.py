@@ -242,6 +242,7 @@ def _make_summary_row(t) -> dict:
             "Exergy Rejected Min", t.exergy_des_min, period_idx=period_idx
         ),
         "No Machine Reason": getattr(t, "no_machine_reason", None),
+        "Periods Left Out": getattr(t, "periods_left_out", None),
         "HPR Cycle": getattr(t, "hpr_cycle", None),
         "HPR Success": getattr(t, "hpr_success", None),
         **_value_unit_columns(

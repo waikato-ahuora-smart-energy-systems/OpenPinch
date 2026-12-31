@@ -90,6 +90,11 @@ class TargetResults(BaseModel):
     no_machine_reason: Optional[str] = report_field(
         "no_machine_reason", "derived", None, representation="structured"
     )
+    # The periods that a weighted average leaves out, as a sentence: the target
+    # had no answer there.
+    periods_left_out: Optional[str] = report_field(
+        "periods_left_out", "exclude", None, representation="structured"
+    )
     hot_utilities: List[HeatUtility] = report_field(
         "hot_utilities", "derived", default_factory=list, representation="structured"
     )

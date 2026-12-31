@@ -224,15 +224,16 @@ def weighted_average_output(
     targets = []
     for group in grouped_targets:
         answered = [index for index, target in enumerate(group) if target is not None]
+        gap = None
         if len(answered) < len(group):
-            _warn_of_a_gap(group, ordered_outputs)
+            gap = _gap_of(group, ordered_outputs)
+            warnings.warn(gap, UserWarning, stacklevel=2)
             if not resolved_weights[answered].any():
                 continue
-        targets.append(
-            _weighted_average_target(
-                [group[index] for index in answered], resolved_weights[answered]
-            )
+        year = _weighted_average_target(
+            [group[index] for index in answered], resolved_weights[answered]
         )
+        targets.append(year.model_copy(update={"periods_left_out": gap}))
     return TargetOutput(
         name=ordered_outputs[0].name,
         period_id=WEIGHTED_AVERAGE_PERIOD_ID,
@@ -240,21 +241,21 @@ def weighted_average_output(
     )
 
 
-def _warn_of_a_gap(
+def _gap_of(
     group: Sequence[TargetResults | None], outputs: Sequence[TargetOutput]
-) -> None:
-    """Say which periods a zone's year leaves out, its target having failed."""
+) -> str:
+    """Which periods a zone's year leaves out, its target having failed there."""
     row = next(target for target in group if target is not None)
     gaps = [
         repr(output.period_id)
         for output, target in zip(outputs, group, strict=True)
         if target is None
     ]
-    warnings.warn(
+    return (
         f"{row.scope}: the weighted average of its {row.target_method} target "
-        f"leaves out period {', '.join(gaps)}, which has no answer.",
-        UserWarning,
-        stacklevel=2,
+        f"leaves out period {', '.join(gaps)}, which had no answer in the last "
+        "all_periods call. A period solved alone enters with the next "
+        "target.all_periods call."
     )
 
 

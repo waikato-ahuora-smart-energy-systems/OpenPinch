@@ -58,9 +58,11 @@ Breaking changes and new refusals
   raised only where nothing was answered. It says where: ``zone`` and
   ``period_id`` of ``HPRTargetingError`` and ``OrcTargetingError``. A period
   without an answer is not in what ``all_periods`` returns. The weighted average
-  of that target leaves the period out and says so, also after later calls,
-  until the target is solved there; the period's heat rows stay, and a machine
-  that an earlier call found there goes.
+  of that target leaves the period out and says so, in a warning, in
+  ``periods_left_out`` of its row, in the ``Periods Left Out`` column of the
+  summary and the workbook and in the warnings of ``problem.report()``. A period
+  solved alone afterwards enters with the next ``target.all_periods`` call. The
+  period's heat rows stay, and a machine that an earlier call found there goes.
   A call whose own zone failed while zones below it were answered returns ``None``:
   their targets are in ``problem.results``.
 

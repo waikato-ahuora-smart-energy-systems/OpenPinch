@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import pandas as pd
 import pytest
 
 from OpenPinch import PinchProblem
@@ -235,6 +236,32 @@ def test_the_year_names_a_period_in_which_nothing_was_answered(refuse):
 
     with pytest.warns(UserWarning, match="Site/Dryer.*leaves out period 'winter'"):
         problem.summary_frame(include_weighted_average=True)
+
+
+def test_every_report_of_a_year_names_the_period_that_it_leaves_out(refuse, tmp_path):
+    # The warning was gone once the file was written, and it said "has no answer"
+    # also where winter was solved alone since (second check of #880).
+    problem = _site(options=_PERIODS)
+    refuse("winter")
+    with pytest.warns(UserWarning, match="No answer for 1 of 3 targets"):
+        problem.target.all_periods.carnot_orc(zone="Dryer")
+    refuse()
+    problem.target.carnot_orc(zone="Dryer", period_id="winter")
+
+    with pytest.warns(UserWarning, match="leaves out period 'winter'"):
+        report = problem.report(include_weighted_average=True)
+        table = problem.summary_frame(include_weighted_average=True)
+        path = problem.export_excel(tmp_path, include_weighted_average=True)
+
+    gap = (
+        "Site/Dryer: the weighted average of its Organic Rankine Cycle target "
+        "leaves out period 'winter', which had no answer in the last all_periods "
+        "call. A period solved alone enters with the next target.all_periods call."
+    )
+    assert report.warnings.count(gap) == 1
+    assert list(table["Periods Left Out"].dropna()) == [gap]
+    sheets = pd.read_excel(path, sheet_name=None, header=None)
+    assert any((sheet == gap).any(axis=None) for sheet in sheets.values())
 
 
 def test_a_zone_whose_answers_carry_no_weight_has_no_year(refuse):
