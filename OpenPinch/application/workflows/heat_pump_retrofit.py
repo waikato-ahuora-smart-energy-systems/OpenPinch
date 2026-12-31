@@ -19,6 +19,7 @@ from ...analysis.heat_exchanger_networks.retrofit.search import (
     run_retrofit_search,
 )
 from ...analysis.heat_exchanger_networks.solver.arrays import annual_cost_scales
+from ...analysis.heat_pumps.common.no_machine import nothing_to_serve
 from ...contracts.synthesis.retrofit import HeatExchangerNetworkRetrofitResult
 from ...domain.enums import StreamType
 from ...domain.heat_exchanger_network import NetworkHeatPump
@@ -544,7 +545,9 @@ def retrofit_with_heat_pump(
                     taken=taken,
                 )
             if step is None:
-                continue
+                raise ValueError(
+                    nothing_to_serve("the existing network", is_heat_pumping=True)
+                )
             if capital_budget is not None and float(step.record.capital_cost) > float(
                 capital_budget
             ):

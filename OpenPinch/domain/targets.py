@@ -278,6 +278,12 @@ class UtilitySummaryTarget(BaseTargetModel):
     exergy_des_min: Optional[float] = None
     exergy_req_min: Optional[float] = None
     ETE: Optional[float] = None
+    # Why a target that was asked for a machine or a turbine has none: it is then
+    # the case without one.
+    no_machine_reason: Optional[str] = None
+    # The first period with a load, or a surplus, for a machine that the periods
+    # share, on the target of a period without one.
+    _shared_runs_in: Optional[str] = PrivateAttr(default=None)
 
     @property
     def utility_streams(self) -> StreamCollection:
@@ -470,7 +476,9 @@ def heat_pump_summary(target: Any, label: str | None = None) -> dict[str, Any]:
     achieved load, objective with its name and unit, period ids and
     weights, design vector,
     simulated loop count, the effective topology's label and each
-    alternative design's label and objective gap."""
+    alternative design's label and objective gap. One without a machine has the
+    status "no machine" and its reason, and no objective."""
+    reason = getattr(target, "no_machine_reason", None)
     details = target.hpr_details
     record = details.target_simulation_record
     load = target.hpr_load
@@ -480,12 +488,13 @@ def heat_pump_summary(target: Any, label: str | None = None) -> dict[str, Any]:
 
     return {
         "name": label,
-        "status": "feasible",
+        "status": "feasible" if reason is None else "no machine",
+        **({} if reason is None else {"reason": reason}),
         "backend": details.simulation_backend,
         "cycle": target.hpr_cycle,
         "selected_load": None if load is None else float(load.selected),
         "achieved_load": None if load is None else float(load.achieved),
-        "objective": float(details.obj),
+        "objective": float(details.obj) if reason is None else None,
         "objective_name": getattr(details, "objective", None),
         "objective_unit": getattr(details, "objective_unit", None),
         "period_ids": [] if details.period_ids is None else list(details.period_ids),
@@ -582,8 +591,6 @@ class DirectOrcTarget(GraphBackedTarget, UtilitySummaryTarget):
     orc_cold_streams: StreamCollection = Field(default_factory=StreamCollection)
     # The CO2 change against no ORC (t/y): negative when it saves CO2.
     orc_emissions_change: Any = None
-    # Why the target has no machine: it is then the case without an ORC.
-    no_machine_reason: Optional[str] = None
 
 
 AnyTargetModel = (
@@ -634,3 +641,10 @@ _TARGET_FAMILIES = MappingProxyType(
         for target_type in family.target_types
     }
 )
+
+
+def target_classification(target_type: str) -> tuple[str | None, str | None]:
+    """The integration type and the method by which results name a target of
+    ``target_type``."""
+    family = _TARGET_FAMILIES[target_type]
+    return family.integration_route, family.analysis_method

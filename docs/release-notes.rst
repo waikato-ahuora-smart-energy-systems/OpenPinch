@@ -18,14 +18,119 @@ Breaking changes and new refusals
   machine size without a network, and returned a design with no machine.
 - ``POWER_BOILER_EFFICIENCY`` is removed. A case stored with it still loads, with
   a warning, and leaves it out; a call given it is refused.
-- ``carnot_orc`` and ``organic_rankine_cycle`` no longer raise
-  ``OrcTargetingError`` where no ORC pays. They return the case without one,
-  with a warning and the reason in ``no_machine_reason``; no stages, no power
-  and no cost change. A surplus too cold for an ORC and an unknown fluid still
-  raise.
+- Heat pump, refrigerator, MVR heat pump, ORC and cogeneration calls always return
+  a target. Where a zone or period has nothing to serve, or nothing pays, it is the
+  case without a machine: its own utilities, no work and no capital, with the zone,
+  the period, the load and the reason in ``no_machine_reason``. Its yearly cost
+  holds the capital of the boiler and the chiller it needs where
+  ``COSTING_HPR_UTILITY_CAPITAL_RECOVERY_ENABLED`` counts it. A call returned
+  ``None`` without a word where there was no load and raised where nothing paid.
+  Code that tests for ``None`` or catches ``HPRTargetingError`` or
+  ``OrcTargetingError`` there should read ``no_machine_reason`` instead. One warning
+  lists every such target of a call; the summary, the workbook (``No Machine
+  Reason``) and the warnings of ``problem.report()`` give the reason too. A search
+  that fails for another reason still raises, as do an unknown fluid and a
+  refrigerator that cannot take its cooling. ``target.summary()`` and
+  ``screen_heat_pump`` give the status ``no machine`` with the reason, and a
+  retrofit says so where it leaves out its heat pump because its heaters have no
+  load. In a year in which another period has the machine, such a period counts
+  with the load it was asked for.
+- The year of a heat pump, refrigerator or ORC that stands idle in one period
+  is given with areas or a turbine on the direct rows too. Beside an area call it
+  raised "Cannot aggregate partially missing field 'area'", and beside
+  ``cogeneration`` it showed part of the direct row's turbine as its own. The
+  same holds for a Total Site beside a period that needs no utility: the year and
+  the workbook raised the same error after ``heat_exchanger_area_and_cost``.
+- Cogeneration on a heat pump's or refrigerator's target that finds no steam for a
+  turbine says so in ``turbine_diagnostics``, since ``no_machine_reason`` speaks of
+  the heat pump there.
+- A machine shared by several periods is reported for the first period with a load
+  where the call names none, and the warning says so. It returned ``None`` when the
+  first period listed had no load. A call for every zone reports them all for the
+  first period in which the zone asked for has a load. A shared ORC is reported for
+  the first period in which it makes power, and in the others
+  ``no_machine_reason`` gives the period and its surplus heat, beside the costs of
+  the year's machine; it gave 0 kW without a word.
+- A call for many zones (``include_subzones=True``) or periods
+  (``target.all_periods``) keeps the heat pump, refrigerator and ORC targets that
+  it solved. One zone or period whose search failed ended the call and lost the
+  rest. One warning now names each of those with its reason, and the error is
+  raised only where nothing was answered. It says where: ``zone`` and
+  ``period_id`` of ``HPRTargetingError`` and ``OrcTargetingError``. A period
+  without an answer is not in what ``all_periods`` returns. The weighted average
+  of that target leaves the period out and says so, in a warning, in
+  ``periods_left_out`` of its row, in the ``Periods Left Out`` column of the
+  summary and the workbook and in the warnings of
+  ``problem.report(include_weighted_average=True)``. A period solved alone
+  afterwards enters with the next ``target.all_periods`` call. The
+  period's heat rows stay, and a machine that an earlier call found there goes.
+  A call whose own zone failed while zones below it were answered returns ``None``:
+  their targets are in ``problem.results``.
 
 Changed results
 
+- A utility heat pump or refrigerator on a process or a unit operation without
+  zones of its own serves what that zone needs. It found nothing to serve,
+  because the zone's utility row held 0 kW; with one unit operation around the
+  same streams it worked. That base row of such a call now holds the zone's own
+  utilities. Total Site calls still give such a zone no utility row.
+- Streams placed on a zone that has zones of its own count in every row of it.
+  Below the top zone, the Subzone Aggregate and Total Site rows of that zone left
+  them out: with a stream of 500 kW on a process beside two unit operations they
+  showed 300 kW of heating and 1,000 of cooling, and now show 800 and 1,000. On a
+  site, community or region such streams are one process together, as on the top
+  zone; on a process each is a unit operation of its own. The process gets a row
+  for each, a stream's zone is then ``Site/A/O1`` for ``Site/A``, and so it is for
+  the streams of a heat pump added to a process with unit operations. No packaged
+  case has such streams. The case's ``zone_tree`` marks a zone made this way with
+  ``made_for_streams``, and every case written, copied or derived from it keeps
+  the mark. ``zone=`` and a plot's ``zone_name`` find a zone of yours by its name
+  before one made this way. Below the top zone, a heat pump still goes to your
+  one process without ``zone=``.
+- A retrofit of a site below the top zone with streams of its own beside several
+  processes links them to these through heat recovery loops. They were left out:
+  a site with two processes stayed at 439,733 $/y and now reaches 211,357 $/y.
+  Where the network covers one process alone they are matched directly, as before.
+- A stream label that fits several zones takes the one directly below the top
+  zone, so ``S`` is ``R/S`` where there is also an ``R/T/S``. The Subzone
+  Aggregate and Total Site rows of ``R/S`` and ``R`` left its stream out.
+- A ``zone=`` that several zones have for a name is refused with their addresses
+  to choose from; it said "was not found or is ambiguous".
+- A zone keeps its own streams where a process beside it has the top zone's name.
+  With streams on the site ``Site``, those of its process ``Site/O1`` were put in
+  the unit operation ``Site/Site/O1``.
+- A period, or a zone, in which nothing runs counts as zero.
+  ``heat_exchanger_area_and_cost`` gives it 0 m2, 0 units and no capital; it
+  raised "Composite curve arrays cannot be empty". ``utility_placement`` places
+  the levels for the other periods and says so, with ``maximum_duties`` too, and
+  leaves out a period whose streams serve one another; a heat pump or refrigerator
+  on the utility system of a site that is off in one period has nothing to serve
+  in it; both failed. No other figure moves.
+- A ``maximum_heat_flow`` with ``period_ids`` may name some of the periods of a
+  case, and there is no limit in the others. Two of three were refused.
+- ``utility_placement`` works on a process that is the whole case and takes a zone
+  by its address below the case, ``zone="Plant/O1"``, as every other call does.
+- Under ``HPR_OBJECTIVE`` ``"payback"`` the penalty for load a design leaves
+  comes off its annual saving, as a shared machine's already did; it was added
+  as years at the service life. A Carnot refrigerator under ``"payback"`` or
+  ``"least_work"`` that leaves cooling which neither air nor cooling water can
+  take is refused, with how much. A cold room of 280 kW beside 900 kW of warm
+  cooling was left whole on brine at 2.5 years; it is served, at 8.7 years.
+  A machine that periods share is held to the same in each period it runs in,
+  and its refusal names the period.
+  The Carnot search under ``"payback"`` also starts from the least-work design,
+  and finds a heat pump of one level each side for the whole load of
+  ``basic_pinch`` (42.4 years) where it found none. ``maximum_evaluations``
+  limits the two searches together: with it set, the payback search goes first
+  and the other has what is left. With a small limit a Carnot refrigerator under
+  ``"payback"`` can be refused where 0.13.1 gave one, and the refusal names the
+  limit (seen up to 2,000 evaluations), or it can be dearer than there (seen up
+  to 3,000). From 3,000 on every case tried has an answer. At the default limit
+  the search takes longer: up to 1.6 times as long as in 0.13.1 in six cases.
+- ``direct_heat_integration``, ``heat_exchanger_area_and_cost`` and
+  ``energy_transfer`` answer on a region and a community with
+  ``include_subzones=True``, with a row for every zone. They raised
+  ``RuntimeError``.
 - The heat behind a turbine's power costs and emits what the same steam does for
   a process. It was divided by ``POWER_BOILER_EFFICIENCY`` (0.85), so one kWh of
   a main cost a turbine 17.6 % more, although a price of a hot utility is one of
@@ -828,9 +933,6 @@ Turbines, ORC, vapour recompression and exergy
 - ``exergy`` takes the target of a refrigerator, on the process or on the utility
   system, and of an ORC as ``base_target``; it refused both. The target of an ORC
   holds its machine's streams in ``orc_hot_streams`` and ``orc_cold_streams``.
-- ``exergy`` warns where a zone below the top one holds streams of its own beside
-  its sub-zones. A Total Site target leaves them out, so the exergy does not
-  balance and ``ETE`` can pass 1.
 - Exergy targeted in one period only is left out of the year's row. The summary
   with ``include_weighted_average=True`` and the export raised an error.
 - ``energy_transfer`` says why it cannot stand on a machine's target: its diagram

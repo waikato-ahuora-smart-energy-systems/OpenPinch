@@ -18,6 +18,7 @@ from ....contracts.synthesis.task import (
 )
 from ....domain.enums import HeatExchangerNetworkDesignMethod, ZoneType
 from ....domain.progress import emit as emit_progress
+from ....domain.zone import is_made_below_the_top
 from ....optimisation.execution import _main_module_blocks_workers
 from ...parallelism import supported_workers
 from ..errors import WorkflowContractError
@@ -1339,13 +1340,14 @@ def holds_one_process(zone) -> bool:
     A zone with a single child is that child over again, so the zone is
     followed down until it is a Process Zone (one process, whatever it is cut
     into), ends (one process) or splits (several, whatever their type). A
-    child without streams does not count.
+    child without streams does not count, nor one that preparation made for the
+    streams of a zone below the top one: those are in no process.
     """
     while str(getattr(zone, "type", "")) != ZoneType.P.value:
         children = [
             child
             for child in (zone.subzones or {}).values()
-            if len(child.process_streams)
+            if len(child.process_streams) and not is_made_below_the_top(child)
         ]
         if len(children) != 1:
             return not children

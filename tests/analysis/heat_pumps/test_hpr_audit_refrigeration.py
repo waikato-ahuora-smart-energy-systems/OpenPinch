@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
+from OpenPinch.analysis.heat_pumps.common.bundles import HPRBackendResult
 from OpenPinch.analysis.heat_pumps.common.preprocessing import (
     construct_HPRTargetInputs,
 )
@@ -14,9 +15,12 @@ from OpenPinch.analysis.heat_pumps.common.shared import (
     refrigeration_allowance,
     refrigeration_load,
 )
+from OpenPinch.analysis.heat_pumps.optimisation_adapter import solve_hpr_placement
+from OpenPinch.contracts.hpr import HPRTargetingError
 from OpenPinch.domain.configuration import Configuration
 from OpenPinch.domain.stream import Stream
 from OpenPinch.domain.stream_collection import StreamCollection
+from OpenPinch.optimisation.models import OptimisationCandidate
 
 
 def _args(streams, Q_hpr_target, **overrides) -> SimpleNamespace:
@@ -102,3 +106,40 @@ def test_heat_pumping_has_no_refrigeration_allowance():
     args = _args(_cooling(("Cold rest", 12.0, 2.0, 40.0)), 40.0, is_heat_pumping=True)
 
     assert refrigeration_allowance(args) == 0.0
+
+
+def test_a_payback_carnot_refrigerator_that_leaves_the_cold_room_is_refused():
+    # Air and cooling water take the 900 kW, and only the brine the cold
+    # room's 280 kW. The machine takes 408 kW of the warm cooling, leaves all
+    # of the cold room and paid back in 2.52 years (C-13).
+    cooling = _cooling(("Warm", 95.0, 40.0, 900.0), ("Cold room", 12.0, -2.0, 280.0))
+    args = _args(
+        cooling,
+        1180.0,
+        hpr_type="Cascade Carnot cycles",
+        objective="payback",
+        debug=False,
+    )
+    design = HPRBackendResult(
+        obj=2.52,
+        utility_tot=960.6,
+        w_net=188.6,
+        Q_ext_heat=0.0,
+        Q_ext_cold=771.7,
+        Q_refrigeration=280.0,
+        Q_amb_hot=0.0,
+        Q_amb_cold=0.0,
+        Q_evap=np.array([408.3]),
+        Q_cond=np.array([596.9]),
+    )
+
+    with pytest.raises(HPRTargetingError, match="280 kW"):
+        solve_hpr_placement(
+            f_obj=lambda _point, _args, debug=False: design,
+            x0_ls=None,
+            bnds=[(0.0, 1.0)],
+            args=args,
+            candidate_search=lambda **_kwargs: (
+                OptimisationCandidate(objective=2.52, point=(0.5,)),
+            ),
+        )

@@ -1980,6 +1980,54 @@ def test_rewrite_stream_zones_handles_empty_labels_and_root_name_collisions():
     assert {child.name for child in collision_tree.children} == {"Site", "Site_2"}
 
 
+def test_a_label_added_to_a_stored_case_is_that_of_the_zone_the_case_wrote():
+    # A stored tree holds the zones made for streams too, and a made one has the
+    # name of the zone above it: "S1" was refused, though the case itself had
+    # been written with it (third check of #880).
+    made = {"made_for_streams": True}
+    tree = ZoneTreeSchema.model_validate(
+        {
+            "name": "R",
+            "type": "Region",
+            "children": [
+                {
+                    "name": "K",
+                    "type": "Community",
+                    "children": [
+                        {
+                            "name": "S1",
+                            "type": "Site",
+                            "children": [
+                                {
+                                    "name": "A",
+                                    "type": "Process Zone",
+                                    "children": [
+                                        {"name": "O1", "type": "Unit Operation"}
+                                    ],
+                                },
+                                {
+                                    "name": "S1",
+                                    "type": "Process Zone",
+                                    "children": [
+                                        {"name": "O1", "type": "Unit Operation"} | made
+                                    ],
+                                }
+                                | made,
+                            ],
+                        }
+                    ],
+                }
+            ],
+        }
+    )
+    on_the_site, on_the_unit = make_stream(zone="S1"), make_stream(zone="O1")
+
+    _rewrite_stream_zones_from_tree(tree, [on_the_site, on_the_unit])
+
+    assert on_the_site.zone == "R/K/S1/S1/O2"
+    assert on_the_unit.zone == "R/K/S1/A/O1"
+
+
 def test_generated_zone_tree_handles_non_string_root_and_empty_zone_path():
     stream = make_stream(zone="/")
 

@@ -13,6 +13,7 @@ from typing import Any
 
 import numpy as np
 
+from ...analysis.economics import simple_payback
 from ...analysis.heat_exchanger_networks.costing import rejected_heat_on
 from ...analysis.heat_exchanger_networks.errors import WorkflowContractError
 from ...analysis.heat_exchanger_networks.heat_pump_cost import (
@@ -42,6 +43,7 @@ from ...domain.configuration_fields import STEAM_PRICE_OPTION_KEYS
 from ...domain.enums import ProblemTableLabel
 from .._problem.arguments import temporary_zone_configuration
 from .._problem.input.validation import InputValidationError
+from .._problem.targeting.batch import answers_of_one_call
 from .._problem.targeting.provenance import canonical_json
 from .case_derivation import (
     _case_with_heat_pump_streams,
@@ -49,6 +51,7 @@ from .case_derivation import (
     _require_heat_pump_site_target,
     _require_heat_pump_stream_support,
     heat_pump_stream_records,
+    process_addresses,
 )
 
 
@@ -260,33 +263,39 @@ def heat_pump_design_case(
     options = _at_the_designs_electricity(
         options, stored=stored, costing=stored if costing is None else costing
     )
-    # From the first period with a load: a target in one without finds none,
+    # From the first period with a load: a target in one without has no machine,
     # whatever load the machine has in the others.
-    for period_id in sorted(problem.period_ids, key=problem.period_ids.get):
-        target = scaled.target.heat_pump_and_refrigeration(
-            cycle,
-            duty=duty,
-            placement=placement,
-            load=load,
-            # At its own approach: the target scales it by the copy's multiplier.
-            levels=levels.model_copy(update={"minimum_approach_temperature": approach}),
-            cycle_options=cycle_options,
-            search=search,
-            period_id=period_id,
-            options=options,
-        )
-        if target is not None:
-            break
-    else:
-        # The target found no load: the zone needs none of the duty the
-        # machine would serve, so there is no machine to design around.
-        heating = duty == "heat_pump"
-        where = "the site's utility system" if placement == "utility" else "the process"
+    reasons = []
+    with answers_of_one_call() as answers:
+        for period_id in sorted(problem.period_ids, key=problem.period_ids.get):
+            target = scaled.target.heat_pump_and_refrigeration(
+                cycle,
+                duty=duty,
+                placement=placement,
+                load=load,
+                # At its own approach: the target scales it by the copy's multiplier.
+                levels=levels.model_copy(
+                    update={"minimum_approach_temperature": approach}
+                ),
+                cycle_options=cycle_options,
+                search=search,
+                period_id=period_id,
+                options=options,
+            )
+            if target.no_machine_reason is None:
+                break
+            reasons.append(target.no_machine_reason)
+            if target.hpr_load.selected > 0.0:
+                # Its search found none for the periods together.
+                reasons = reasons[-1:]
+                break
+        # Said below where no period has a machine, and of no interest else.
+        answers.no_machine.clear()
+    if target.no_machine_reason is not None:
         raise HPRTargetingError(
-            f"No {'heat pump' if heating else 'refrigerator'} target: "
-            f"{where} needs no {'hot' if heating else 'cold'} utility "
-            "in any period, so the machine has nothing to serve.",
-            # Nothing was searched: no load, so no candidate to evaluate.
+            f"No {'heat pump' if duty == 'heat_pump' else 'refrigerator'} to design "
+            f"with: {' '.join(reasons)}",
+            # No design was found, so none is reported on.
             diagnostics=HPRFailureSummary(
                 simulation_backend="coolprop",
                 cycle=str(cycle),
@@ -1194,7 +1203,9 @@ def network_objective(
         return operating
     if objective == "least_work":
         return float(record.work) / duty
-    return record.installed_capital_cost / (float(baseline_operating) - operating)
+    return simple_payback(
+        record.installed_capital_cost, float(baseline_operating) - operating
+    )
 
 
 def _ranked_on(objective: str, network, value: float | None):
@@ -1425,7 +1436,15 @@ def heat_pump_network_case(problem, network):
         for stream in carried
     ]
     source = problem.to_problem_json()
-    held = {(record["zone"], record["name"]) for record in source["streams"]}
+    # The machines' streams on the process they were written on.
+    processes = process_addresses(problem)
+    held = {
+        (
+            processes[record["zone"]] if record.get("heat_pump") else record["zone"],
+            record["name"],
+        )
+        for record in source["streams"]
+    }
     missing = [s for s in carried if (s["zone"], s["name"]) not in held]
     if not missing:
         return None

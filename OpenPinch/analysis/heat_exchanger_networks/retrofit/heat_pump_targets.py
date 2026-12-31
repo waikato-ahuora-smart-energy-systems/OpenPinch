@@ -41,7 +41,7 @@ from ..solver.arrays import (
     named_streams,
     problem_to_solver_arrays,
 )
-from .processes import process_zones
+from .processes import own_process_zones, process_zones
 from .search import RetrofitSettings, _existing_names, run_retrofit_search
 
 # Solved network states carry temperatures in K; problem tables in degC.
@@ -342,10 +342,9 @@ def _ideal_profiles(problem) -> dict[str, tuple[np.ndarray, np.ndarray, np.ndarr
 
     # A copy: targeting a process writes its utility loads on it.
     zone = deepcopy(problem.master_zone)
-    processes = process_zones(zone)
-    if len(processes) < 2:
+    if len(own_process_zones(zone)) < 2:
         return aligned_direct_profiles(zone)
-    parts = [aligned_direct_profiles(process) for process in processes]
+    parts = [aligned_direct_profiles(process) for process in process_zones(zone)]
     grid = np.unique(np.concatenate([T for p in parts for T, _, _ in p.values()]))
     return {
         period: (

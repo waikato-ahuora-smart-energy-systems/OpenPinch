@@ -54,14 +54,10 @@ in one way, each stream at its real temperatures:
   evaporators, an ORC's evaporators and condenser.
 
 Below ambient the roles swap: cooling a stream there raises its exergy, so a hot
-stream gains and a cold one releases. ETE lies between 0 and 1 where the target
-serves every stream that is counted; the shortfall is the exergy destroyed in
-heat transfer, and ``exergy_released * (1 - ETE)`` is the destruction that
-utility placement reports for the same utilities. A Total Site target leaves out
-streams placed on a zone that has sub-zones of its own, below the top one. Its
-ETE is then wrong and can pass 1, and a warning names the zone: put such streams
-in a sub-zone. A machine's work is not part of it, nor is what is destroyed
-inside the machine. Outside air that a heat pump draws on is left out, since it
+stream gains and a cold one releases. ETE lies between 0 and 1; the shortfall is
+the exergy destroyed in heat transfer, and ``exergy_released * (1 - ETE)`` is the
+destruction that utility placement reports for the same utilities. A machine's
+work is not part of it, nor is what is destroyed inside the machine. Outside air that a heat pump draws on is left out, since it
 carries no exergy at ambient: ask for its exergy at the ``ENV_TEMPERATURE`` its
 target was made with. Steam that one process raises and another uses leaves the
 site's balance, so it is not counted. For ``pulp_mill`` as a site the

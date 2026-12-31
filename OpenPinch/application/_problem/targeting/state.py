@@ -11,8 +11,10 @@ from typing import Any
 
 from ....domain.zone import Zone
 from ..arguments import split_runtime_and_configuration_options
+from .batch import answers_of_one_call
 from .catalog import require_available
 from .execution import (
+    RunsInAnotherPeriod,
     resolve_runtime_period_options,
     walk_zone_tree,
     warn_of_unnamed_period,
@@ -235,7 +237,13 @@ def target_transaction(method):
             )
             for target in zone.targets.values()
         }
-        result = method(type(accessor)(isolated), *args, **kwargs)
+        with answers_of_one_call():
+            try:
+                result = method(type(accessor)(isolated), *args, **kwargs)
+            except RunsInAnotherPeriod as other:
+                # On what that period holds, and kept there.
+                kwargs["period_id"] = other.period_id
+                return execute(accessor, *args, **kwargs)
         if isolated._master_zone is not None:
             _warn_of_dropped_results(isolated, previous, context.period_idx)
             stamp_targets(isolated, surface, previous)

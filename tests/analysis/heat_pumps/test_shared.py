@@ -1215,6 +1215,49 @@ def test_a_vapour_design_under_payback_scores_capital_over_its_saving(
     assert result.obj == pytest.approx(1000.0 / saving)
 
 
+def test_a_vapour_payback_takes_its_penalty_off_the_saving(monkeypatch):
+    # As a Carnot design's and a shared machine's year (C-13).
+    from OpenPinch.analysis.heat_pumps.common.capital import MachineComponents
+
+    monkeypatch.setattr(
+        hp_shared, "machine_components", lambda *_a, **_k: (MachineComponents(),)
+    )
+    monkeypatch.setattr(hp_shared, "installed_capital", lambda _machine: 1000.0)
+    monkeypatch.setattr(
+        hp_shared, "no_heat_pump_operating_cost", lambda _args: Value(1e7, "$/y")
+    )
+
+    def design(objective):
+        return hp_shared.evaluate_vapour_hpr_result(
+            args=_base_args(
+                T_hot=np.array([100.0, 50.0]),
+                H_hot=np.array([0.0, 0.0]),
+                T_cold=np.array([95.0, 45.0]),
+                H_cold=np.array([0.0, 0.0]),
+                z_amb_hot=np.zeros(2),
+                z_amb_cold=np.zeros(2),
+                Q_heat_max=100.0,
+                Q_cool_max=100.0,
+                objective=objective,
+            ),
+            state=HPRParsedState(Q_amb_hot=0.0, Q_amb_cold=0.0),
+            work=40.0,
+            work_arr=np.array([40.0]),
+            Q_heat=np.array([]),
+            Q_cool=np.array([]),
+            cop_h=1.0,
+            hpr_streams=StreamCollection(),
+            penalty_terms=[5.0],
+        )
+
+    penalty = design("total_annualised_cost").feasibility_penalty
+    result = design("payback")
+
+    saving = 1e7 - float(result.hpr_operating_cost.to("$/y").value)
+    assert penalty > 0.0
+    assert result.obj == pytest.approx(1000.0 / (saving - penalty))
+
+
 def test_a_payback_design_with_no_saving_is_no_target(monkeypatch):
     # Decided 2026-12-14: a design that saves nothing on the operating cost
     # with no heat pump never pays back, so it is no heat pump target.
@@ -1603,11 +1646,15 @@ def test_a_carnot_candidate_of_infinite_capital_is_rejected_without_a_budget(
     assert not result.success
 
 
-def test_a_carnot_target_under_payback_prices_its_capital():
+def test_a_carnot_target_under_payback_prices_its_capital(monkeypatch):
     # Payback needs the heat pump's capital, so a Carnot target prices its
-    # machine under it, as under "total_annualised_cost".
+    # machine under it, as under "total_annualised_cost". The saving is above
+    # the penalty of the load this machine leaves.
     from OpenPinch.domain.enums import HeatPumpAndRefrigerationCycle
 
+    monkeypatch.setattr(
+        hp_shared, "no_heat_pump_operating_cost", lambda _args: Value(1e7, "$/y")
+    )
     args = _base_args(
         hpr_type=HeatPumpAndRefrigerationCycle.CascadeCarnot.value,
         objective="payback",
@@ -1658,6 +1705,138 @@ def test_a_carnot_target_under_payback_scores_capital_over_its_saving(monkeypatc
     capital = float(result.hpr_capital_cost.to("$").value)
     saving = 1e7 - float(result.hpr_operating_cost.to("$/y").value)
     assert result.obj == pytest.approx(capital / saving + result.feasibility_penalty)
+
+
+def test_a_carnot_payback_takes_its_penalty_off_the_saving(monkeypatch):
+    # As the year of a shared machine does. It was added as years at the
+    # service life, so a design short of its load could still rank first and
+    # was reported without it (C-13).
+    from OpenPinch.domain.enums import HeatPumpAndRefrigerationCycle
+
+    monkeypatch.setattr(
+        hp_shared, "no_heat_pump_operating_cost", lambda _args: Value(1e7, "$/y")
+    )
+
+    def design(objective):
+        return hp_shared.evaluate_carnot_hpr_result(
+            args=_base_args(
+                hpr_type=HeatPumpAndRefrigerationCycle.CascadeCarnot.value,
+                objective=objective,
+                enforce_heating_duty=True,
+            ),
+            state=HPRParsedState(
+                Q_amb_hot=0.0,
+                Q_amb_cold=0.0,
+                T_cond=np.array([100.0]),
+                T_evap=np.array([60.0]),
+            ),
+            w_net=10.0,
+            w_hpr=np.array([10.0]),
+            Q_cond_total=np.array([40.0]),
+            Q_evap_total=np.array([30.0]),
+        )
+
+    penalty = design("total_annualised_cost").feasibility_penalty
+    result = design("payback")
+
+    capital = float(result.hpr_capital_cost.to("$").value)
+    saving = 1e7 - float(result.hpr_operating_cost.to("$/y").value)
+    assert penalty > 0.0
+    assert result.obj == pytest.approx(capital / (saving - penalty))
+
+
+@pytest.mark.parametrize(
+    ("evaluations", "mode", "steered"),
+    [
+        (1500, hp_shared.HPREvaluationMode.SEARCH, True),
+        (1500, hp_shared.HPREvaluationMode.FINAL, False),
+        (1_000_000, hp_shared.HPREvaluationMode.SEARCH, False),
+    ],
+)
+def test_few_evaluations_steer_a_payback_search_by_penalty_years(
+    monkeypatch, evaluations, mode, steered
+):
+    # Taken off the saving, a penalty makes a cliff that a short search did not
+    # get over: a Carnot refrigerator of 1.64 years was refused at 1,500
+    # evaluations (second check of #880). What is reported stays the payback.
+    from OpenPinch.contracts.hpr import HPRSearchBudget
+    from OpenPinch.domain.enums import HeatPumpAndRefrigerationCycle
+
+    monkeypatch.setattr(
+        hp_shared, "no_heat_pump_operating_cost", lambda _args: Value(1e7, "$/y")
+    )
+
+    def design(objective, life=20.0):
+        return hp_shared.evaluate_carnot_hpr_result(
+            args=_base_args(
+                hpr_type=HeatPumpAndRefrigerationCycle.CascadeCarnot.value,
+                objective=objective,
+                enforce_heating_duty=True,
+                serv_life=life,
+                search_budget=HPRSearchBudget(maximum_evaluations=evaluations),
+            ),
+            state=HPRParsedState(
+                Q_amb_hot=0.0,
+                Q_amb_cold=0.0,
+                T_cond=np.array([100.0]),
+                T_evap=np.array([60.0]),
+            ),
+            w_net=10.0,
+            w_hpr=np.array([10.0]),
+            Q_cond_total=np.array([40.0]),
+            Q_evap_total=np.array([30.0]),
+            artifact_mode=mode,
+        )
+
+    result = design("payback")
+    capital = float(result.hpr_capital_cost.to("$").value)
+    saving = 1e7 - float(result.hpr_operating_cost.to("$/y").value)
+    penalty = design("total_annualised_cost").feasibility_penalty
+
+    assert penalty > 0.0
+    if steered:
+        years = result.obj - capital / saving
+        assert years == pytest.approx(result.feasibility_penalty)
+        assert design("payback", 40.0).feasibility_penalty == pytest.approx(2 * years)
+    else:
+        assert result.obj == pytest.approx(capital / (saving - penalty))
+
+
+def test_a_payback_design_whose_penalty_is_above_its_saving_ranks_by_its_load():
+    # It never pays back, and the final check says how much it serves. Failed
+    # while searching, it gave the search nothing to climb: basic_pinch lost
+    # its vapour compression heat pump of 19.9 years.
+    from OpenPinch.analysis.heat_pumps.optimisation_adapter import (
+        reject_penalised_design,
+    )
+    from OpenPinch.domain.enums import HeatPumpAndRefrigerationCycle
+
+    args = _base_args(
+        hpr_type=HeatPumpAndRefrigerationCycle.CascadeCarnot.value,
+        objective="payback",
+    )
+
+    def serving(duty):
+        return hp_shared.evaluate_carnot_hpr_result(
+            args=args,
+            state=HPRParsedState(
+                Q_amb_hot=0.0,
+                Q_amb_cold=0.0,
+                T_cond=np.array([100.0]),
+                T_evap=np.array([60.0]),
+            ),
+            w_net=0.25 * duty,
+            w_hpr=np.array([0.25 * duty]),
+            Q_cond_total=np.array([duty]),
+            Q_evap_total=np.array([0.75 * duty]),
+        )
+
+    small, large = serving(40.0), serving(80.0)
+
+    assert large.obj < small.obj < float("inf")
+    assert "It serves 40 of the 200 kW" in str(
+        reject_penalised_design(small, args).failure_reason
+    )
 
 
 def test_a_carnot_payback_design_with_no_saving_is_no_target(monkeypatch):

@@ -10,6 +10,7 @@ import numpy as np
 from ...contracts.turbine import TurbineSolveResult
 from ...domain.configuration import T_CRIT, Configuration, tol
 from ...domain.enums import CogenerationTarget, TargetType
+from ...domain.targets import HeatPumpTargetBase
 from ...domain.value import Value
 from ..economics import effective_price
 from ..numerics import get_period_index
@@ -68,6 +69,9 @@ def get_power_cogeneration_above_pinch(
         args=period_args,
     )
     utility_data = _preprocess_utilities(target, turbine_params, idx=idx)
+    # A heat pump keeps its own reason; an earlier turbine's goes.
+    before = getattr(target, "_before_turbine", None)
+    target.no_machine_reason = getattr(before, "no_machine_reason", None)
     if utility_data is None:
         # A target reused through base_target must not keep its earlier run.
         target.work_target = None
@@ -77,14 +81,18 @@ def get_power_cogeneration_above_pinch(
         target.turbine_result = None
         target.power_value_change = None
         target.power_emissions_change = None
-        warnings.warn(
+        reason = (
             f"Cogeneration target {target.name!r}"
-            f"{format_selected_period_suffix({'period_id': target.period_id})} "
-            "has no turbine work: "
-            f"{_why_no_turbine_work(target, turbine_params, idx=idx)}.",
-            UserWarning,
-            stacklevel=2,
+            f"{format_selected_period_suffix({'period_id': target.period_id})}"
+            " has no turbine work: "
+            f"{_why_no_turbine_work(target, turbine_params, idx=idx)}."
         )
+        if isinstance(target, HeatPumpTargetBase):
+            # ``no_machine_reason`` is that of its heat pump or refrigerator.
+            target.turbine_diagnostics = [reason]
+            warnings.warn(reason, UserWarning, stacklevel=2)
+        else:
+            target.no_machine_reason = reason
         return target
 
     turbine = MultiStageSteamTurbine()

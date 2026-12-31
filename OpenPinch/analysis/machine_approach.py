@@ -13,7 +13,7 @@ from copy import deepcopy
 
 from ..domain.configuration import Configuration
 from ..domain.enums import ZoneType
-from ..domain.zone import Zone
+from ..domain.zone import Zone, is_made_below_the_top
 
 __all__ = ["machine_configuration", "machine_multiplier", "scaled_approaches"]
 
@@ -39,7 +39,11 @@ def machine_multiplier(zone: Zone) -> float:
     """The dt_cont multiplier of a machine targeted on ``zone``: that of the
     process zones at or below it, which scales the streams the machine
     meets, and ``zone``'s own where they differ."""
-    found = {float(each.dt_cont_multiplier) for each in _process_zones(zone)}
+    found = {
+        float(each.dt_cont_multiplier)
+        for each in _process_zones(zone)
+        if each is zone or not is_made_below_the_top(each)
+    }
     return found.pop() if len(found) == 1 else float(zone.dt_cont_multiplier)
 
 

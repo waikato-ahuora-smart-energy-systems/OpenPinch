@@ -167,6 +167,7 @@ def semantic_issues(
             field_names=_UTILITY_VALUE_FIELDS,
             optional_field_names=_UTILITY_OPTIONAL_VALUE_FIELDS,
             config=input_unit_config,
+            period_ids=period_ids,
         )
         issues.extend(utility_value_issues)
         issues.extend(
@@ -270,6 +271,7 @@ def _coerce_validation_values(
     field_names: tuple[str, ...],
     optional_field_names: tuple[str, ...] = (),
     config: dict[str, dict[str, Any]] | None = None,
+    period_ids: Sequence[str] | None = None,
 ) -> tuple[
     dict[str, Value | None],
     dict[str, tuple[list[str] | None, np.ndarray | None]],
@@ -287,7 +289,7 @@ def _coerce_validation_values(
             values[field_name] = None
             continue
         if field_name == "maximum_heat_flow":
-            raw_value = without_period_ids(raw_value)
+            raw_value = _in_every_period(raw_value, period_ids)
         try:
             values[field_name] = standardise_input_value(
                 raw_value,
@@ -309,6 +311,20 @@ def _coerce_validation_values(
             )
 
     return values, issues
+
+
+def _in_every_period(limit: Any, period_ids: Sequence[str] | None) -> Any:
+    """``limit``, which may name the periods it holds in, with a value in each of
+    ``period_ids``: a period that it does not name takes its largest."""
+    named = getattr(limit, "period_ids", None)
+    if named is None or not period_ids:
+        return without_period_ids(limit)
+    values = dict(zip(named, limit.values, strict=True))
+    largest = max(limit.values)
+    return {
+        "values": [values.get(period_id, largest) for period_id in period_ids],
+        "unit": limit.unit,
+    }
 
 
 def _raw_value_is_missing(raw_value: Any) -> bool:

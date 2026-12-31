@@ -104,7 +104,9 @@ def _turbine_result(target):
 def _hpr_summary_values(target: HeatPumpTargetBase) -> dict:
     load = target.hpr_load
     details = target.hpr_details
-    objective = _detail(details, "obj")
+    # Without a machine no design was ranked.
+    no_machine = getattr(target, "no_machine_reason", None)
+    objective = None if no_machine else _detail(details, "obj")
     return {
         "hpr_selected_load": None
         if load is None
@@ -189,6 +191,7 @@ def _utility_summary_result(
         Qc=_metric(target, "cold_utility_target", metric_name="Qc"),
         Qr=_metric(target, "heat_recovery_target", metric_name="Qr"),
         heat_recovery_limit=_metric(target, "heat_recovery_limit"),
+        no_machine_reason=target.no_machine_reason,
         utility_cost=_metric(target, "utility_cost"),
         utility_emissions=_metric(target, "utility_emissions"),
         process_component_work_target=_metric(

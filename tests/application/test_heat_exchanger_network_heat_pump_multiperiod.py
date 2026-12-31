@@ -96,6 +96,7 @@ def test_a_machine_is_charged_for_every_period_when_the_weights_are_left_out(
         hpr_hot_streams=streams(50.0),
         hpr_cold_streams=streams(40.0),
         hpr_details=SimpleNamespace(period_outputs=outputs),
+        no_machine_reason=None,
         hpr_shared_design=True,
     )
     monkeypatch.setattr(

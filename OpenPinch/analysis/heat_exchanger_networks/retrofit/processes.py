@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from ....domain.enums import ZoneType
+from ....domain.zone import is_made_below_the_top
 
 
 def process_zones(zone) -> list:
@@ -14,6 +15,18 @@ def process_zones(zone) -> list:
         process
         for child in (zone.subzones or {}).values()
         for process in process_zones(child)
+    ]
+
+
+def own_process_zones(zone) -> list:
+    """The ``process_zones`` that the case has itself: the streams of a zone
+    below the top one stand beside its processes, though a process is made for
+    them (it counts as one more beside two or more of the case's own)."""
+
+    return [
+        each
+        for each in process_zones(zone)
+        if each is zone or not is_made_below_the_top(each)
     ]
 
 
@@ -42,4 +55,4 @@ def stream_process_zones(zone) -> dict[str, str]:
     return found
 
 
-__all__ = ["process_zones", "stream_process_zones"]
+__all__ = ["own_process_zones", "process_zones", "stream_process_zones"]

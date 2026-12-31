@@ -192,6 +192,7 @@ def _create_nested_zones(
             config=config,
             parent_zone=parent_zone,
         )
+        child_zone.made_for_streams = child_schema.made_for_streams
         parent_zone.add_zone(child_zone, sub=True)
         _create_nested_zones(child_zone, child_schema, config)
 
@@ -256,10 +257,8 @@ def _rewrite_stream_zones_from_tree(
     _collect_paths(zone_tree, [])
 
     canonical_paths = {"/".join(path) for path in all_paths}
-    root_name = zone_tree.name
     if zone_tree.children is None:
         zone_tree.children = []
-    on_the_top_zone: List[StreamSchema] = []
 
     for stream in streams:
         zone_label = getattr(stream, "zone", None)
@@ -272,10 +271,6 @@ def _rewrite_stream_zones_from_tree(
         label_joined = "/".join(components)
         components_tuple = tuple(components)
 
-        if label_joined == root_name:
-            on_the_top_zone.append(stream)
-            continue
-
         if label_joined in canonical_paths:
             stream.zone = label_joined
             continue
@@ -287,33 +282,71 @@ def _rewrite_stream_zones_from_tree(
             ] == list(components_tuple):
                 candidate_paths.append(path_tuple)
 
+        below_the_top = (zone_tree.name, *components_tuple)
+        written = [
+            path for path in candidate_paths if not path_to_node[path].made_for_streams
+        ]
         if len(candidate_paths) == 1:
             stream.zone = "/".join(candidate_paths[0])
+        elif below_the_top in candidate_paths:
+            # Of several zones that a label fits, the one it is the address of.
+            stream.zone = "/".join(below_the_top)
+        elif len(written) == 1:
+            # Else the case's own: a zone made for streams has a name that the
+            # case did not write, which can be that of the zone above it.
+            stream.zone = "/".join(written[0])
 
-    if on_the_top_zone:
-        _gather_in_one_process(zone_tree, on_the_top_zone)
+    placed: dict[str, List[StreamSchema]] = defaultdict(list)
+    for stream in streams:
+        placed[stream.zone].append(stream)
+    _give_own_streams_a_zone(zone_tree, [zone_tree.name], placed)
+
+
+def _give_own_streams_a_zone(
+    zone: ZoneTreeSchema, path: List[str], placed: dict[str, List[StreamSchema]]
+) -> None:
+    """Give the streams placed on a zone that has zones of its own a zone below
+    it, from the top zone down, since its aggregate and site rows count the
+    zones below it alone.
+
+    On a process each is a unit operation of its own. On any other zone, and
+    on the top zone whatever it is, they are one process together.
+    """
+    own = placed.pop("/".join(path), [])
+    if own and len(path) == 1:
+        _gather_in_one_process(zone, path, own)
+    elif own and zone.children:
+        if zone.type in {ZoneType.P.value, ZoneType.UO.value}:
+            for stream in sorted(own, key=lambda item: item.name):
+                _give_own_operation(zone, path, stream)
+        else:
+            _gather_in_one_process(zone, path, own)
+    for child in zone.children or []:
+        _give_own_streams_a_zone(child, [*path, child.name], placed)
 
 
 def _gather_in_one_process(
-    zone_tree: ZoneTreeSchema, streams: List[StreamSchema]
+    zone: ZoneTreeSchema, path: List[str], streams: List[StreamSchema]
 ) -> None:
-    """Read streams on the top zone as a case without a zone tree does: as one
-    process with the top zone's name, and a unit operation for each stream.
+    """Read streams on a zone as a case without a zone tree reads those of its
+    top zone: as one process with the zone's name, and a unit operation for each
+    stream.
 
     A process that has that name already takes them in.
     """
-    root_name = zone_tree.name
-    taken = {child.name: child for child in zone_tree.children}
-    process = taken.get(root_name)
+    taken = {child.name: child for child in zone.children}
+    process = taken.get(zone.name)
     if process is None or process.type != ZoneType.P.value:
-        name, number = root_name, 1
+        name, number = zone.name, 1
         while name in taken:
             number += 1
-            name = f"{root_name}_{number}"
-        process = ZoneTreeSchema(name=name, type=ZoneType.P.value, children=None)
-        zone_tree.children.append(process)
+            name = f"{zone.name}_{number}"
+        process = ZoneTreeSchema(
+            name=name, type=ZoneType.P.value, made_for_streams=True
+        )
+        zone.children.append(process)
     for stream in sorted(streams, key=lambda item: item.name):
-        _give_own_operation(process, [root_name, process.name], stream)
+        _give_own_operation(process, [*path, process.name], stream)
 
 
 def _give_own_operation(
@@ -326,9 +359,10 @@ def _give_own_operation(
     number = 1
     while f"O{number}" in taken:
         number += 1
-    zone.children.append(
-        ZoneTreeSchema(name=f"O{number}", type=ZoneType.UO.value, children=None)
+    operation = ZoneTreeSchema(
+        name=f"O{number}", type=ZoneType.UO.value, made_for_streams=True
     )
+    zone.children.append(operation)
     stream.zone = "/".join([*path, f"O{number}"])
 
 

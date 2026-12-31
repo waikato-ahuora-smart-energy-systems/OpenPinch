@@ -22,6 +22,7 @@ from .cycle import OrcCycleError, solve_orc_cycle
 from .inputs import OrcTargetInputs
 from .profile import OrcHeatSource
 from .search import (
+    OrcDoesNotPay,
     OrcTargetingError,
     initial_points,
     orc_score,
@@ -355,7 +356,7 @@ def optimise_shared_carnot_orc(
     or when no shared machine saves money.
     """
     if shared_orc_window(periods, inputs) is None:
-        raise OrcTargetingError(
+        raise OrcDoesNotPay(
             "No period's surplus below the pinch is warm enough for an ORC at "
             f"the {inputs.T_cond:g} degC condensing temperature."
         )
@@ -431,7 +432,7 @@ def optimise_shared_simulated_orc(
         ):
             best, best_fluid = result, fluid
     if best_fluid is None:
-        raise OrcTargetingError(
+        raise OrcDoesNotPay(
             "No configured ORC working fluid can evaporate between the "
             f"{inputs.T_cond:g} degC condensing temperature plus the minimum "
             "lift and any period's pinch."

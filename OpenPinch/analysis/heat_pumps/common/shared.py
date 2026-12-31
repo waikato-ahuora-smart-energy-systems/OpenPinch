@@ -16,6 +16,7 @@ import OpenPinch.analysis.targeting.cascade as _cascade
 from ....analysis.economics import (
     compute_annual_capital_cost,
     compute_annual_energy_cost,
+    simple_payback,
 )
 from ....contracts.hpr import HPREvaluationMode
 from ....domain.configuration import tol as _tol
@@ -62,6 +63,7 @@ from .air import (
 )
 from .bill import UtilityCharge
 from .bundles import (
+    LONGEST_PAYBACK,
     ZERO_USEFUL_DUTY_REASON,
     HeatPumpTargetInputs,
     HPRBackendResult,
@@ -372,11 +374,13 @@ def annual_emissions(
     return Value(kg_per_hour * hours / 1000.0, "t/y")
 
 
-def no_heat_pump_operating_cost(args: HeatPumpTargetInputs) -> Value:
-    """The operating cost ($/y) of the process with no heat pump: its heating
-    and cooling on the same cascades the designs are evaluated on, with no
-    machine streams, priced as a design's operating cost is. Payback's saving
-    is measured against it."""
+def no_heat_pump_costs(
+    args: HeatPumpTargetInputs,
+) -> SimulatedHPRAnnualizedCostAccounting:
+    """The yearly costs of the process with no heat pump: its heating and cooling
+    on the same cascades the designs are evaluated on, with no machine streams,
+    priced as a design is, with the boiler and the chiller where their capital
+    counts."""
     cond = _condenser_cascade(StreamCollection(), args.bckgrd_cold_streams, args)
     evap = _evaporator_cascade(args.bckgrd_hot_streams, StreamCollection(), args)
     return calc_simulated_hpr_annualized_costs(
@@ -388,7 +392,52 @@ def no_heat_pump_operating_cost(args: HeatPumpTargetInputs) -> Value:
         penalty_weight=0.0,
         args=args,
         charge=_utility_charge(cond, evap, args),
-    ).hpr_operating_cost
+    )
+
+
+def no_heat_pump_operating_cost(args: HeatPumpTargetInputs) -> Value:
+    """The operating cost ($/y) of the process with no heat pump. Payback's
+    saving is measured against it."""
+    return no_heat_pump_costs(args).hpr_operating_cost
+
+
+def _payback(
+    costs: SimulatedHPRAnnualizedCostAccounting,
+    args: HeatPumpTargetInputs,
+    *,
+    steering: bool = False,
+) -> tuple[float, float]:
+    """A design's payback in years, its $/y penalty off its annual saving on
+    the operating cost with no heat pump (as ``_payback_year`` takes a shared
+    machine's), and the years of it that the penalty makes.
+
+    Infinite where the design saves nothing: no heat pump target (decided
+    2026-12-14). Where only the penalty keeps it from paying it is
+    ``LONGEST_PAYBACK`` or more, the more the further the penalty is above
+    the saving, which leads the search to designs that serve their load; the
+    final check refuses it (``reject_penalised_design``).
+
+    ``steering`` a search of few evaluations, the penalty is added as years at
+    the service life. Off the saving it makes a cliff, which such a search does
+    not get over to the designs that serve their load."""
+    capital = float(costs.hpr_capital_cost.to("$").value)
+    saving = float(no_heat_pump_operating_cost(args).to("$/y").value) - float(
+        costs.hpr_operating_cost.to("$/y").value
+    )
+    penalty = float(costs.feasibility_penalty.to("$/y").value)
+    alone = simple_payback(capital, saving)
+    if penalty <= 0.0 or not np.isfinite(alone):
+        return alone, 0.0
+    if steering:
+        added = penalty / hpr_penalty_cost_scale(args) * float(args.serv_life)
+        return alone + added, added
+    if penalty < saving:
+        years = min(simple_payback(capital, saving - penalty), LONGEST_PAYBACK)
+    else:
+        above = (penalty - saving) / hpr_penalty_cost_scale(args)
+        years = LONGEST_PAYBACK * (1.0 + above)
+    years = max(years, alone)
+    return years, years - alone
 
 
 def _condenser_cascade(condensers, background, args) -> CascadeWithAir:
@@ -743,17 +792,16 @@ def evaluate_carnot_hpr_result(
         )
     elif objective == "payback":
         # Simple payback in years, as for vapour compression.
-        saving = float(no_heat_pump_operating_cost(args).to("$/y").value) - float(
-            costs.hpr_operating_cost.to("$/y").value
+        years, penalty_years = _payback(
+            costs,
+            args,
+            steering=artifact_mode is HPREvaluationMode.SEARCH
+            and args.search_budget.limits_evaluations,
         )
-        if saving <= 0.0:
+        if not np.isfinite(years):
             # It never pays back: no heat pump target (decided 2026-12-14).
             return HPRBackendResult.failure(reason=ZERO_USEFUL_DUTY_REASON)
-        penalty_years = float(penalty_weight) * float(args.serv_life)
-        result = result.with_updates(
-            obj=float(costs.hpr_capital_cost.to("$").value) / saving + penalty_years,
-            feasibility_penalty=penalty_years,
-        )
+        result = result.with_updates(obj=years, feasibility_penalty=penalty_years)
     return result.with_updates(
         hpr_operating_cost=costs.hpr_operating_cost,
         hpr_capital_cost=costs.hpr_capital_cost,
@@ -909,16 +957,11 @@ def evaluate_vapour_hpr_result(
         obj = (float(work) + penalty) / float(args.Q_hpr_target)
     elif getattr(args, "objective", "auto") == "payback":
         # Simple payback in years: installed capital over the annual saving
-        # on the operating cost with no heat pump; the penalty in years at the
-        # service life.
-        saving = float(no_heat_pump_operating_cost(args).to("$/y").value) - float(
-            cost_accounting.hpr_operating_cost.to("$/y").value
-        )
-        if saving <= 0.0:
+        # on the operating cost with no heat pump, less the penalty.
+        obj, penalty = _payback(cost_accounting, args)
+        if not np.isfinite(obj):
             # It never pays back: no heat pump target (decided 2026-12-14).
             return HPRBackendResult.failure(reason=ZERO_USEFUL_DUTY_REASON)
-        penalty = float(penalty_weight) * float(args.serv_life)
-        obj = float(cost_accounting.hpr_capital_cost.to("$").value) / saving + penalty
 
     debug_figure = None
     if debug and artifact_mode is HPREvaluationMode.FINAL:

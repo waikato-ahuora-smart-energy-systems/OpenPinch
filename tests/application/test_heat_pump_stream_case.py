@@ -65,8 +65,10 @@ def test_the_new_case_holds_the_condenser_and_evaporator_as_marked_streams(solve
             "level": 0,
         },
     }
+    # Each in a unit operation of its own, beside those of Plant (S7.6).
+    zones = {name: record["zone"] for name, record in records.items()}
+    assert zones == {"HP_H1": "basic/Plant/O9", "HP_C1": "basic/Plant/O8"}
     for record in records.values():
-        assert record["zone"] == "basic/Plant"
         assert record["dt_cont"] == {"value": 1.0, "unit": "delta_degC"}
     condenser = next(stream for _key, stream in target.hpr_hot_streams.items())
     assert records["HP_H1"]["heat_flow"]["value"] == pytest.approx(

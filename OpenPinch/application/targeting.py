@@ -161,10 +161,7 @@ def direct_heat_pump_service(zone: Zone, args: dict | None = None) -> Zone:
         is_heat_pumping=True,
         args=args,
     )
-    if target is None:
-        zone.targets.pop(TargetType.DHP.value, None)
-    else:
-        zone.add_target(target)
+    zone.add_target(target)
     return zone
 
 
@@ -184,10 +181,7 @@ def indirect_heat_pump_service(zone: Zone, args: dict | None = None) -> Zone:
         is_heat_pumping=True,
         args=args,
     )
-    if target is None:
-        zone.targets.pop(TargetType.IHP.value, None)
-    else:
-        zone.add_target(target)
+    zone.add_target(target)
     return zone
 
 
@@ -207,10 +201,7 @@ def direct_refrigeration_service(zone: Zone, args: dict | None = None) -> Zone:
         is_heat_pumping=False,
         args=args,
     )
-    if target is None:
-        zone.targets.pop(TargetType.DR.value, None)
-    else:
-        zone.add_target(target)
+    zone.add_target(target)
     return zone
 
 
@@ -230,10 +221,7 @@ def indirect_refrigeration_service(zone: Zone, args: dict | None = None) -> Zone
         is_heat_pumping=False,
         args=args,
     )
-    if target is None:
-        zone.targets.pop(TargetType.IR.value, None)
-    else:
-        zone.add_target(target)
+    zone.add_target(target)
     return zone
 
 
@@ -249,10 +237,7 @@ def direct_orc_service(zone: Zone, args: dict | None = None) -> Zone:
     ):
         direct_heat_integration_service(zone, args)
     target = compute_direct_orc_target(zone, args)
-    if target is None:
-        zone.targets.pop(TargetType.DORC.value, None)
-    else:
-        zone.add_target(target)
+    zone.add_target(target)
     return zone
 
 

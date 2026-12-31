@@ -41,7 +41,22 @@ def test_the_streams_join_their_zone_of_a_problem_of_another_name():
         for record in case.to_problem_json()["streams"]
         if record.get("heat_pump")
     }
-    assert added == {"HP_H1": "other/Plant", "HP_C1": "other/Plant"}
+    # Each in a unit operation of its own, beside those of Plant (S7.6).
+    assert added == {"HP_H1": "other/Plant/O9", "HP_C1": "other/Plant/O8"}
+
+
+def test_the_case_a_network_was_designed_on_already_holds_its_streams():
+    run = heat_pump_design_case(
+        PinchProblem(source=basic_source(), project_name="basic"),
+        1.0,
+        cycle="carnot",
+        levels={"condensers": 1, "evaporators": 1},
+        search={"restarts": 0, "evaluations": 1},
+    )
+
+    network = HeatExchangerNetwork(heat_pumps=(run.record,))
+
+    assert heat_pump_network_case(run.case, network) is None
 
 
 def _condenser(values: list[float], **fields) -> dict:

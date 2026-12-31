@@ -347,6 +347,9 @@ class ZoneTreeSchema(BaseModel):
     dt_cont_multiplier: Optional[float] = None
     children: Optional[List["ZoneTreeSchema"]] = None
 
+    # Preparation made it for the streams of the zone above, and writes it so.
+    made_for_streams: bool = Field(default=False, exclude_if=lambda made: not made)
+
     model_config = ConfigDict(extra="forbid")
 
     @field_validator("dt_cont_multiplier")

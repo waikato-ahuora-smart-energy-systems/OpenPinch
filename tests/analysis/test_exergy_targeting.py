@@ -473,9 +473,9 @@ def test_an_orc_that_takes_part_of_the_surplus_leaves_the_hottest_of_it():
     assert target.exergy_des_min == pytest.approx(left, rel=1e-3)
 
 
-def test_exergy_warns_where_a_site_target_leaves_out_streams_of_the_zone_itself():
+def test_exergy_of_a_site_target_balances_with_streams_of_the_zone_itself():
     # Process A holds two units and a stream of its own. Its Total Site target
-    # leaves that stream out and the account counts it: 1,000 kW hot against
+    # left that stream out and the account counted it: 1,000 kW hot against
     # 1,900 kW cold, and an effectiveness of 1.23 (review of #879).
     from OpenPinch import PinchProblem
 
@@ -518,7 +518,7 @@ def test_exergy_warns_where_a_site_target_leaves_out_streams_of_the_zone_itself(
     )
     base = problem.target.indirect_heat_integration(zone="A")
 
-    with pytest.warns(UserWarning, match="Top/A.* streams of its own"):
-        target = problem.target.exergy(base_target=base, zone="A")
+    target = problem.target.exergy(base_target=base, zone="A")
 
-    assert target.ETE > 1.0
+    assert base.hot_utility_target - base.cold_utility_target == pytest.approx(200.0)
+    assert 0.0 < target.ETE < 1.0

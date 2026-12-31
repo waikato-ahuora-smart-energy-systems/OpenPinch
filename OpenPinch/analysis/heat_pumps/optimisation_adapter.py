@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from copy import deepcopy
+from copy import copy, deepcopy
 from dataclasses import dataclass, replace
 from dataclasses import field as dataclass_field
 from inspect import Parameter, signature
@@ -48,12 +48,14 @@ from .common.bundles import (
     AIR_ON_BOTH_SIDES_REASON,
     INFEASIBLE_HEAT_PUMP_REASON,
     INFEASIBLE_REFRIGERATION_REASON,
+    LONGEST_PAYBACK,
     ZERO_USEFUL_DUTY_REASON,
     HeatPumpTargetInputs,
     HeatPumpTargetOutputs,
     HPRBackendResult,
     MultiPeriodHPRTargetInputs,
     electricity_basis,
+    fixes_cold_cooling,
     fixes_heating_load,
 )
 from .common.capital import installed_capital, installed_machine
@@ -69,6 +71,15 @@ OptimisationRunner = Callable[..., OptimisationResult]
 HPRRevival = Callable[..., tuple[float, ...] | Sequence[tuple[float, ...]] | None]
 
 _FAILED_CANDIDATE_OBJECTIVE = 1e30
+# The share of a limited payback search's evaluations kept for the least-work
+# start while no design serves the load. A small limit keeps what that search
+# needs to find a design, up to the most it may take. No share suits every case:
+# a refrigerator was still refused at up to 2,000 evaluations that the payback
+# search alone would answer, and one was dearer at 3,000. From 3,000 on every
+# case tried has an answer.
+_HELD_FOR_LEAST_WORK = 0.3
+_FEWEST_HELD = 300
+_MOST_HELD = 0.7
 
 
 class _HPRSearchBudgetExhausted(Exception):
@@ -123,6 +134,15 @@ class _CachedHPRScalarObjective:
     # Added to a design's value this many times its feasibility penalty: a
     # search that follows a limit's edge then stops on its feasible side.
     penalty_weight: float = 0.0
+    # Evaluations of the budget that an earlier search of the request used.
+    spent: int = 0
+    # Evaluations of the budget kept back until a design is acceptable.
+    held: int = 0
+
+    @property
+    def evaluated(self) -> int:
+        """Evaluations of the request so far."""
+        return self.spent + len(self.cache)
 
     def report(self, stage: str, done: int, total: int, unit: str) -> None:
         """Report search progress with the best viable objective so far."""
@@ -136,7 +156,7 @@ class _CachedHPRScalarObjective:
                 (candidate.objective for candidate in self.viable.values()),
                 default=None,
             ),
-            detail=f"{len(self.cache)} evaluations",
+            detail=f"{self.evaluated} evaluations",
         )
 
     def _record_design(
@@ -157,7 +177,8 @@ class _CachedHPRScalarObjective:
             raise ValueError("HPR candidate coordinates must be finite.")
         if key not in self.cache:
             budget = getattr(self.args, "search_budget", None) or HPRSearchBudget()
-            if len(self.cache) >= budget.maximum_evaluations:
+            held = 0 if self.designs else self.held
+            if self.evaluated >= budget.maximum_evaluations - held:
                 self.exhausted = True
                 raise _HPRSearchBudgetExhausted
             result = evaluate_hpr_candidate(
@@ -396,6 +417,23 @@ def reject_penalised_design(
             # A Carnot design keeps its other penalties, but one short of a
             # fixed load is no target (Codex review of #762).
             return _short_of_fixed_load(result, args)
+        if (
+            not getattr(args, "is_heat_pumping", True)
+            and fixes_cold_cooling(args)
+            and _unserved_cooling(result, args)
+        ):
+            # These two compare designs of the same service, so one that
+            # leaves the cold cooling is none, however short its payback. The
+            # warm cooling that water can take may be left (2026-11-27).
+            return _refused_refrigerator(result, args)
+        if (
+            getattr(args, "objective", "auto") == "payback"
+            and float(result.obj) >= LONGEST_PAYBACK
+            and float(result.feasibility_penalty)
+            > PENALTY_TOLERANCE * float(result.obj)
+        ):
+            # Its penalty takes the whole saving: it never pays back.
+            return penalised_failure(result, args)
         return _reject_idle_carnot_design(result, args)
     allowed = PENALTY_TOLERANCE * abs(float(result.obj))
     penalty = float(result.feasibility_penalty)
@@ -408,11 +446,46 @@ def reject_penalised_design(
             penalty /= duty
     if penalty <= allowed:
         return result
+    return penalised_failure(result, args)
+
+
+def penalised_failure(
+    result: HPRBackendResult, args: HeatPumpTargetInputs
+) -> HPRBackendResult:
+    """The failure of a design its penalty refuses, saying how much of a load
+    it must serve it leaves."""
     if not getattr(args, "is_heat_pumping", True):
-        return HPRBackendResult.failure(reason=INFEASIBLE_REFRIGERATION_REASON)
+        return _refused_refrigerator(result, args)
     if fixes_heating_load(args):
         return _short_of_fixed_load(result, args)
     return HPRBackendResult.failure(reason=INFEASIBLE_HEAT_PUMP_REASON)
+
+
+def _unserved_cooling(result: HPRBackendResult, args) -> float:
+    """The cooling (kW) a refrigerator leaves that neither air nor cooling
+    water can take, beyond what the rest of the cooling needs on its own;
+    0.0 within the penalty's tolerance of the targeted duty."""
+    allowance = float(getattr(args, "refrigeration_allowance", None) or 0.0)
+    left = float(result.Q_refrigeration) - allowance
+    return left if left > PENALTY_TOLERANCE * float(args.Q_hpr_target) else 0.0
+
+
+def _refused_refrigerator(
+    result: HPRBackendResult, args: HeatPumpTargetInputs
+) -> HPRBackendResult:
+    """The failure of a refrigerator outside its limits, saying how much
+    cooling it leaves that only it can serve."""
+    left = _unserved_cooling(result, args)
+    reason = INFEASIBLE_REFRIGERATION_REASON
+    if left:
+        reason += (
+            f" It leaves {_kw(left)} kW of cooling that neither air nor cooling "
+            "water can take."
+        )
+    # Kept for the search's failure message (_enforced_duty_shortfall).
+    return HPRBackendResult.failure(reason=reason).with_updates(
+        Q_refrigeration=result.Q_refrigeration
+    )
 
 
 def _over_capital_budget(result: HPRBackendResult, args: HeatPumpTargetInputs) -> str:
@@ -568,9 +641,13 @@ def raise_hpr_targeting_error(
 def _design_signature(result: HPRBackendResult, args: HPRTargetInputs) -> tuple | None:
     """Return which stages a design works and their fluids, or ``None``.
 
-    Carnot screens and designs without per-stage work have no signature.
+    Designs without per-stage work have no signature. Carnot screens share
+    one, empty: the search keeps the best acceptable one, and none is an
+    alternative to another.
     """
-    if "Carnot" in str(getattr(args, "hpr_type", "")) or result.w_hpr is None:
+    if "Carnot" in str(getattr(args, "hpr_type", "")):
+        return ()
+    if result.w_hpr is None:
         return None
     works = np.abs(np.asarray(result.w_hpr, dtype=float).ravel())
     if not works.size:
@@ -654,8 +731,18 @@ def no_design_message(
     )
     if not _is_no_beneficial_heat_pump(failures):
         # A shared design's rejection may come from any period, and ``stage``
-        # is the first one's: each rejection states its own shortfall.
-        shortfall = "" if multiperiod else _enforced_duty_shortfall(stage, failures)
+        # is the first one's: the best one's rejection states its period and
+        # its own shortfall.
+        refused = failures[0][1] if failures else None
+        if not multiperiod:
+            shortfall = _enforced_duty_shortfall(stage, failures)
+        elif refused is not None and refused.period_ids:
+            shortfall = (
+                f" In period {refused.period_ids[0]!r}: "
+                f"{_bounded_failure_summary(refused.failure_reason)}"
+            )
+        else:
+            shortfall = ""
         return (
             f"{head} failed to return an optimal result."
             + shortfall
@@ -708,7 +795,23 @@ def _enforced_duty_shortfall(
     stage, failures: Sequence[tuple[int, HPRBackendResult]]
 ) -> str:
     """The most heating any design served, when the load was fixed and
-    designs fell short of it (their rejections keep ``Q_ext_heat``)."""
+    designs fell short of it (their rejections keep ``Q_ext_heat``); for a
+    refrigerator, the least cooling any left that only it can serve."""
+    if not getattr(stage, "is_heat_pumping", True):
+        left = [
+            _unserved_cooling(result, stage)
+            for _index, result in failures
+            if str(result.failure_reason or "").startswith(
+                INFEASIBLE_REFRIGERATION_REASON
+            )
+        ]
+        if not left or not min(left):
+            return ""
+        return (
+            " A refrigerator must serve all the cooling that neither air nor "
+            "cooling water can take: the least any design leaves is "
+            f"{_kw(min(left))} kW."
+        )
     if not fixes_heating_load(stage):
         return ""
     served = [
@@ -861,7 +964,52 @@ def run_hpr_candidate_search(
             or np.any(point > bound_array[:, 1])
         ):
             raise ValueError("HPR initial points must be finite and within bounds.")
-    cached_scalar = _CachedHPRScalarObjective(objective=objective, args=args)
+    budget = getattr(args, "search_budget", None) or HPRSearchBudget()
+    spent = 0
+    # Few designs serve a fixed load within their limits, and the search for
+    # the least work finds one easily; payback has many shallow basins. That
+    # design is one more start (C-13), searched for with at most half of the
+    # evaluations left, and what it uses is off the payback search's. Under a
+    # limit the payback search goes first, since with few evaluations that
+    # start's basin is all it would see, and has it with what is left. Until a
+    # design serves the load it keeps some of them back (``_HELD_FOR_LEAST_WORK``).
+    seeded = (
+        "Carnot" in str(args.hpr_type)
+        and getattr(args, "objective", "auto") == "payback"
+        and budget.maximum_evaluations > 1
+    )
+
+    def least_work_start(evaluations: int) -> tuple[tuple[float, ...] | None, int]:
+        """The least-work design and the evaluations its search used."""
+        least_work = copy(args)
+        least_work.objective = "least_work"
+        least_work.search_budget = budget.model_copy(
+            update={"maximum_evaluations": evaluations}
+        )
+        serving = run_hpr_candidate_search(
+            objective=objective,
+            initial_points=starts,
+            bounds=bounds,
+            args=least_work,
+            optimiser=optimiser,
+            revive=revive,
+            refine=refine,
+        )
+        best = min(serving, key=lambda candidate: candidate.objective, default=None)
+        used = serving.diagnostics.evaluated_count
+        return (None if best is None else best.point), used
+
+    if seeded and not budget.limits_evaluations:
+        start, spent = least_work_start(budget.maximum_evaluations // 2)
+        if start is not None:
+            starts = (*starts, start)
+    cached_scalar = _CachedHPRScalarObjective(
+        objective=objective, args=args, spent=spent
+    )
+    if seeded and budget.limits_evaluations:
+        limit = budget.maximum_evaluations
+        fewest = min(_FEWEST_HELD, _MOST_HELD * limit)
+        cached_scalar.held = int(max(_HELD_FOR_LEAST_WORK * limit, fewest))
 
     warm_start_candidates = []
     problem = OptimisationProblem(
@@ -870,7 +1018,6 @@ def run_hpr_candidate_search(
         initial_points=starts,
         args=(),
     )
-    budget = getattr(args, "search_budget", None) or HPRSearchBudget()
     options = OptimisationOptions(
         # A request-local counter/cache cannot be shared with process workers.
         # Execute restarts serially so the bound includes every restart/polish.
@@ -1017,6 +1164,26 @@ def run_hpr_candidate_search(
             cached_scalar.report("sweep", 1, 1, "sweeps")
     except _HPRSearchBudgetExhausted:
         pass
+    cached_scalar.held = 0
+    left = budget.maximum_evaluations - cached_scalar.evaluated
+    if seeded and budget.limits_evaluations and left > 1:
+        # Where no design serves the load yet, the search may have stopped
+        # before the sweep of its own best point: that follows.
+        own = [] if cached_scalar.designs else sorted(cached_scalar.viable.values())
+        start, used = least_work_start(left // 2)
+        cached_scalar.spent += used
+        try:
+            for point in (start, *(candidate.point for candidate in own[:1])):
+                if point is not None:
+                    _sweep_and_polish(
+                        cached_scalar,
+                        point,
+                        cached_scalar(point),
+                        problem.bounds,
+                        budget,
+                    )
+        except _HPRSearchBudgetExhausted:
+            pass
     return _ranked_search_candidates(
         cached_scalar,
         backend_candidates,
@@ -1074,7 +1241,7 @@ def _ranked_search_candidates(
     diagnostics = HPRFailureSummary(
         simulation_backend=getattr(args, "simulation_backend", "coolprop"),
         cycle=str(args.hpr_type),
-        evaluated_count=len(cached_scalar.cache),
+        evaluated_count=cached_scalar.evaluated,
         category_counts=counts,
         representative_failures=tuple(cached_scalar.failures),
         budget=getattr(args, "search_budget", None) or HPRSearchBudget(),
@@ -1218,7 +1385,7 @@ def _can_finish_gradient(
     and needs at least one more evaluation to move. With fewer evaluations
     left, a polish only spends the budget on probes and cannot improve.
     """
-    remaining = budget.maximum_evaluations - len(cached_scalar.cache)
+    remaining = budget.maximum_evaluations - cached_scalar.evaluated
     return remaining >= len(point) + 2
 
 

@@ -180,13 +180,17 @@ costs more to run. See :doc:`../guides/heat-pumps-in-network-design`.
 themselves; any objective does with ``HPR_ENFORCE_HEATING_DUTY``. Heating a
 design leaves unserved is then penalised, as a refrigerator's unserved
 cooling is, and a final design short of the target fails and says how much
-it serves. With the load free, a heat pump serves as much of its target as
+it serves. A refrigerator must then serve all the cooling that neither air nor
+cooling water can take; the warmer cooling that water can take may be left to
+it. With the load free, a heat pump serves as much of its target as
 pays.
 
 **Payback.** The saving is the operating cost with no heat pump (the
-case's utilities serving the process alone) less the design's. A design that saves nothing is not a target. The penalty is priced
-in years at ``COSTING_SERVICE_LIFE``, and only the heat pump's own capital
-counts, not the hot utility or refrigeration plant.
+case's utilities serving the process alone) less the design's. A design that
+saves nothing is not a target. The penalty, in $/y, comes off the saving, for
+one period as for the year of a shared machine, and a design with nothing left
+is not a target either. Only the heat pump's own capital counts, not the hot
+utility or refrigeration plant.
 
 **Carnot capital.** A Carnot machine has no working fluid to size a
 compressor on. Under ``"total_annualised_cost"`` or ``"payback"``, or with a
@@ -291,8 +295,9 @@ A successful target has ``hpr_success`` set and exposes finite accounting in
 design actually uses against the layout requested (a 3x2 cascade may use one
 stage). ``hpr_details.alternatives`` lists up to three other designs, using
 other stages or fluids, within 5% of the target's objective, each with its
-topology and objective gap. A bounded search that finds no valid candidate raises
-``HPRTargetingError`` with an ``HPRFailureSummary`` containing the configured
+topology and objective gap. Where no heat pump pays, or there is no load, the
+target is the case without a machine and ``no_machine_reason`` says why. A bounded
+search that finds no valid candidate raises ``HPRTargetingError`` with an ``HPRFailureSummary`` containing the configured
 budget, evaluated-candidate count, category counts, and at most sixteen
 representative failures. ``diagnostics.model_dump(mode="json")`` is the stable
 plain-data inspection boundary.

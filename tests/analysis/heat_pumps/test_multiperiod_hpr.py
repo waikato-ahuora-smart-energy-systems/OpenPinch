@@ -1046,7 +1046,7 @@ def test_shared_utility_heat_pump_keeps_every_subzone_target():
     assert shared == single
 
 
-def test_shared_utility_heat_pump_skips_a_zone_without_load():
+def test_shared_utility_heat_pump_answers_for_a_zone_without_load():
     # Food Plant has no utility heat pump load in summer.
     zones = {"Chemical Plant", "Food Plant"}
 
@@ -1054,7 +1054,7 @@ def test_shared_utility_heat_pump_skips_a_zone_without_load():
     single = _utility_heat_pump_rows(_zonal_site_problem(zones, shared=False))
 
     assert shared == single
-    assert ("Zonal/Food Plant[S]", "Heat Pump", "Utility") not in shared
+    assert ("Zonal/Food Plant[S]", "Heat Pump", "Utility") in shared
 
 
 def _weighted_cost_args(*, idle_period_weight: float) -> MultiPeriodHPRTargetInputs:

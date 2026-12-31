@@ -57,6 +57,40 @@ integration route, and target method. Process / Heat Exchange rows describe
 local recovery. Utility / Heat Exchange rows describe indirect recovery across
 solved subzones.
 
+Streams Beside Subzones
+-----------------------
+
+A stream may be placed on a zone that has zones of its own. It gets a zone below
+that one, so that every row of the zone counts it:
+
+- On a site, community or region such streams are together one process with the
+  zone's name, and exchange heat with each other inside it.
+- On a process each is a unit operation of its own (``O1``, ``O2``, ...), so the
+  aggregate row keeps it apart from the others. The process's direct row lets
+  all of them exchange heat, as before.
+- On the top zone, whatever its type, they are one process together.
+
+A zone made this way has ``"made_for_streams": true`` in the ``zone_tree`` of
+``problem.to_problem_json()``, and a case copied, saved or derived from this one
+keeps it. A name such as ``zone="S1"``, or ``zone_name="S1"`` of a plot, finds
+the zone your case gives it, not one made this way. Where your case gives a name
+twice, the call is refused and lists the addresses to choose from. A stream label
+that fits several zones, such as ``S`` for ``R/S`` and ``R/T/S``, takes the zone
+directly below the top zone.
+
+The streams of a heat pump added with ``with_heat_pump_streams`` are read in the
+same way. They go to the only process of a site, also where a site below the top
+zone has streams of its own. Beside streams on the top zone the call asks for
+``zone=``, since those are a process too.
+
+In a retrofit, the streams of a site below the top zone are matched directly with
+those of its process where the network covers that process alone. Where it covers
+two or more processes, of this site or another, they count as one more, and heat
+recovery loops link them. Place a stream on the process to match it directly.
+
+To choose otherwise, place the streams in zones you name. In every row, hot less
+cold utility equals the zone's cold duty less its hot duty.
+
 Interpretation
 --------------
 
@@ -143,6 +177,11 @@ periods:
    winter_site = seasonal.target.indirect_heat_integration(period_id="winter")
    seasonal.target.all_periods.indirect_heat_integration()
    year = seasonal.summary_frame(include_weighted_average=True)
+
+A period whose target failed has no answer. The year's row then leaves it out and
+says so in the ``Periods Left Out`` column and in the warnings of
+``problem.report(include_weighted_average=True)``. A period solved alone
+afterwards enters with the next ``target.all_periods`` call.
 
 Next Steps
 ----------

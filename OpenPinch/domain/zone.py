@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import warnings
+from collections.abc import Sequence
 from typing import TYPE_CHECKING, Optional
 
 from .configuration import Configuration
@@ -13,6 +14,41 @@ from .targets import BaseTargetModel
 
 if TYPE_CHECKING:
     from .stream import Stream
+
+
+def written_zones(zones: Sequence[Zone]) -> list[Zone]:
+    """``zones`` without those that were made for the streams of a zone, where
+    the case writes any of them itself."""
+    return [zone for zone in zones if not zone.made_for_streams] or list(zones)
+
+
+def find_zones(zones: Sequence[Zone], selector: str) -> list[Zone]:
+    """The zones of a case that ``selector`` fits: by address, else by address
+    under the top zone, else by name.
+
+    So a process that holds a zone of its own name is found by that name, and
+    one that the case writes before one made for the streams of a zone. The
+    result holds more than one where the case gives a name twice.
+    """
+    for fits in (
+        lambda zone: zone.address == selector,
+        lambda zone: zone.address.partition("/")[2] == selector,
+        lambda zone: zone.name == selector,
+    ):
+        found = [zone for zone in zones if fits(zone)]
+        if found:
+            return written_zones(found)
+    return []
+
+
+def is_made_below_the_top(zone: Zone) -> bool:
+    """Whether ``zone`` was made for the streams of a zone below the top one.
+
+    Those streams are in no process of the case. On the top zone they are one,
+    as in a case without a zone tree.
+    """
+    parent = zone.parent_zone
+    return zone.made_for_streams and parent is not None and bool(parent.parent_zone)
 
 
 class Zone:
@@ -46,6 +82,8 @@ class Zone:
         self._active_state_name = None
         self._lock_dt_cont_multiplier = False
         self._active = True
+        # Made for the streams that the case places on the zone above.
+        self.made_for_streams = False
         if parent_zone is not None:
             self._period_ids = parent_zone._period_ids
             self._num_periods = (
@@ -69,6 +107,8 @@ class Zone:
 
         self._subzones = {}
         self._targets = {}
+        # The error of each target type here that failed when it was last run.
+        self._unanswered: dict[str, Exception] = {}
         self._graphs = {}
 
         # === Streams & Utilities ===
@@ -435,6 +475,20 @@ class Zone:
                 for key in stale - {target_to_add.type}:
                     self._targets.pop(key, None)
             self._targets[target_to_add.type] = target_to_add
+            self._unanswered.pop(target_to_add.type, None)
+
+    def fail_target(self, target_type: str, error: Exception) -> None:
+        """Take a target away because its run failed, and keep the error until
+        it is solved."""
+        self._targets.pop(target_type, None)
+        # The latest failure comes last.
+        self._unanswered.pop(target_type, None)
+        self._unanswered[target_type] = error
+
+    @property
+    def unanswered(self) -> dict[str, Exception]:
+        """The error of each target type whose last run here failed."""
+        return dict(self._unanswered)
 
     def add_targets(self, targets: list | None = None):
         """Add multiple targets to a specific zone."""
@@ -457,8 +511,14 @@ class Zone:
         return found
 
     def _find_zone(self, loc: str) -> "Zone | None":
-        found = self._find_child_zone(loc)
         own_name = str(self.name)
+        found = None
+        if self.parent_zone is None and loc.startswith(f"{own_name}/"):
+            # A full address, which a child with the top zone's name may also
+            # answer to.
+            found = self._find_child_zone(loc[len(own_name) + 1 :])
+        if found is None:
+            found = self._find_child_zone(loc)
         if found is None and loc == own_name:
             return self
         if found is None and loc.startswith(f"{own_name}/"):
@@ -568,10 +628,7 @@ class Zone:
         resolved = str(zone_name).strip()
         if resolved == self.name:
             return self
-        resolved = resolved.split("/", 1)
-        if resolved[0] == self.name:
-            resolved.pop(0)
-        return self.get_subzone("/".join(resolved))
+        return self.get_subzone(resolved)
 
     def lock_dt_cont_multiplier(self):
         """Lock the dt_cont_multiplier to prevent further changes."""

@@ -12,7 +12,11 @@ from collections.abc import Callable, Sequence
 
 import numpy as np
 
-from ..common.bundles import HeatPumpTargetInputs, HPRBackendResult
+from ..common.bundles import (
+    HeatPumpTargetInputs,
+    HPRBackendResult,
+    operating_inputs,
+)
 from ..common.capital import MachineComponents
 from ..common.shared import hpr_penalty_cost_scale
 from ..optimisation_adapter import (
@@ -57,14 +61,7 @@ def operate_installed_machine(
     ranked on its operating cost and feasibility penalty, plus a penalty for
     every component needing more than its installed size.
     """
-    if getattr(args, "objective", "auto") == "payback":
-        # The capital is sunk in operation: a period runs on its costs, its
-        # load still fixed, and the year is judged on its summed saving. Its
-        # own payback failed a period that saves nothing alone (Codex review
-        # of #765).
-        args = args.model_copy(
-            update={"objective": "total_annualised_cost", "enforce_heating_duty": True}
-        )
+    args = operating_inputs(args)
     turndown = float(getattr(args, "turndown_duty", 0.0) or 0.0)
     ratio_turndown = float(getattr(args, "turndown_pressure_ratio", 0.0) or 0.0)
 

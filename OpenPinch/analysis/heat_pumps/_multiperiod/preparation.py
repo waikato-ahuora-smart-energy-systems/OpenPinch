@@ -15,12 +15,16 @@ from ....analysis.targeting.indirect import (
 )
 from ....contracts.hpr import HPRSearchBudget
 from ....domain.configuration import tol
-from ....domain.enums import ProblemTableLabel, ZoneType
+from ....domain.enums import ProblemTableLabel, TargetType, ZoneType
 from ....domain.problem_table import ProblemTable
 from ....domain.stream_value_state import resolve_period_weights
 from ....domain.zone import Zone
 from ...targeting.cascade import get_process_heat_cascade
-from ...targeting.context import wanted_of_the_mains, without_pocket_heat
+from ...targeting.context import (
+    add_total_site_target_without_heat,
+    wanted_of_the_mains,
+    without_pocket_heat,
+)
 from ..common.bill import case_bill
 from ..common.bundles import HPRPeriodCase
 from ..common.load_selection import resolve_hpr_target_load
@@ -48,11 +52,6 @@ def build_multiperiod_hpr_cases(
                 period_args=period_args,
                 is_direct=is_direct,
             )
-            if base_target is None:
-                raise ValueError(
-                    "Multi-period HPR optimisation requires a valid base target "
-                    f"for period {period_id!r}."
-                )
             optimizer_pt = _optimizer_problem_table_for_hpr(
                 zone=zone,
                 base_target=base_target,
@@ -197,7 +196,12 @@ def _compute_hpr_base_target_for_period(
     for subzone in zone.subzones.values():
         _refresh_site_targets_for_subtree(subzone, period_args)
     zone.add_target(compute_subzone_aggregate_target(zone, period_args))
-    return compute_indirect_integration_targets(zone, period_args)
+    target = compute_indirect_integration_targets(zone, period_args)
+    if target is None:
+        # A period in which the site is off: the machine idles in it.
+        add_total_site_target_without_heat(zone)
+        target = zone.targets[TargetType.II.value]
+    return target
 
 
 @contextmanager

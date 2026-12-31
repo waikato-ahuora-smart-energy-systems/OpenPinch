@@ -70,13 +70,16 @@ def test_cogeneration_of_a_site_has_no_work_in_the_period_it_is_shut_in():
     # RuntimeError "Cogeneration could not produce target 'Indirect'".
     problem = _site_shut_at_night()
 
-    with pytest.warns(UserWarning, match="has no turbine work"):
+    with pytest.warns(UserWarning, match="1 of 1 targets have no machine"):
         night = problem.target.isentropic_cogeneration(
             efficiency=0.8, period_id="night"
         )
 
     assert night.type == TargetType.II.value
     assert night.work_target is None
+    assert night.no_machine_reason.endswith(
+        "for period_id 'night' has no turbine work: no hot utility has a heat flow."
+    )
 
 
 def test_the_year_of_a_turbine_counts_a_period_without_work_as_zero(tmp_path):

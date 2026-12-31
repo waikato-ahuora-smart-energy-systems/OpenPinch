@@ -33,11 +33,19 @@ _NO_PAYBACK = 1000.0
 
 
 class OrcTargetingError(ValueError):
-    """No ORC can work on the surplus, or the search found no valid design."""
+    """No ORC can work on the surplus, or the search found no valid design.
+
+    ``zone`` (its address) and ``period_id`` say where, once a call for a
+    target has raised it.
+    """
+
+    zone: str | None = None
+    period_id: str | None = None
 
 
 class OrcDoesNotPay(OrcTargetingError):
-    """No ORC design pays, or none within ``ORC_CAPITAL_BUDGET``."""
+    """No ORC design pays, or none within ``ORC_CAPITAL_BUDGET``, or the surplus
+    is too cold for one."""
 
 
 @dataclass(frozen=True)
@@ -230,7 +238,7 @@ def optimise_carnot_orc(
     when no design saves money.
     """
     if orc_temperature_window(source, inputs) is None:
-        raise OrcTargetingError(
+        raise OrcDoesNotPay(
             "The process surplus below the pinch is too cold for an ORC at the "
             f"{inputs.T_cond:g} degC condensing temperature."
         )

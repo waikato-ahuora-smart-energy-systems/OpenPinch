@@ -903,7 +903,7 @@ def test_missing_tespy_is_returned_as_an_error(monkeypatch):
     assert response["error"]["details"] == {"code": "dependency_unavailable"}
 
 
-def test_orc_targeting_failure_is_returned_as_an_error():
+def test_an_orc_that_cannot_run_is_returned_with_the_reason():
     # 200 degC is above the basic case's surplus, so no ORC can condense.
     response = run_command(
         {
@@ -913,10 +913,8 @@ def test_orc_targeting_failure_is_returned_as_an_error():
         }
     )
 
-    assert response["value"] is None
-    assert response["error"]["type"] == "OrcTargetingError"
-    assert "too cold" in response["error"]["message"]
-    assert response["error"]["details"] is None
+    assert "error" not in response
+    assert "too cold" in response["value"]["no_machine_reason"]
 
 
 def test_plot_catalog_lists_the_solved_graphs():

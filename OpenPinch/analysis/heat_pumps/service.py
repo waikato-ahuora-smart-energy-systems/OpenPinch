@@ -6,6 +6,7 @@ import warnings
 from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import replace
+from functools import partial
 from itertools import product
 
 import numpy as np
@@ -23,7 +24,6 @@ from ...analysis.targeting.utilities import (
     with_ambient_sink,
 )
 from ...contracts.hpr import (
-    HPRFailureCategory,
     HPRSearchBudget,
     HPRTargetingError,
 )
@@ -51,6 +51,8 @@ from ..targeting.cascade import (
     get_utility_heat_cascade,
 )
 from ..targeting.context import (
+    add_total_site_target_without_heat,
+    place_name,
     wanted_of_the_mains,
     without_pocket_heat,
     without_turbine,
@@ -71,11 +73,18 @@ from ._multiperiod.state import _PreparedHPRPeriodCase
 from .common.bill import CaseBill, Water, case_bill
 from .common.bundles import HeatPumpTargetInputs, HeatPumpTargetOutputs, HPRPeriodCase
 from .common.load_selection import resolve_hpr_target_load
+from .common.no_machine import (
+    is_nothing_paying,
+    no_machine,
+    nothing_pays,
+    nothing_to_serve,
+)
 from .common.postprocessing import _get_hpr_residual_utility_summary
 from .common.preprocessing import (
     construct_HPRTargetInputs,
     objective_label,
 )
+from .common.shared import no_heat_pump_costs
 from .cycles.registry import family_handlers, resolve_handler
 from .level_counts import cheapest_of_level_counts
 from .optimisation_adapter import translate_hpr_output
@@ -102,7 +111,7 @@ def compute_direct_heat_pump_or_refrigeration_target(
     zone: Zone,
     is_heat_pumping: bool,
     args: dict | None = None,
-) -> DirectHeatPumpTarget | DirectRefrigerationTarget | None:
+) -> DirectHeatPumpTarget | DirectRefrigerationTarget:
     """Solve an explicit direct Heat Pump or refrigeration target for one zone."""
     if _use_multiperiod_hpr_optimization(zone):
         return _compute_multiperiod_heat_pump_or_refrigeration_target(
@@ -123,7 +132,7 @@ def compute_indirect_heat_pump_or_refrigeration_target(
     zone: Zone,
     is_heat_pumping: bool,
     args: dict | None = None,
-) -> IndirectHeatPumpTarget | IndirectRefrigerationTarget | None:
+) -> IndirectHeatPumpTarget | IndirectRefrigerationTarget:
     """Solve an indirect / utility system Heat Pump or refrigeration target."""
     if _use_multiperiod_hpr_optimization(zone):
         return _compute_multiperiod_heat_pump_or_refrigeration_target(
@@ -283,15 +292,19 @@ def _compute_single_period_hpr_target(
     is_heat_pumping: bool,
     is_direct: bool,
     args: dict | None = None,
+    no_machine_because: str | None = None,
 ) -> (
     DirectHeatPumpTarget
     | DirectRefrigerationTarget
     | IndirectHeatPumpTarget
     | IndirectRefrigerationTarget
-    | None
 ):
+    """The target of one period; without a machine, and unsearched, where the
+    caller knows of none (``no_machine_because``)."""
     idx, period_id = get_period_index(period_ids=zone.period_ids, args=args)
     is_refrigeration = not (is_heat_pumping)
+    if not is_direct and TargetType.II.value not in zone.targets:
+        add_total_site_target_without_heat(zone)
     base_target = without_turbine(
         zone.targets[TargetType.DI.value if is_direct else TargetType.II.value]
     )
@@ -323,9 +336,6 @@ def _compute_single_period_hpr_target(
         period_id=period_id,
         period_idx=idx,
     )
-    if target_load < tol:
-        return None
-
     config = machine_configuration(zone, on_process=is_direct)
     bill = case_bill(
         base_target,
@@ -334,20 +344,38 @@ def _compute_single_period_hpr_target(
         is_direct=is_direct,
         to_water=not (args or {}).get("_without_cooling_water"),
     )
-    res = _get_hpr_targets(
-        Q_hpr_target=target_load,
-        T_vals=pt_target[ProblemTableLabel.T],
-        H_hot=pt_target[ProblemTableLabel.H_NET_HOT],
-        H_cold=pt_target[ProblemTableLabel.H_NET_COLD],
-        config=config,
-        is_heat_pumping=is_heat_pumping,
-        period_idx=idx,
-        simulation_backend=(args or {}).get("simulation_backend", "coolprop"),
-        search_budget=hpr_search_budget(args),
-        background_is_utility=not is_direct,
-        bill=bill,
-        free_level_counts=(args or {}).get("_free_level_counts", ()),
-    )
+    place = place_name(zone, period_id)
+    reason = no_machine_because
+    if reason is None and target_load < tol:
+        side = "H_NET_COLD" if is_heat_pumping else "H_NET_HOT"
+        reason = nothing_to_serve(
+            place,
+            is_heat_pumping=is_heat_pumping,
+            needed=float(np.nanmax(np.abs(pt_target[ProblemTableLabel[side]]))),
+        )
+    if reason is None:
+        try:
+            res = _get_hpr_targets(
+                Q_hpr_target=target_load,
+                T_vals=pt_target[ProblemTableLabel.T],
+                H_hot=pt_target[ProblemTableLabel.H_NET_HOT],
+                H_cold=pt_target[ProblemTableLabel.H_NET_COLD],
+                config=config,
+                is_heat_pumping=is_heat_pumping,
+                period_idx=idx,
+                simulation_backend=(args or {}).get("simulation_backend", "coolprop"),
+                search_budget=hpr_search_budget(args),
+                background_is_utility=not is_direct,
+                bill=bill,
+                free_level_counts=(args or {}).get("_free_level_counts", ()),
+            )
+        except HPRTargetingError as error:
+            reason = nothing_pays(
+                place, target_load, error, is_heat_pumping=is_heat_pumping
+            )
+    if reason is not None:
+        # The case without a machine.
+        res = no_machine()
     rejected = _booked_reject(res, base_target, zone, idx, is_direct=is_direct)
     pt = _calc_hpr_cascade(
         pt=pt,
@@ -372,6 +400,27 @@ def _compute_single_period_hpr_target(
     util_results = _with_machine_electricity(
         util_results, hpr_results, config=zone.config
     )
+    if reason is not None:
+        # Its yearly bill is that of the case's own utilities.
+        hours = float(zone.config.costing.annual_op_time)
+        bill_a_year = Value(float(util_results["utility_cost"]) * hours, "$/y")
+        plant = _plant_capital_without_a_machine(
+            pt_target,
+            config,
+            bill,
+            is_heat_pumping=is_heat_pumping,
+            is_direct=is_direct,
+            idx=idx,
+        )
+        hpr_results |= plant | {
+            "no_machine_reason": reason,
+            "hpr_operating_cost": bill_a_year,
+            "hpr_capital_cost": Value(0.0, "$"),
+            "hpr_annualized_capital_cost": Value(0.0, "$/y"),
+            "hpr_total_annualized_cost": bill_a_year
+            + plant.get("hpr_utility_annualized_capital_cost", Value(0.0, "$/y")),
+            "hpr_emissions": util_results["utility_emissions"],
+        }
     model_cls = _hpr_target_model_cls(
         is_direct=is_direct,
         is_heat_pumping=is_heat_pumping,
@@ -416,6 +465,44 @@ def _compute_single_period_hpr_target(
         _warn_of_a_sloping_main(target, base_target, res, zone, idx)
         _warn_of_room_under_a_limit(target, base_target, idx)
     return target
+
+
+def _plant_capital_without_a_machine(
+    profile, config: Configuration, bill: CaseBill, *, is_heat_pumping, is_direct, idx
+) -> dict[str, Value]:
+    """The yearly capital of the boiler and the chiller that the case needs
+    without a machine, counted as in a design's costs: 0 $/y where it needs
+    neither, and empty where the case does not count it."""
+    if not config.costing.hpr_utility_capital_recovery_enabled:
+        return {}
+    capital = {
+        f"hpr_{plant}_annualized_capital_cost": Value(0.0, "$/y")
+        for plant in ("hot_utility", "refrigeration", "utility")
+    }
+    hot, cold = (
+        np.abs(profile[side])
+        for side in (ProblemTableLabel.H_NET_HOT, ProblemTableLabel.H_NET_COLD)
+    )
+    # What they serve is the same for either machine, at any load.
+    for heating in (is_heat_pumping, not is_heat_pumping):
+        need = float(np.nanmax(cold if heating else hot))
+        if need < tol:
+            continue
+        costs = no_heat_pump_costs(
+            construct_HPRTargetInputs(
+                Q_hpr_target=need,
+                T_vals=profile[ProblemTableLabel.T],
+                H_hot=-hot,
+                H_cold=cold,
+                is_heat_pumping=heating,
+                config=config,
+                period_idx=idx,
+                background_is_utility=not is_direct,
+                bill=bill,
+            )
+        )
+        return {name: getattr(costs, name) for name in capital}
+    return capital
 
 
 def _warn_of_a_sloping_main(
@@ -616,10 +703,17 @@ def _compute_multiperiod_heat_pump_or_refrigeration_target(
     | DirectRefrigerationTarget
     | IndirectHeatPumpTarget
     | IndirectRefrigerationTarget
-    | None
 ):
     idx, period_id = get_period_index(period_ids=zone.period_ids, args=args)
     selected_period_id = period_id_for_index(zone, idx)
+    place = place_name(zone, selected_period_id)
+    without_machine = partial(
+        _compute_single_period_hpr_target,
+        zone,
+        is_heat_pumping=is_heat_pumping,
+        is_direct=is_direct,
+        args=args,
+    )
     cases = build_multiperiod_hpr_cases(
         zone=zone,
         is_heat_pumping=is_heat_pumping,
@@ -627,8 +721,15 @@ def _compute_multiperiod_heat_pump_or_refrigeration_target(
         args=args,
     )
     if selected_period_id not in {str(case.period_id) for case in cases}:
-        # No HPR load in the selected period: no target, as for one period.
-        return None
+        # No HPR load in the selected period: no machine, as for one period.
+        reason = nothing_to_serve(place, is_heat_pumping=is_heat_pumping)
+        runs_in = str(cases[0].period_id) if cases else None
+        if runs_in is not None:
+            side = "heating" if is_heat_pumping else "cooling"
+            reason += f" The first period with {side} to serve is {runs_in!r}."
+        idle = without_machine(no_machine_because=reason)
+        idle._shared_runs_in = runs_in
+        return idle
     selected_case = period_case_by_id(cases, selected_period_id)
 
     def shared_machine(at: HeatPumpTargetInputs) -> HeatPumpTargetOutputs:
@@ -644,12 +745,20 @@ def _compute_multiperiod_heat_pump_or_refrigeration_target(
     # Each search takes a minute or more here, and fewer levels were not
     # cheaper where the default's found a machine.
     free = (args or {}).get("_free_level_counts", ())
-    res = _paying_or_asked_for(
-        lambda at: cheapest_of_level_counts(
-            shared_machine, at, free, only_if_none=True
-        ),
-        selected_case.solver_case.args,
-    )
+    asked = selected_case.solver_case.args
+    try:
+        res = _paying_or_asked_for(
+            lambda at: cheapest_of_level_counts(
+                shared_machine, at, free, only_if_none=True
+            ),
+            asked,
+        )
+    except HPRTargetingError as error:
+        return without_machine(
+            no_machine_because=nothing_pays(
+                place, asked.Q_hpr_target, error, is_heat_pumping=is_heat_pumping
+            )
+        )
     # Added after the machine is chosen: no machine changes what a period
     # without a load buys, so no choice depends on it.
     if idle_period_weight(zone, cases) > 0.0:
@@ -831,11 +940,7 @@ def _paying_or_asked_for(search, args: HeatPumpTargetInputs):
     try:
         return search(args)
     except HPRTargetingError as error:
-        nothing_pays = HPRFailureCategory.NO_BENEFICIAL_HEAT_PUMP
-        if (
-            args.is_heat_pumping
-            or nothing_pays not in error.diagnostics.category_counts
-        ):
+        if args.is_heat_pumping or not is_nothing_paying(error):
             raise
     return search(
         args.model_copy(
@@ -1337,7 +1442,10 @@ def _hpr_numerical_records(
             ambient_hot=float(res.Q_amb_hot),
             ambient_cold=float(res.Q_amb_cold),
         ),
-        "hpr_residual": HPRResidualData(
+        "hpr_residual": None
+        # A zone without a stream leaves nothing to serve.
+        if not len(physical[ProblemTableLabel.T])
+        else HPRResidualData(
             profile=profile,
             period_id=str(
                 period_id

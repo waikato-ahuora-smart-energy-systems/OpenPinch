@@ -13,6 +13,7 @@ __all__ = [
     "compute_annual_capital_cost",
     "compute_annual_energy_cost",
     "effective_price",
+    "simple_payback",
 ]
 
 
@@ -119,3 +120,9 @@ def compute_annual_capital_cost(
         capital * compute_capital_recovery_factor(discount_rate, service_life),
         "$/y",
     )
+
+
+def simple_payback(capital: float, saving: float) -> float:
+    """The years ``capital`` ($) takes to come back from the annual ``saving``
+    ($/y), a design's penalty already off it; infinite where nothing is left."""
+    return float(capital) / float(saving) if saving > 0.0 else float("inf")

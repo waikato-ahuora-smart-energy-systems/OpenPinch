@@ -58,7 +58,9 @@ def build_problem_summary_frame(
 
     rows = []
     optional = _optional_metrics(results.targets)
-    for target in results.targets:
+    reasons = [getattr(t, "no_machine_reason", None) for t in results.targets]
+    gaps = [getattr(t, "periods_left_out", None) for t in results.targets]
+    for target, reason, gap in zip(results.targets, reasons, gaps, strict=True):
         period_idx = getattr(target, "period_idx", None)
         qh_value, qh_unit = split_report_value(target.Qh, period_idx=period_idx)
         qc_value, qc_unit = split_report_value(target.Qc, period_idx=period_idx)
@@ -120,6 +122,8 @@ def build_problem_summary_frame(
                     )
                     for utility in target.cold_utilities
                 ),
+                **({"No Machine Reason": reason} if any(reasons) else {}),
+                **({"Periods Left Out": gap} if any(gaps) else {}),
             }
         )
     return pd.DataFrame(rows)
@@ -234,6 +238,13 @@ def build_problem_report(
         f"{'' if target.period_id is None else f' ({target.period_id})'}: {message}"
         for target in getattr(results, "targets", []) or []
         for message in getattr(target, "turbine_diagnostics", [])
+    ]
+    # Each names its zone and period.
+    target_warnings += [
+        message
+        for target in getattr(results, "targets", []) or []
+        for field in ("no_machine_reason", "periods_left_out")
+        if (message := getattr(target, field, None))
     ]
     return ProblemReport(
         project_name=project_name,

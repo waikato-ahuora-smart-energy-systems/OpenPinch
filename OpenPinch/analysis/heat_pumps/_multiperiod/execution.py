@@ -13,6 +13,7 @@ from ..common.bundles import (
     HeatPumpTargetOutputs,
     HPRBackendResult,
     MultiPeriodHPRTargetInputs,
+    operating_inputs,
 )
 from ..common.preprocessing import objective_label
 from ..optimisation_adapter import (
@@ -174,6 +175,7 @@ def solve_design_and_operate(
             same_duty_point=multiperiod_same_duty_point(args.hpr_type),
         ),
         args,
+        judged_on=operating_inputs,
     )
     if result.success and np.isfinite(float(result.obj)):
         return translate_hpr_result(
@@ -260,13 +262,17 @@ def solve_hpr_multiperiod_placement(
 def reject_penalised_periods(
     result: HPRBackendResult,
     args: MultiPeriodHPRTargetInputs,
+    *,
+    judged_on: Callable = lambda period_args: period_args,
 ) -> HPRBackendResult:
     """Return a failure for a shared design still penalised in any period.
 
     Each period is judged on its own result and inputs, so a penalty in a
     lightly weighted period is not diluted by the others, and the failure
-    reports that period's own duties. A period the machine is off in is no
-    failure unless it is off in all of them.
+    reports that period's own duties. ``judged_on`` gives the inputs the
+    period was run on: ``operating_inputs`` for an installed machine, whose
+    objective under payback is then in $/y and not in years. A period the
+    machine is off in is no failure unless it is off in all of them.
     """
     if not result.success:
         return result
@@ -276,7 +282,7 @@ def reject_penalised_periods(
         period = outputs.get(str(case.period_id))
         if period is None:
             continue
-        checked = reject_penalised_design(period, case.args)
+        checked = reject_penalised_design(period, judged_on(case.args))
         if checked.success:
             running += 1
         elif checked.failure_reason == ZERO_USEFUL_DUTY_REASON:
@@ -284,7 +290,8 @@ def reject_penalised_periods(
             # duty there): no heat pump only if it is off in every period.
             idle = checked
         else:
-            return checked
+            # Named in the search's failure message (no_design_message).
+            return checked.with_updates(period_ids=[str(case.period_id)])
     return idle if idle is not None and not running else result
 
 

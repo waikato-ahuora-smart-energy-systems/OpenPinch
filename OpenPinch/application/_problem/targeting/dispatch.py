@@ -9,11 +9,16 @@ from ....domain.zone import Zone
 
 __all__ = ["run_targeting_for_zone_and_subzones"]
 
-_DIRECT_ZONE_TYPES = frozenset({ZoneType.S.value, ZoneType.P.value, ZoneType.UO.value})
-_INDIRECT_ZONE_TYPES = frozenset(
-    {ZoneType.R.value, ZoneType.C.value, ZoneType.S.value, ZoneType.P.value}
+_TARGET_ZONE_TYPES = frozenset(
+    {
+        ZoneType.R.value,
+        ZoneType.C.value,
+        ZoneType.S.value,
+        ZoneType.P.value,
+        ZoneType.UO.value,
+    }
 )
-_KNOWN_ZONE_TYPES = _DIRECT_ZONE_TYPES | _INDIRECT_ZONE_TYPES | {ZoneType.U.value}
+_KNOWN_ZONE_TYPES = _TARGET_ZONE_TYPES | {ZoneType.U.value}
 
 
 def run_targeting_for_zone_and_subzones(
@@ -39,8 +44,8 @@ def run_targeting_for_zone_and_subzones(
             args=child_args,
         )
 
-    if callable(direct_service_func) and zone.type in _DIRECT_ZONE_TYPES:
-        direct_service_func(zone, args)
-    if callable(indirect_service_func) and zone.type in _INDIRECT_ZONE_TYPES:
-        indirect_service_func(zone, args)
+    if zone.type in _TARGET_ZONE_TYPES:
+        for service_func in (direct_service_func, indirect_service_func):
+            if callable(service_func):
+                service_func(zone, args)
     return zone

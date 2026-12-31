@@ -12,13 +12,14 @@ Converts solved targets and tables into external forms: report contracts and JSO
 - `problem_table_frame`, `export_problem_table` (`problem_table.py`): detached dataframe view of a `ProblemTable`; write one to an `.xlsx` file.
 - `write_text_as_plain_strings`, `FORMULA_LEADING_CHARACTERS` (`excel_text.py`): store text cells as strings and quote-prefix formula-like text.
 - `export_stream_collection` (`stream_collection.py`): write ordered streams as CSV.
-- `screen_heat_pump(method, label=None, **arguments)` (`hpr.py`): `method(**arguments)`'s `summary(label)` (the method's name by default), `hpr_failure_summary` of an `HPRTargetingError` it raises, or `{"name", "status", "reason"}` with status `"optional dependency unavailable"` for an `ImportError` and `"method unavailable"` for a `NotImplementedError`, so a screen keeps going.
+- `screen_heat_pump(method, label=None, **arguments)` (`hpr.py`): `method(**arguments)`'s `summary(label)` (the method's name by default; its status is `"no machine"`, with the reason, where the target has none), `hpr_failure_summary` of an `HPRTargetingError` it raises, or `{"name", "status", "reason"}` with status `"optional dependency unavailable"` for an `ImportError` and `"method unavailable"` for a `NotImplementedError`, so a screen keeps going.
 - `hpr_summary`, `hpr_failure_summary` (`hpr.py`): plain-JSON summaries of a solved HPR target (the target's own `summary(label)`, `domain.targets.heat_pump_summary`) (including its effective topology label and alternative designs) and of an `HPRTargetingError`.
 - Subdirectories: none.
 
 ## Invariants
 - Reporting does no numerical execution; a non-reportable target, or one with no registered family, raises `NotImplementedError`. [adapters.py:adapt_analysis_result]
 - Scalar metrics pass through `coerce_output_value` with the target's configuration, so those with an output-unit rule appear in the configured units; per-machine and per-stage tuples, the HPR objective, the design vector and the scalar `orc_condensing_temperature` are passed through unchanged. [thermal.py:_metric] [thermal.py:orc_result]
+- A row of a target without a machine or turbine says why in `no_machine_reason`, a column of both summary tables and of the workbook ("No Machine Reason") and a warning of the problem report; its `hpr_objective` is `None`. A weighted average that leaves out a period without an answer says so in `periods_left_out`, in the same places ("Periods Left Out"). [thermal.py:_utility_summary_result] [workbook.py:_make_summary_row]
 - A heat pump or refrigeration row carries `hpr_objective` (the target's `obj`), `hpr_objective_name` and `hpr_objective_unit`, the objective that ranked the design (`HPR_OBJECTIVE`, "auto" resolved) and its unit, read from the target's `hpr_details` (`objective`, `objective_unit`); each is `None` when the details lack it. [thermal.py:_hpr_summary_values]
 - For a multiperiod target a utility's duty is reduced to the target's own period. [thermal.py:_period_duty]
 - Summary rows are footer rows for totals and content rows otherwise. [thermal.py:_utility_summary_result]

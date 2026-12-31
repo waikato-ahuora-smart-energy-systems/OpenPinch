@@ -112,7 +112,8 @@ def test_carnot_orc_settings_reach_the_design():
     assert target.orc_heat_in <= 0.5 * base.cold_utility_target + 1e-6
 
 
-def test_no_surplus_below_the_pinch_gives_no_orc_target():
+def test_no_surplus_below_the_pinch_gives_the_case_with_the_reason():
+    # It gave None.
     problem = PinchProblem(
         {
             "streams": [
@@ -132,7 +133,27 @@ def test_no_surplus_below_the_pinch_gives_no_orc_target():
         project_name="Site",
     )
 
-    assert problem.target.carnot_orc() is None
+    with pytest.warns(UserWarning, match="1 of 1 targets have no machine"):
+        target = problem.target.carnot_orc()
+
+    assert target.no_machine_reason == (
+        "Site has no surplus heat below its pinch (0 kW)."
+    )
+    assert target.orc_net_power == 0.0
+    assert target.hot_utility_target == pytest.approx(5000.0)
+
+
+@pytest.mark.parametrize("method", ["carnot_orc", "organic_rankine_cycle"])
+def test_a_surplus_too_cold_for_an_orc_gives_the_case_with_the_reason(method):
+    # It raised an error.
+    problem = _problem()
+
+    with pytest.warns(UserWarning, match="1 of 1 targets have no machine"):
+        target = getattr(problem.target, method)(condensing_temperature=245.0)
+
+    assert target.no_machine_reason.startswith("Site, with 15000 kW of surplus heat")
+    assert "the 245 degC condensing temperature" in target.no_machine_reason
+    assert target.orc_net_power == 0.0
 
 
 def test_where_no_orc_pays_the_target_is_the_case_with_the_reason():
@@ -140,13 +161,14 @@ def test_where_no_orc_pays_the_target_is_the_case_with_the_reason():
     problem = _problem()
     base = problem.target.direct_heat_integration()
 
-    with pytest.warns(UserWarning, match="Site: No beneficial ORC"):
+    with pytest.warns(UserWarning, match="1 of 1 targets have no machine"):
         target = problem.target.carnot_orc(
             options={"COSTING_ORC_EQUIPMENT_COST": 1e12},
             maximum_iterations=20,
         )
 
-    assert "No beneficial ORC" in target.no_machine_reason
+    assert target.no_machine_reason.startswith("Site, with ")
+    assert "of surplus heat: No beneficial ORC" in target.no_machine_reason
     assert target.orc_n_stages == 0
     assert target.orc_net_power == target.orc_total_annualized_cost_change == 0.0
     assert float(target.utility_cost) == pytest.approx(float(base.utility_cost))

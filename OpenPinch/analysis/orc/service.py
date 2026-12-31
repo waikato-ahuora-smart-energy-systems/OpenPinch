@@ -25,7 +25,7 @@ from ...domain.zone import Zone
 from ..economics import compute_capital_recovery_factor, effective_price
 from ..machine_approach import machine_configuration
 from ..numerics import get_period_index
-from ..targeting.context import without_turbine
+from ..targeting.context import place_name, without_turbine
 from ..targeting.direct import compute_direct_integration_targets
 from ..targeting.grand_composite import (
     get_GCC_without_pockets,
@@ -54,7 +54,7 @@ from .bill import (
 from .carnot import OrcDesign
 from .costing import OrcCosts
 from .inputs import OrcTargetInputs
-from .profile import orc_heat_source_from_gcc
+from .profile import OrcHeatSource, orc_heat_source_from_gcc
 from .search import (
     OrcDoesNotPay,
     OrcSearchResult,
@@ -194,27 +194,25 @@ def orc_target_inputs(
 def compute_direct_orc_target(
     zone: Zone,
     args: dict | None = None,
-) -> DirectOrcTarget | None:
+) -> DirectOrcTarget:
     """Target an ORC on one zone's direct-integration surplus.
 
     ``ORC_MODEL``, set by the calling method, selects ``"carnot"`` or
     ``"simulated"``; the simulated search starts from the Carnot design.
-    Returns ``None`` when the zone has no surplus below the pinch. Where no ORC
-    pays, the target is the case without one and says why
-    (``no_machine_reason``). Raises ``OrcTargetingError`` when the surplus is
-    too cold or the case names an unknown fluid.
+    Where the zone has no surplus below the pinch, or one too cold for an ORC, or
+    no ORC pays, the target is the case without one and says why
+    (``no_machine_reason``). Raises ``OrcTargetingError`` where the case names an
+    unknown fluid.
     """
     try:
         return _orc_target(zone, args)
     except OrcDoesNotPay as error:
-        reason = str(error)
-    warnings.warn(
-        f"{zone.address}: {reason} The target is the case without an ORC.",
-        UserWarning,
-        stacklevel=2,
-    )
+        why = str(error)
     idx, period_id = get_period_index(period_ids=zone.period_ids, args=args)
     base = without_turbine(zone.targets[TargetType.DI.value])
+    place = place_name(zone, period_id)
+    source = _surplus(base)
+    reason = _place_and_surplus(place, source) + (f": {why}" if source else ".")
     cost, emitted = base._cost_and_emissions_without_components()
     dt_phase_change = float(zone.config.thermal.dt_phase_change)
     none = OrcSearchResult(
@@ -245,6 +243,16 @@ def compute_direct_orc_target(
     )
 
 
+def _surplus(base_target) -> OrcHeatSource | None:
+    """The heat below the pinch that an ORC can take, or ``None``."""
+    pt = base_target.pt
+    return orc_heat_source_from_gcc(
+        np.asarray(pt[ProblemTableLabel.T], dtype=float),
+        np.asarray(pt[ProblemTableLabel.H_NET_A], dtype=float),
+        tol=tol,
+    )
+
+
 def _target_identity(zone: Zone, idx: int, period_id) -> dict:
     """The fields of an ORC target that say what it is a target of."""
     return {
@@ -259,20 +267,16 @@ def _target_identity(zone: Zone, idx: int, period_id) -> dict:
     }
 
 
-def _orc_target(zone: Zone, args: dict | None) -> DirectOrcTarget | None:
+def _orc_target(zone: Zone, args: dict | None) -> DirectOrcTarget:
     """``compute_direct_orc_target``, raising ``OrcDoesNotPay`` where no ORC
     pays."""
     idx, period_id = get_period_index(period_ids=zone.period_ids, args=args)
     base_target = without_turbine(zone.targets[TargetType.DI.value])
     pt = deepcopy(base_target.pt)
-    source = orc_heat_source_from_gcc(
-        np.asarray(pt[ProblemTableLabel.T], dtype=float),
-        np.asarray(pt[ProblemTableLabel.H_NET_A], dtype=float),
-        tol=tol,
-    )
+    source = _surplus(base_target)
     shared_over_periods = _shared_over_periods(zone)
     if source is None and not shared_over_periods:
-        return None
+        raise OrcDoesNotPay("No surplus heat below the pinch.")
     # Its cooling leaves as the case's does (review finding 22).
     cold_utilities, cooling, relieved = _cooling_with_an_orc(
         base_target, zone.config, idx
@@ -299,7 +303,7 @@ def _orc_target(zone: Zone, args: dict | None) -> DirectOrcTarget | None:
     if shared_over_periods:
         periods, period_targets = _shared_periods(zone, args)
         if not periods:
-            return None
+            raise OrcDoesNotPay("No period has surplus heat below its pinch.")
         if model == "carnot":
             shared = optimise_shared_carnot_orc(periods, inputs)
         elif model == "simulated":
@@ -355,7 +359,7 @@ def _orc_target(zone: Zone, args: dict | None) -> DirectOrcTarget | None:
         dt_cont=inputs.dt_cont,
         dt_phase_change=inputs.dt_phase_change,
     )
-    return DirectOrcTarget.model_validate(
+    target = DirectOrcTarget.model_validate(
         {
             **_target_identity(zone, idx, period_id),
             "orc_hot_streams": hot_streams,
@@ -369,6 +373,26 @@ def _orc_target(zone: Zone, args: dict | None) -> DirectOrcTarget | None:
             ),
         }
     )
+    if shared_over_periods and result.design.W_net_total < tol:
+        runs = (
+            period
+            for period, design in shared.operation.items()
+            if design.W_net_total >= tol
+        )
+        target._shared_runs_in = next(runs, None)
+        # The year's machine stands idle here: its costs stay on the target.
+        target.no_machine_reason = (
+            f"{_place_and_surplus(place_name(zone, selected), source)}: "
+            "the ORC that the periods share stands idle."
+        )
+    return target
+
+
+def _place_and_surplus(place: str, source: OrcHeatSource | None) -> str:
+    """``place`` with the surplus heat below its pinch."""
+    if source is None:
+        return f"{place} has no surplus heat below its pinch (0 kW)"
+    return f"{place}, with {source.surplus:.6g} kW of surplus heat"
 
 
 def _orc_emissions_change(

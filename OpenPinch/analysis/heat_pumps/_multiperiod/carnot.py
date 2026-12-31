@@ -20,10 +20,13 @@ from functools import wraps
 
 import numpy as np
 
+from ...economics import simple_payback
 from ..common.bundles import (
+    LONGEST_PAYBACK,
     HeatPumpTargetInputs,
     HPRBackendResult,
     MultiPeriodHPRTargetInputs,
+    operating_inputs,
 )
 from ..common.capital import MachineComponents, installed_capital, installed_machine
 from ..common.shared import hpr_penalty_cost_scale, no_heat_pump_operating_cost
@@ -142,8 +145,8 @@ _UNWORKABLE = 1e3
 # gap (``carnot_shortfall``) its operation leaves, at most this when it fits.
 _GAP_PENALTY = 10.0
 _FIT_TOLERANCE = 1e-6
-# A payback this long (years), or none, is no payback; its descent's scale.
-_LONGEST_PAYBACK = 1e3
+# The scale of a payback's descent: ``LONGEST_PAYBACK`` years, or none, is no
+# payback.
 _PAYBACK_SCALE = 1e2
 
 
@@ -307,17 +310,6 @@ def _area_excess(result: HPRBackendResult, installed: CarnotMachine) -> float:
     return gap
 
 
-def _operating_args(args: HeatPumpTargetInputs) -> HeatPumpTargetInputs:
-    """A period's inputs to operate an installed machine on. Under payback
-    the capital is sunk in operation: a period runs on its costs, its load
-    still fixed, and the year is judged on its summed saving."""
-    if getattr(args, "objective", "auto") != "payback":
-        return args
-    return args.model_copy(
-        update={"objective": "total_annualised_cost", "enforce_heating_duty": True}
-    )
-
-
 def _cheaper_operations(
     operated: Sequence[HPRBackendResult],
     *,
@@ -345,7 +337,7 @@ def _cheaper_operations(
     capital_budget = getattr(period_args[0], "capital_budget", None)
     may_idle = getattr(period_args[0], "objective", "auto") != "payback"
     search_args = [
-        trial_args(_operating_args(args), DESCENT_EVALUATIONS) for args in period_args
+        trial_args(operating_inputs(args), DESCENT_EVALUATIONS) for args in period_args
     ]
 
     def cost_and_gap(results: Sequence[HPRBackendResult]) -> tuple[float, float]:
@@ -437,7 +429,7 @@ def operate_installed_carnot(
     operating cost and $/y penalty, at the service's no-heat-pump cost.
     """
     turndown = float(getattr(args, "turndown_duty", 0.0) or 0.0)
-    args = _operating_args(args)
+    args = operating_inputs(args)
     if getattr(args, "objective", "auto") in _PRICED_OBJECTIVES:
         cost, scale = _running_cost, hpr_penalty_cost_scale(args)
     else:
@@ -598,8 +590,8 @@ def design_and_operate_carnot(
             )
         saving = float(np.sum(weights * (np.asarray(baselines) - costs))) / year_weight
         if saving <= 0.0:
-            return _LONGEST_PAYBACK * (1.0 - saving / max(sum(baselines), 1.0))
-        return min(capital / saving, _LONGEST_PAYBACK)
+            return LONGEST_PAYBACK * (1.0 - saving / max(sum(baselines), 1.0))
+        return min(simple_payback(capital, saving), LONGEST_PAYBACK)
 
     def descend(operated: Sequence[HPRBackendResult]):
         """The machine and operations of a cheaper year, from ``operated``
@@ -611,7 +603,7 @@ def design_and_operate_carnot(
                 operation
                 if operation.success
                 else evaluate_hpr_candidate(
-                    objective=pointed, point=point, args=_operating_args(case.args)
+                    objective=pointed, point=point, args=operating_inputs(case.args)
                 )
             )
             if payback

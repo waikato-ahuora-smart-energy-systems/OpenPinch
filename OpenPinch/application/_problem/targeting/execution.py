@@ -16,10 +16,15 @@ from ....analysis.numerics import get_period_index
 from ....contracts.output import TargetOutput
 from ....domain.enums import TargetType
 from ....domain.stream_value_state import resolve_period_weights
-from ....domain.targets import BaseTargetModel, base_settings
+from ....domain.targets import (
+    BaseTargetModel,
+    base_settings,
+    target_classification,
+)
 from ....domain.value import Value
-from ....domain.zone import Zone
+from ....domain.zone import Zone, find_zones
 from ..output.result_extraction import extract_results
+from .batch import Batch, answers_of_one_call
 from .dispatch import run_targeting_for_zone_and_subzones
 
 if TYPE_CHECKING:
@@ -45,19 +50,14 @@ def resolve_target_zone(
     if not isinstance(application_zone, str) or not application_zone.strip():
         raise ValueError("Target zone must be a non-empty local address.")
     selector = application_zone.strip()
-    zones = list(walk_zone_tree(selected_master_zone))
-    # A full address, then an address under the root, then a name: so a
-    # process holding a zone of its own name is found by that name.
-    for wanted in (
-        lambda zone: zone.address == selector,
-        lambda zone: zone.address == f"{selected_master_zone.name}/{selector}",
-        lambda zone: zone.name == selector,
-    ):
-        matches = [zone for zone in zones if wanted(zone)]
-        if matches:
-            break
-    if len(matches) != 1:
-        raise ValueError(f"Target zone {selector!r} was not found or is ambiguous.")
+    matches = find_zones(list(walk_zone_tree(selected_master_zone)), selector)
+    if len(matches) > 1:
+        addresses = ", ".join(zone.address for zone in matches)
+        raise ValueError(
+            f"Target zone {selector!r} is ambiguous; use one of: {addresses}."
+        )
+    if not matches:
+        raise ValueError(f"Target zone {selector!r} was not found.")
     return matches[0]
 
 
@@ -321,6 +321,20 @@ def warn_of_unnamed_period(options: dict[str, Any], *, zone: Zone) -> None:
     )
 
 
+def _solved_results(zone: Zone, sid: str | None, extract_func) -> TargetOutput:
+    """The results of ``zone`` and those below it, which name the targets
+    whose last run failed: later calls keep them out of the year too."""
+    output = TargetOutput.model_validate(extract_func(zone, period_id=sid))
+    unanswered = frozenset(
+        (current.address, *target_classification(target_type))
+        for current in walk_zone_tree(zone)
+        for target_type in current.unanswered
+    )
+    if unanswered:
+        output._unanswered = unanswered
+    return output
+
+
 def run_problem_targeting(
     problem: "PinchProblem",
     *,
@@ -343,8 +357,17 @@ def run_problem_targeting(
         args=runtime_options,
     )
     attach_process_component_work_targets(problem, zone, runtime_options)
-    problem._results = TargetOutput.model_validate(extract_func(zone, period_id=sid))
+    problem._results = _solved_results(zone, sid, extract_func)
     return problem._results
+
+
+class RunsInAnotherPeriod(Exception):
+    """A call that named no period is to be run again for ``period_id``: the
+    machine that the periods share stands still in the one it took."""
+
+    def __init__(self, period_id: str) -> None:
+        super().__init__(period_id)
+        self.period_id = period_id
 
 
 def execute_targeting(
@@ -377,40 +400,49 @@ def execute_targeting(
                 parent.targets.clear()
                 parent.graphs.clear()
             parent = parent.parent_zone
-    if include_subzones:
-        run_problem_targeting(
-            problem,
-            zone=zone,
-            direct_service_func=direct_service_func,
-            indirect_service_func=indirect_service_func,
-            options=runtime_options,
-            sid=sid,
-            extract_func=extract_func,
-        )
-    else:
-        with scratch_child_targets(zone):
-            if direct_service_func is not None:
-                direct_service_func(zone, runtime_options)
-            if indirect_service_func is not None:
-                indirect_service_func(zone, runtime_options)
-        attach_process_component_work_targets(problem, master, runtime_options)
-        problem._results = TargetOutput.model_validate(
-            extract_func(master, period_id=sid)
-        )
+    with answers_of_one_call() as answers:
+        batch = Batch(target_id, answers)
+        direct_service_func = batch.attempt(direct_service_func)
+        indirect_service_func = batch.attempt(indirect_service_func)
+        if include_subzones:
+            run_problem_targeting(
+                problem,
+                zone=zone,
+                direct_service_func=direct_service_func,
+                indirect_service_func=indirect_service_func,
+                options=runtime_options,
+                sid=sid,
+                extract_func=extract_func,
+            )
+        else:
+            with scratch_child_targets(zone):
+                if direct_service_func is not None:
+                    direct_service_func(zone, runtime_options)
+                if indirect_service_func is not None:
+                    indirect_service_func(zone, runtime_options)
+            attach_process_component_work_targets(problem, master, runtime_options)
+            problem._results = _solved_results(master, sid, extract_func)
+        batch.settle()
+        # A machine that the periods share is reported at the first period in
+        # which it runs, where the call names no period, and the zones below
+        # with it.
+        runs_in = getattr(zone.targets.get(target_id), "_shared_runs_in", None)
+        named = {(options or {}).get(key) for key in ("period_id", "period_idx")}
+        if runs_in is not None and named == {None}:
+            batch.withdraw()
+            answers.notes.append(
+                f"{zone.address} has nothing to serve in period {sid!r} with a "
+                f"machine that the periods share: this target is for period "
+                f"{runs_in!r}, the first that has."
+            )
+            raise RunsInAnotherPeriod(runs_in)
     try:
         return zone.targets[target_id]
     except KeyError as exc:
-        if target_id in {
-            TargetType.DHP.value,
-            TargetType.IHP.value,
-            TargetType.DR.value,
-            TargetType.IR.value,
-            TargetType.DORC.value,
-            # A site with no heat in the period (a shutdown) has no Total
-            # Site target; reports count that period as zero.
-            TargetType.II.value,
-        }:
-            # A zero selected/available service produces no HPR or ORC target.
+        # The warning gives the reason of a zone that failed while zones below
+        # it were answered. A site with no heat in the period (a shutdown) has
+        # no Total Site target; reports count that period as zero.
+        if zone.address in batch.unanswered or target_id == TargetType.II.value:
             return None
         raise RuntimeError(
             f"Targeting did not produce target {target_id!r} for zone {zone.name!r}."
@@ -437,6 +469,11 @@ def _require_subzones_for_indirect_target(zone: Zone, target_id: str) -> None:
         )
 
 
+def _selected_cogeneration(zone: Zone) -> str | None:
+    """The target of ``zone`` that its cogeneration run put a turbine on."""
+    return getattr(zone, "_selected_cogeneration_target_type", None)
+
+
 def execute_cogeneration_targeting(
     problem: "PinchProblem",
     *,
@@ -451,30 +488,32 @@ def execute_cogeneration_targeting(
     master = build_execution_master_zone(problem)
     runtime_options, sid = resolve_runtime_period_options(options, zone=master)
     zone = resolve_target_zone(problem, application_zone, master_zone=master)
-    if include_subzones:
-        run_problem_targeting(
-            problem,
-            zone=zone,
-            direct_service_func=service_func,
-            options=runtime_options,
-            sid=sid,
-            # Every zone type has a turbine target, a region or community too.
-            dispatch_func=lambda *, zone, direct_service_func, args, **_: (
-                run_exergy_targeting_for_zone_and_subzones(
-                    zone=zone, service_func=direct_service_func, options=args
-                )
-            ),
-            extract_func=extract_func,
-        )
-    else:
-        with scratch_child_targets(zone):
-            if service_func is not None:
-                service_func(zone, runtime_options)
-        attach_process_component_work_targets(problem, master, runtime_options)
-        problem._results = TargetOutput.model_validate(
-            extract_func(master, period_id=sid)
-        )
-    selected = getattr(zone, "_selected_cogeneration_target_type", None)
+    with answers_of_one_call() as answers:
+        batch = Batch(_selected_cogeneration, answers)
+        service_func = batch.attempt(service_func)
+        if include_subzones:
+            run_problem_targeting(
+                problem,
+                zone=zone,
+                direct_service_func=service_func,
+                options=runtime_options,
+                sid=sid,
+                # Every zone type has a turbine target, a region or community too.
+                dispatch_func=lambda *, zone, direct_service_func, args, **_: (
+                    run_exergy_targeting_for_zone_and_subzones(
+                        zone=zone, service_func=direct_service_func, options=args
+                    )
+                ),
+                extract_func=extract_func,
+            )
+        else:
+            with scratch_child_targets(zone):
+                if service_func is not None:
+                    service_func(zone, runtime_options)
+            attach_process_component_work_targets(problem, master, runtime_options)
+            problem._results = _solved_results(master, sid, extract_func)
+        batch.settle()
+    selected = _selected_cogeneration(zone)
     if not isinstance(selected, str):
         raise RuntimeError(
             f"Cogeneration did not select a compatible target for zone {zone.name!r}."
@@ -530,7 +569,7 @@ def execute_exergy_targeting(
     elif service_func is not None:
         service_func(zone, runtime_options)
     attach_process_component_work_targets(problem, master, runtime_options)
-    problem._results = TargetOutput.model_validate(extract_func(master, period_id=sid))
+    problem._results = _solved_results(master, sid, extract_func)
     selected = getattr(zone, "_selected_exergy_target_type", None)
     if not isinstance(selected, str):
         raise RuntimeError(

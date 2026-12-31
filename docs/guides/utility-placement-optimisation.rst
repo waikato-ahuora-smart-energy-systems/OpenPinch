@@ -240,7 +240,8 @@ between physically adjacent supplies. By default that gap is
 Returned utility temperatures remain ordinary physical values.
 
 Use ``problem.target.all_periods.utility_placement(...)`` to select every
-canonical period. An ordered case batch uses the same arguments:
+canonical period. A period in which nothing in the zone runs is left out, with a
+warning, as it needs no utility. An ordered case batch uses the same arguments:
 
 .. code-block:: python
 

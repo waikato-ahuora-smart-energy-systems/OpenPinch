@@ -30,7 +30,7 @@ from ....contracts.synthesis.retrofit import (
 )
 from ....domain.enums import HeatExchangerKind
 from ....domain.heat_exchanger_network import HeatExchangerNetwork
-from ...economics import compute_capital_recovery_factor
+from ...economics import compute_capital_recovery_factor, simple_payback
 from ...machine_approach import machine_multiplier, scaled_approaches
 from ...parallelism import supported_workers
 from ..context import ensure_target_results
@@ -78,7 +78,7 @@ from .moves import (
     stage_count,
     utility_switch_candidates,
 )
-from .processes import stream_process_zones
+from .processes import own_process_zones, stream_process_zones
 
 # Added area below this (m2) is no modification.
 _MIN_ADDED_AREA = 1e-3
@@ -1675,7 +1675,9 @@ class _Evaluator:
                 capital_cost=capital,
                 annualised_capital_cost=annualised,
                 net_annual_benefit=savings - annualised,
-                payback_years=capital / savings if savings > 0.0 else None,
+                payback_years=(
+                    simple_payback(capital, savings) if savings > 0.0 else None
+                ),
             )
             added = {i: float(r.added_area) for i, r in results.items()}
             return _Evaluated(
@@ -2037,8 +2039,8 @@ def _spanned_processes(
     problem, existing: HeatExchangerNetwork, names
 ) -> dict[str, str] | None:
     """Each stream (by its name in ``existing``) mapped to its process
-    zone when ``existing``'s streams span several process zones, else
-    ``None``."""
+    zone when ``existing``'s streams span several process zones of the case's
+    own, else ``None``."""
 
     processes = {
         names.get(key, key): process
@@ -2050,7 +2052,8 @@ def _spanned_processes(
         for name in (e.source_stream, e.sink_stream)
         if name in processes
     }
-    return processes if len(spanned) > 1 else None
+    own = {str(process.address) for process in own_process_zones(problem.master_zone)}
+    return processes if len(spanned & own) > 1 else None
 
 
 def _forbidden_pairs(arrays, names) -> frozenset[tuple[str, str]]:

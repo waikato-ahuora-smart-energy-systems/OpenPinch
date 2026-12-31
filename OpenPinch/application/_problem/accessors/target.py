@@ -86,8 +86,9 @@ from ..arguments import (
     split_runtime_and_configuration_options,
     temporary_zone_configuration,
 )
+from ..targeting.batch import answers_of_one_call, for_every_period
 from ..targeting.catalog import install_catalog_forwarders, require_available
-from ..targeting.execution import one_period_warning
+from ..targeting.execution import one_period_warning, resolve_target_zone
 from ..targeting.provenance import (
     canonical_json,
     resolve_hpr_residual_case,
@@ -494,23 +495,36 @@ class AllPeriodsTargetAccessor:
                 method(period_id=period_id, **kwargs)
             return deepcopy(isolated._results), prepared_period_state(isolated)
 
-        if supported_workers(workers) == 1:
-            solved = [solve(period_id) for period_id in period_ids]
-        else:
-            with ThreadPoolExecutor(max_workers=workers) as executor:
-                # Each period runs in a copy of the caller's context, so it
-                # reports progress to the caller's reporter.
-                contexts = [copy_context() for _ in period_ids]
-                solved = list(
-                    executor.map(
-                        lambda context, period_id: context.run(solve, period_id),
-                        contexts,
-                        period_ids,
+        with answers_of_one_call() as answers:
+            answers.all_periods = True
+            if supported_workers(workers) == 1:
+                solved = [solve(period_id) for period_id in period_ids]
+            else:
+                with ThreadPoolExecutor(max_workers=workers) as executor:
+                    # Each period runs in a copy of the caller's context, so it
+                    # reports progress to the caller's reporter.
+                    contexts = [copy_context() for _ in period_ids]
+                    solved = list(
+                        executor.map(
+                            lambda context, period_id: context.run(solve, period_id),
+                            contexts,
+                            period_ids,
+                        )
                     )
-                )
+            failures = {
+                sid: error
+                for sid, error in answers.errors.items()
+                if sid not in answers.answered
+            }
+            if len(failures) == len(period_ids):
+                raise failures[period_ids[0]]
         outputs = {sid: item[0] for sid, item in zip(period_ids, solved, strict=True)}
         states = {sid: item[1] for sid, item in zip(period_ids, solved, strict=True)}
-        detached = deepcopy(outputs)
+        # A period without an answer is not returned, but what it had before
+        # stays among the results.
+        detached = deepcopy(
+            {sid: output for sid, output in outputs.items() if sid not in failures}
+        )
         problem._period_results = outputs
         problem._period_states = states
         problem._period_result_states = dict(states)
@@ -1145,14 +1159,15 @@ class TargetAccessor:
                 evaporators=evaporators,
             )
 
-        return self._run_fluid_sets(plan, run)
+        return self._run_fluid_sets(plan, run, arguments.get("zone"))
 
     @_one_call()
-    def _run_fluid_sets(self, plan, run):
-        """Run each planned fluid set with ``run(fluids, condensers,
-        evaporators, mvr_stages)``, then hold the state of the run the
+    def _run_fluid_sets(self, plan, run, zone):
+        """Run each planned fluid set for ``zone`` with ``run(fluids,
+        condensers, evaporators, mvr_stages)``, then hold the state of the run the
         result reports ``best`` (adoption row 6), or the state before any
-        run when none succeeded."""
+        run when none succeeded; in a call for every period, that of the last
+        run."""
         start = (snapshot_problem(self._problem), dict(self._problem._period_states))
         # Each successful run's state, by its target, to go back to the best.
         states = {}
@@ -1161,6 +1176,10 @@ class TargetAccessor:
             target = run(
                 list(item.fluids), item.condensers, item.evaporators, item.mvr_stages
             )
+            if target is None:
+                # Only zones below have an answer.
+                own = resolve_target_zone(self._problem, zone)
+                raise next(reversed(own.unanswered.values()))
             if target.hpr_success:
                 states[id(target)] = (
                     snapshot_problem(self._problem),
@@ -1170,6 +1189,9 @@ class TargetAccessor:
 
         result = run_fluid_sets(plan, solve)
         best = result.best
+        if best is None and for_every_period():
+            # The year reads from the period's state why it has no machine.
+            return result
         snapshot, period_states = (
             start if best is None else states.get(id(best.target), start)
         )
@@ -1368,7 +1390,7 @@ class TargetAccessor:
                 options=request.options,
             )
 
-        return self._run_fluid_sets(plan, run)
+        return self._run_fluid_sets(plan, run, zone)
 
     def hpr_cycles(self) -> HprCycleCatalog:
         """Every registered heat pump and refrigeration cycle.
@@ -1939,9 +1961,9 @@ class TargetAccessor:
         ``second_law_efficiency`` times its Carnot power. The design
         minimises the total annual cost change: annualised ORC capital, less
         the value of the power, plus the change in cooling. Hot utility is
-        unchanged. Returns ``None`` when there is no surplus below the pinch.
-        Where no ORC pays, the target is the case without one, with a warning
-        and the reason in ``no_machine_reason``.
+        unchanged. Where there is no surplus below the pinch, or one too cold,
+        or no ORC pays, the target is the case without one, with a warning and
+        the reason in ``no_machine_reason``.
 
         On a multiperiod problem with ``ORC_MULTIPERIOD_OPTIMIZATION_ENABLED``
         one machine serves every period: each unit evaporates at one

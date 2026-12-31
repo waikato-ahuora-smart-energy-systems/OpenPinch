@@ -18,11 +18,13 @@ import numpy as np
 
 from ....contracts.hpr import HPREvaluationMode
 from ....domain.value import Value
+from ...economics import simple_payback
 from ..common.bundles import (
     ZERO_USEFUL_DUTY_REASON,
     HeatPumpTargetInputs,
     HPRBackendResult,
     MultiPeriodHPRTargetInputs,
+    operating_inputs,
 )
 from ..common.capital import (
     MachineComponents,
@@ -365,9 +367,7 @@ def _payback_year(
         ]
     )
     saving = float(np.sum(weights * savings) / (np.sum(weights) + float(idle_weight)))
-    if saving <= 0.0:
-        return float("inf")
-    return float(weighted.hpr_capital_cost.to("$").value) / saving
+    return simple_payback(weighted.hpr_capital_cost.to("$").value, saving)
 
 
 def _costed(results) -> bool:
@@ -508,14 +508,10 @@ def _idle(f_obj, off: np.ndarray, args: HeatPumpTargetInputs) -> HPRBackendResul
     duty), priced as an idle period on its utilities. Under payback, which
     scores a machine that saves nothing as no target, it is priced on its
     costs with its load still fixed."""
-    if getattr(args, "objective", "auto") == "payback":
-        args = args.model_copy(
-            update={"objective": "total_annualised_cost", "enforce_heating_duty": True}
-        )
     idle = evaluate_hpr_candidate(
         objective=f_obj,
         point=off,
-        args=args,
+        args=operating_inputs(args),
         artifact_mode=HPREvaluationMode.SEARCH,
     )
     return _as_idle_period(idle)
