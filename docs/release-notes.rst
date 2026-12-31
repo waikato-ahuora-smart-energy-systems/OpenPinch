@@ -31,7 +31,12 @@ Breaking changes and new refusals
   refrigerator that cannot take its cooling. ``target.summary()`` and
   ``screen_heat_pump`` give the status ``no machine`` with the reason, and a
   retrofit says so where it leaves out its heat pump because its heaters have no
-  load.
+  load. In a year in which another period has the machine, such a period counts
+  with the load it was asked for.
+- The year of a heat pump, refrigerator or ORC that stands idle in one period
+  is given with areas or a turbine on the direct rows too. Beside an area call it
+  raised "Cannot aggregate partially missing field 'area'", and beside
+  ``cogeneration`` it showed part of the direct row's turbine as its own.
 - Cogeneration on a heat pump's or refrigerator's target that finds no steam for a
   turbine says so in ``turbine_diagnostics``, since ``no_machine_reason`` speaks of
   the heat pump there.

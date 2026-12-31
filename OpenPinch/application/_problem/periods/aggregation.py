@@ -311,33 +311,32 @@ _HPR_ZERO_NONE_FIELDS = (
 )
 
 
-def _without_machines_of_other_periods(
-    outputs: Sequence[TargetOutput],
+def _with_idle_machines(
+    outputs: Sequence[TargetOutput], annual_op_time: float
 ) -> list[TargetOutput]:
-    """``outputs`` less each heat pump, refrigerator or ORC row without a machine
-    whose target has one in another period: there the machine is idle, which the
-    filling below writes, with the machine's own fields."""
+    """``outputs`` with each heat pump, refrigerator or ORC row without a machine
+    whose target has one in another period written as that machine standing idle:
+    the period's own row, with the machine's own fields."""
+    machines: dict[tuple, TargetResults] = {}
+    for output in outputs:
+        for target in output.targets:
+            if (
+                target.target_method in (_ORC_TARGET_METHOD, *_HPR_TARGET_METHODS)
+                and target.no_machine_reason is None
+            ):
+                machines.setdefault(_target_key(target), target)
 
-    def is_machine_target(target: TargetResults) -> bool:
-        return target.target_method in (_ORC_TARGET_METHOD, *_HPR_TARGET_METHODS)
+    def with_the_machine(target: TargetResults) -> TargetResults:
+        machine = machines.get(_target_key(target))
+        if machine is None or target.no_machine_reason is None:
+            return target
+        if target.target_method == _ORC_TARGET_METHOD:
+            return _idle_orc_row(target, machine)
+        return _zero_load_hpr_row(target, machine, annual_op_time)
 
-    installed = {
-        _target_key(target)
-        for output in outputs
-        for target in output.targets
-        if is_machine_target(target) and target.no_machine_reason is None
-    }
     return [
         output.model_copy(
-            update={
-                "targets": [
-                    target
-                    for target in output.targets
-                    if target.no_machine_reason is None
-                    or not is_machine_target(target)
-                    or _target_key(target) not in installed
-                ]
-            }
+            update={"targets": [with_the_machine(target) for target in output.targets]}
         )
         for output in outputs
     ]
@@ -390,10 +389,23 @@ def _fill_zero_load_hpr_rows(
     return filled
 
 
+# What a period was asked for, and the boiler or chiller it needs, though no
+# machine serves it.
+_KEPT_WITHOUT_A_MACHINE = (
+    "hpr_selected_load",
+    "hpr_hot_utility_annualized_capital_cost",
+    "hpr_refrigeration_annualized_capital_cost",
+    "hpr_utility_annualized_capital_cost",
+)
+
+
 def _zero_load_hpr_row(
     base: TargetResults, template: TargetResults, annual_op_time: float
 ) -> TargetResults:
-    data = base.model_dump(mode="python")
+    """``base`` as the row of the ``template``'s machine standing idle: the
+    period's own row without a machine, or, for want of one, its direct row."""
+    data = base.model_dump(mode="python") | _not_held_by(template)
+    data["no_machine_reason"] = None
     for field in (
         "integration_type",
         "target_method",
@@ -444,6 +456,13 @@ def _zero_load_hpr_row(
         data["hpr_emissions"] = _in_unit_of(
             base.utility_emissions, data["hpr_emissions"]
         )
+    if base.no_machine_reason is not None:
+        data |= {
+            field: value
+            for field in _KEPT_WITHOUT_A_MACHINE
+            if (value := getattr(base, field)) is not None
+            and getattr(template, field) is not None
+        }
     return type(template).model_validate(data)
 
 
@@ -540,13 +559,19 @@ def _no_orc_row(template: TargetResults, output: TargetOutput) -> TargetResults 
         ),
         None,
     )
-    if base is None:
-        return None
+    return None if base is None else _idle_orc_row(base, template)
+
+
+def _idle_orc_row(base: TargetResults, template: TargetResults) -> TargetResults:
+    """``base`` as the row of the ``template``'s ORC standing idle, as
+    ``_zero_load_hpr_row`` gives a heat pump's."""
     zero = _shutdown_row(template, base.period_id, base.period_idx)
     return base.model_copy(
         update={
             "target_method": template.target_method,
             "row_type": template.row_type,
+            "no_machine_reason": None,
+            **_not_held_by(template),
             **{
                 field: getattr(zero, field)
                 for field in type(template).model_fields
@@ -620,6 +645,36 @@ _EXERGY_FIELDS = frozenset(
 )
 
 
+# What an area, a turbine or an exergy call adds to the rows it covers.
+_ADDED_FIELDS = (
+    "area",
+    "num_units",
+    "capital_cost",
+    "annualized_capital_cost",
+    "total_cost",
+    "work_target",
+    "turbine_efficiency_target",
+    "turbine_converged",
+    "turbine_diagnostics",
+    "turbine_result",
+    "power_value_change",
+    "power_emissions_change",
+    "ETE",
+    *sorted(_EXERGY_FIELDS),
+)
+
+
+def _not_held_by(template: TargetResults) -> dict[str, Any]:
+    """The added fields that the machine's row of another period does not hold,
+    empty: a direct row's are those of its own network and turbine."""
+    values = {field: getattr(template, field) for field in _ADDED_FIELDS}
+    return {
+        field: value
+        for field, value in values.items()
+        if value is None or (isinstance(value, list) and not value)
+    }
+
+
 def _is_number(value) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
@@ -630,7 +685,7 @@ def _aligned_target_groups(
     """Each target's rows over the periods, ``None`` in one where it failed."""
     if not outputs:
         raise ValueError("At least one period output is required.")
-    outputs = _without_machines_of_other_periods(outputs)
+    outputs = _with_idle_machines(outputs, annual_op_time)
     outputs = _fill_shutdown_rows(_fill_zero_load_hpr_rows(outputs, annual_op_time))
 
     rows = []
@@ -1139,7 +1194,8 @@ def _per_period_year_objective(
         for target, weight in zip(targets, np.asarray(weights, dtype=float)):
             ratio = getattr(target, "hpr_objective", None)
             load = getattr(target, "hpr_selected_load", None)
-            if ratio is None or load is None:
+            # No machine, no objective: a period without one was not ranked.
+            if ratio is None or load is None or target.hpr_success is None:
                 continue
             kw = float(load.to("kW").value) if isinstance(load, Value) else float(load)
             duty += float(weight) * kw
