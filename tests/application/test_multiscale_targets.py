@@ -33,6 +33,7 @@ def test_targeting_traversal_is_child_first_and_structural():
     assert result is tree
     assert calls == [
         "direct:Operation",
+        "indirect:Operation",
         "direct:Process",
         "indirect:Process",
         "direct:Site",

@@ -84,6 +84,7 @@ from .common.preprocessing import (
     construct_HPRTargetInputs,
     objective_label,
 )
+from .common.shared import no_heat_pump_costs
 from .cycles.registry import family_handlers, resolve_handler
 from .level_counts import cheapest_of_level_counts
 from .optimisation_adapter import translate_hpr_output
@@ -403,12 +404,21 @@ def _compute_single_period_hpr_target(
         # Its yearly bill is that of the case's own utilities.
         hours = float(zone.config.costing.annual_op_time)
         bill_a_year = Value(float(util_results["utility_cost"]) * hours, "$/y")
-        hpr_results |= {
+        plant = _plant_capital_without_a_machine(
+            pt_target,
+            config,
+            bill,
+            is_heat_pumping=is_heat_pumping,
+            is_direct=is_direct,
+            idx=idx,
+        )
+        hpr_results |= plant | {
             "no_machine_reason": reason,
             "hpr_operating_cost": bill_a_year,
             "hpr_capital_cost": Value(0.0, "$"),
             "hpr_annualized_capital_cost": Value(0.0, "$/y"),
-            "hpr_total_annualized_cost": bill_a_year,
+            "hpr_total_annualized_cost": bill_a_year
+            + plant.get("hpr_utility_annualized_capital_cost", Value(0.0, "$/y")),
             "hpr_emissions": util_results["utility_emissions"],
         }
     model_cls = _hpr_target_model_cls(
@@ -455,6 +465,45 @@ def _compute_single_period_hpr_target(
         _warn_of_a_sloping_main(target, base_target, res, zone, idx)
         _warn_of_room_under_a_limit(target, base_target, idx)
     return target
+
+
+def _plant_capital_without_a_machine(
+    profile, config: Configuration, bill: CaseBill, *, is_heat_pumping, is_direct, idx
+) -> dict[str, Value]:
+    """The yearly capital of the boiler and the chiller that the case needs
+    without a machine, counted as in a design's costs; empty where the case
+    does not count it."""
+    if not config.costing.hpr_utility_capital_recovery_enabled:
+        return {}
+    hot, cold = (
+        np.abs(profile[side])
+        for side in (ProblemTableLabel.H_NET_HOT, ProblemTableLabel.H_NET_COLD)
+    )
+    # What they serve is the same for either machine, at any load.
+    for heating in (is_heat_pumping, not is_heat_pumping):
+        need = float(np.nanmax(cold if heating else hot))
+        if need < tol:
+            continue
+        costs = no_heat_pump_costs(
+            construct_HPRTargetInputs(
+                Q_hpr_target=need,
+                T_vals=profile[ProblemTableLabel.T],
+                H_hot=-hot,
+                H_cold=cold,
+                is_heat_pumping=heating,
+                config=config,
+                period_idx=idx,
+                background_is_utility=not is_direct,
+                bill=bill,
+            )
+        )
+        return {
+            f"hpr_{plant}_annualized_capital_cost": getattr(
+                costs, f"hpr_{plant}_annualized_capital_cost"
+            )
+            for plant in ("hot_utility", "refrigeration", "utility")
+        }
+    return {}
 
 
 def _warn_of_a_sloping_main(
@@ -677,7 +726,8 @@ def _compute_multiperiod_heat_pump_or_refrigeration_target(
         reason = nothing_to_serve(place, is_heat_pumping=is_heat_pumping)
         runs_in = str(cases[0].period_id) if cases else None
         if runs_in is not None:
-            reason += f" The machine that the periods share is for period {runs_in!r}."
+            side = "heating" if is_heat_pumping else "cooling"
+            reason += f" The first period with {side} to serve is {runs_in!r}."
         idle = without_machine(no_machine_because=reason)
         idle._shared_runs_in = runs_in
         return idle

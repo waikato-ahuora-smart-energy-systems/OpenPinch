@@ -212,10 +212,7 @@ def compute_direct_orc_target(
     base = without_turbine(zone.targets[TargetType.DI.value])
     place = place_name(zone, period_id)
     source = _surplus(base)
-    if source is None:
-        reason = f"{place} has no surplus heat below its pinch (0 kW)."
-    else:
-        reason = f"{place}, with {source.surplus:.6g} kW of surplus heat: {why}"
+    reason = _place_and_surplus(place, source) + (f": {why}" if source else ".")
     cost, emitted = base._cost_and_emissions_without_components()
     dt_phase_change = float(zone.config.thermal.dt_phase_change)
     none = OrcSearchResult(
@@ -376,9 +373,26 @@ def _orc_target(zone: Zone, args: dict | None) -> DirectOrcTarget:
             ),
         }
     )
-    if shared_over_periods and selected not in shared.operation:
-        target._shared_runs_in = periods[0].period_id
+    if shared_over_periods and result.design.W_net_total < tol:
+        runs = (
+            period
+            for period, design in shared.operation.items()
+            if design.W_net_total >= tol
+        )
+        target._shared_runs_in = next(runs, None)
+        # The year's machine stands idle here: its costs stay on the target.
+        target.no_machine_reason = (
+            f"{_place_and_surplus(place_name(zone, selected), source)}: "
+            "the ORC that the periods share stands idle."
+        )
     return target
+
+
+def _place_and_surplus(place: str, source: OrcHeatSource | None) -> str:
+    """``place`` with the surplus heat below its pinch."""
+    if source is None:
+        return f"{place} has no surplus heat below its pinch (0 kW)"
+    return f"{place}, with {source.surplus:.6g} kW of surplus heat"
 
 
 def _orc_emissions_change(

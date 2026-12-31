@@ -17,7 +17,7 @@ Targets an organic Rankine cycle (ORC) that takes the process surplus below the 
 - `simulated_orc_design`, `simulated_orc_window`, `evaluate_simulated_orc`, `optimise_simulated_orc` (`simulated.py`): simulated model.
 - `OrcCosts`, `orc_costs`, `orc_machine_capital_costs` (`costing.py`): installed capital and annual cost change.
 - `OrcSearchResult`, `OrcTargetingError`, `OrcDoesNotPay` (a subclass), `search_orc`, `optimise_carnot_orc`, `initial_points`, `orc_score`, `require_beneficial(best, inputs)` (`search.py`): search, the objective score and the beneficial-design check.
-- `SharedOrcPeriod`, `SharedOrcResult`, `shared_carnot_orc`, `shared_simulated_orc`, `shared_orc_window`, `optimise_shared_carnot_orc`, `optimise_shared_simulated_orc` (`shared.py`): one ORC (Carnot or simulated) shared by every period of a multiperiod zone, used when `ORC_MULTIPERIOD_OPTIMIZATION_ENABLED` is on. A period without surplus has it idle, and a call that names no period is answered for the first with one (`_shared_runs_in`).
+- `SharedOrcPeriod`, `SharedOrcResult`, `shared_carnot_orc`, `shared_simulated_orc`, `shared_orc_window`, `optimise_shared_carnot_orc`, `optimise_shared_simulated_orc` (`shared.py`): one ORC (Carnot or simulated) shared by every period of a multiperiod zone, used when `ORC_MULTIPERIOD_OPTIMIZATION_ENABLED` is on. In a period in which it makes no power it stands idle: the target keeps the machine and the year's costs, and gives the period and its surplus in `no_machine_reason`. A call that names no period is answered for the first in which it runs (`_shared_runs_in`).
 - Subdirectories: none.
 
 ## Invariants

@@ -49,3 +49,20 @@ def test_a_process_is_its_own_part_where_it_has_none(operations):
     # What the process needs by itself (two_level_site.py).
     assert target.no_machine_reason is None
     assert target.hpr_load.selected == pytest.approx(400.0)
+
+
+@pytest.mark.parametrize("include_subzones", [False, True])
+def test_a_unit_operation_is_served_with_and_without_the_zones_below(
+    include_subzones,
+):
+    # With them it ended in "Targeting did not produce target ..." (review of
+    # #880). A load of 0 kW needs no search.
+    target = _one_process("Dryer").target.carnot_heat_pump(
+        zone="Dryer",
+        is_utility_heat_pump=True,
+        load_fraction=0.0,
+        include_subzones=include_subzones,
+    )
+
+    assert target.scope == "Site/P/Dryer"
+    assert "is asked for 0 kW of its 400 kW" in target.no_machine_reason

@@ -374,11 +374,13 @@ def annual_emissions(
     return Value(kg_per_hour * hours / 1000.0, "t/y")
 
 
-def no_heat_pump_operating_cost(args: HeatPumpTargetInputs) -> Value:
-    """The operating cost ($/y) of the process with no heat pump: its heating
-    and cooling on the same cascades the designs are evaluated on, with no
-    machine streams, priced as a design's operating cost is. Payback's saving
-    is measured against it."""
+def no_heat_pump_costs(
+    args: HeatPumpTargetInputs,
+) -> SimulatedHPRAnnualizedCostAccounting:
+    """The yearly costs of the process with no heat pump: its heating and cooling
+    on the same cascades the designs are evaluated on, with no machine streams,
+    priced as a design is, with the boiler and the chiller where their capital
+    counts."""
     cond = _condenser_cascade(StreamCollection(), args.bckgrd_cold_streams, args)
     evap = _evaporator_cascade(args.bckgrd_hot_streams, StreamCollection(), args)
     return calc_simulated_hpr_annualized_costs(
@@ -390,7 +392,13 @@ def no_heat_pump_operating_cost(args: HeatPumpTargetInputs) -> Value:
         penalty_weight=0.0,
         args=args,
         charge=_utility_charge(cond, evap, args),
-    ).hpr_operating_cost
+    )
+
+
+def no_heat_pump_operating_cost(args: HeatPumpTargetInputs) -> Value:
+    """The operating cost ($/y) of the process with no heat pump. Payback's
+    saving is measured against it."""
+    return no_heat_pump_costs(args).hpr_operating_cost
 
 
 def _payback(

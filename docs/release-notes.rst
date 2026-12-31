@@ -21,7 +21,9 @@ Breaking changes and new refusals
 - Heat pump, refrigerator, MVR heat pump, ORC and cogeneration calls always return
   a target. Where a zone or period has nothing to serve, or nothing pays, it is the
   case without a machine: its own utilities, no work and no capital, with the zone,
-  the period, the load and the reason in ``no_machine_reason``. A call returned
+  the period, the load and the reason in ``no_machine_reason``. Its yearly cost
+  holds the capital of the boiler and the chiller it needs where
+  ``COSTING_HPR_UTILITY_CAPITAL_RECOVERY_ENABLED`` counts it. A call returned
   ``None`` without a word where there was no load and raised where nothing paid.
   Code that tests for ``None`` or catches ``HPRTargetingError`` or
   ``OrcTargetingError`` there should read ``no_machine_reason`` instead. One warning
@@ -42,8 +44,11 @@ Breaking changes and new refusals
   the heat pump there.
 - A machine shared by several periods is reported for the first period with a load
   where the call names none, and the warning says so. It returned ``None`` when the
-  first period listed had no load, and an ORC 0 kW without a word. A call for every zone reports them all for the
-  first period in which the zone asked for has a load.
+  first period listed had no load. A call for every zone reports them all for the
+  first period in which the zone asked for has a load. A shared ORC is reported for
+  the first period in which it makes power, and in the others
+  ``no_machine_reason`` gives the period and its surplus heat, beside the costs of
+  the year's machine; it gave 0 kW without a word.
 - A call for many zones (``include_subzones=True``) or periods
   (``target.all_periods``) keeps the heat pump, refrigerator and ORC targets that
   it solved. One zone or period whose search failed ended the call and lost the
@@ -79,9 +84,12 @@ Changed results
 - A period, or a zone, in which nothing runs counts as zero.
   ``heat_exchanger_area_and_cost`` gives it 0 m2, 0 units and no capital; it
   raised "Composite curve arrays cannot be empty". ``utility_placement`` places
-  the levels for the other periods and says so, and a heat pump or refrigerator
+  the levels for the other periods and says so, with ``maximum_duties`` too, and
+  leaves out a period whose streams serve one another; a heat pump or refrigerator
   on the utility system of a site that is off in one period has nothing to serve
   in it; both failed. No other figure moves.
+- A ``maximum_heat_flow`` with ``period_ids`` may name some of the periods of a
+  case, and there is no limit in the others. Two of three were refused.
 - ``utility_placement`` works on a process that is the whole case and takes a zone
   by its address below the case, ``zone="Plant/O1"``, as every other call does.
 - Under ``HPR_OBJECTIVE`` ``"payback"`` the penalty for load a design leaves

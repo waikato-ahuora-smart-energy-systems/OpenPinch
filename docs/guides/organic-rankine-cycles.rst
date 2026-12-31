@@ -75,7 +75,8 @@ targets each period as a machine of its own. With
 every period: each unit evaporates at one temperature, is sized to its peak
 duty, and runs at part load where a period offers less; each period's target
 reports its operation of that machine, the installed capital, and the year's
-cost.
+cost. In a period in which it makes no power, ``no_machine_reason`` gives the
+period and its surplus heat.
 
 Settings
 ~~~~~~~~

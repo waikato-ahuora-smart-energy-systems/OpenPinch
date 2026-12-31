@@ -257,7 +257,7 @@ def test_an_idle_period_of_a_shared_machine_says_where_it_runs(monkeypatch) -> N
 
     assert target.no_machine_reason == (
         "Site in period 'off' has no heating to serve (0 kW). "
-        "The machine that the periods share is for period 'run'."
+        "The first period with heating to serve is 'run'."
     )
     assert target.period_id == "off"
     assert target.hpr_work == 0.0

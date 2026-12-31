@@ -321,6 +321,9 @@ def _with_idle_machines(
         if machine is None or target.no_machine_reason is None:
             return target
         if target.target_method == _ORC_TARGET_METHOD:
+            if target.orc_evaporating_temperatures:
+                # It holds the machine that the periods share, and its costs.
+                return target.model_copy(update={"no_machine_reason": None})
             return _idle_orc_row(target, machine)
         return _zero_load_hpr_row(target, machine, annual_op_time)
 

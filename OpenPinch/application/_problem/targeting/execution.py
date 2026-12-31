@@ -428,9 +428,9 @@ def execute_targeting(
         if runs_in is not None and named == {None}:
             batch.withdraw()
             answers.notes.append(
-                f"{zone.address} has nothing to serve in period {sid!r}: this "
-                f"target is for period {runs_in!r}, the first with a load for the "
-                "machine that the periods share."
+                f"{zone.address} has nothing to serve in period {sid!r} with a "
+                f"machine that the periods share: this target is for period "
+                f"{runs_in!r}, the first that has."
             )
             return execute_targeting(
                 problem,

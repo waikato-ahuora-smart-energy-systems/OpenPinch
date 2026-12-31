@@ -38,7 +38,6 @@ from ...analysis.utility_placement.normalization import (
 from ...analysis.utility_placement.profiles import (
     coordinate_bounds,
     load_profiles,
-    process_entropy_slices,
     target_snapshot,
 )
 from ...analysis.utility_placement.replay import (
@@ -68,7 +67,7 @@ from ...contracts.utility_placement import (
     UtilityPlacementRetargetRow,
     UtilitySide,
 )
-from ...domain.configuration import C_to_K
+from ...domain.configuration import C_to_K, tol
 from ...domain.enums import ProblemTableLabel, StreamType, TargetType, ZoneType
 from ...domain.hpr import HPRResidualSnapshot
 from ...domain.problem_table import ProblemTable
@@ -823,13 +822,14 @@ def _period_weight(problem: "PinchProblem", period_id: str) -> float:
     return float(weights[index]) if weights is not None else 1.0
 
 
-def _extract_period(
+def _target_in_period(
     problem: "PinchProblem",
     request: UtilityPlacementRequest,
-    blueprints: TemplateBlueprintSet,
     scope: UtilityPlacementBaseTarget,
     period_id: str,
-) -> PlacementPeriodInput:
+):
+    """A copy of ``problem`` and its target that the levels are placed on; no
+    target where a site of several processes needs no utility."""
     isolated = type(problem)(
         source=_by_temperature(problem.to_problem_json()),
         project_name=problem.project_name,
@@ -843,6 +843,18 @@ def _extract_period(
         target = isolated.target.total_site_heat_integration(**kwargs)
     else:
         target = isolated.target.indirect_heat_integration(**kwargs)
+    return isolated, target
+
+
+def _extract_period(
+    problem: "PinchProblem",
+    request: UtilityPlacementRequest,
+    blueprints: TemplateBlueprintSet,
+    scope: UtilityPlacementBaseTarget,
+    period_id: str,
+    isolated: "PinchProblem",
+    target,
+) -> PlacementPeriodInput:
     snapshot, residual_hot_duty, residual_cold_duty = _snapshot_from_target(
         isolated,
         request,
@@ -924,38 +936,52 @@ def _level_reaches(problem: "PinchProblem", zone: str | None) -> tuple[float, fl
 
 
 def _running_periods(
-    problem: "PinchProblem", request: UtilityPlacementRequest
-) -> tuple[str, ...]:
-    """The selected periods in which a stream of the zone carries heat.
+    problem: "PinchProblem",
+    request: UtilityPlacementRequest,
+    scope: UtilityPlacementBaseTarget,
+) -> dict[str, tuple]:
+    """The selected periods in which the zone needs a utility, each with its
+    target (``_target_in_period``).
 
-    A period in which nothing runs needs no utility, so it says nothing of
-    where a level should lie; a warning names it. A residual case holds its
-    load beside its streams, so its periods all stand.
+    A period in which nothing runs, or in which the streams serve one another,
+    says nothing of where a level should lie; a warning names it. In a zone of
+    sites the levels serve what each process needs, so one that runs counts. A
+    residual case holds its load beside its streams, so its periods all stand.
     """
     from .residual_utility import residual_basis
 
     selected = _period_selection(problem, request)
-    if residual_basis(problem) is not None:
-        return selected
-    zone = _resolve_placement_zone(problem, request.zone)
-    running = tuple(
-        period_id
+    targets = {
+        period_id: _target_in_period(problem, request, scope, period_id)
         for period_id in selected
-        if process_entropy_slices(zone, problem.period_ids[period_id])
-    )
+    }
+    if residual_basis(problem) is not None:
+        return targets
+    zone = _resolve_placement_zone(problem, request.zone)
+    of_sites = any(map(_settles_its_own_zones, zone.subzones.values()))
+    running = {
+        period_id: (isolated, target)
+        for period_id, (isolated, target) in targets.items()
+        if target is not None
+        and (
+            of_sites
+            or get_scalar_value(target.hot_utility_target) > tol
+            or get_scalar_value(target.cold_utility_target) > tol
+        )
+    }
     if not running:
         raise PlacementContextError(
             code="nothing_runs",
             message=(
-                f"No stream of {zone.address} carries heat in period "
+                f"{zone.address} needs no utility in period "
                 f"{', '.join(map(repr, selected))}: there is no utility to place."
             ),
         )
     idle = [repr(period_id) for period_id in selected if period_id not in running]
     if idle:
         warnings.warn(
-            f"Nothing runs in period {', '.join(idle)} of {zone.address}: the "
-            "utilities are placed for the other periods.",
+            f"Nothing runs in period {', '.join(idle)} of {zone.address} that needs "
+            "a utility: the utilities are placed for the other periods.",
             UserWarning,
             stacklevel=2,
         )
@@ -994,12 +1020,12 @@ def build_problem_placement_context(
 ) -> tuple[TemplateBlueprintSet, UtilityPlacementContext]:
     """Build a detached context by targeting only isolated problem copies."""
     scope = _resolved_scope(request)
-    period_ids = _running_periods(problem, request)
-    normalized = _over_periods(request, scope, period_ids)
+    running = _running_periods(problem, request, scope)
+    normalized = _over_periods(request, scope, tuple(running))
     blueprints = prepare_template_blueprints(normalized)
     periods = tuple(
-        _extract_period(problem, normalized, blueprints, scope, period_id)
-        for period_id in period_ids
+        _extract_period(problem, normalized, blueprints, scope, period_id, *found)
+        for period_id, found in running.items()
     )
     fallback_span = normalized.options.default_isothermal_span.value
     hottest, coldest = _process_extremes(periods)
