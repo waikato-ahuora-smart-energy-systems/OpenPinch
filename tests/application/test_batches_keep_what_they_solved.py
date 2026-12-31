@@ -188,3 +188,19 @@ def test_a_zone_whose_answers_carry_no_weight_has_no_year(refuse):
         "Site",
         "Site/Dryer",
     ]
+
+
+def test_a_year_whose_periods_with_an_answer_carry_no_weight_has_no_rows(refuse):
+    # The summary failed with "At least one period weight must be positive"
+    # (Codex on #880).
+    problem = _site(options={**_PERIODS, "PROBLEM_PERIOD_WEIGHTS": [0.0, 1.0, 0.0]})
+    refuse("summer")
+    with pytest.warns(UserWarning, match="No answer for 1 of 3 targets"):
+        problem.target.all_periods.carnot_orc(zone="Dryer")
+
+    with pytest.warns(UserWarning, match="leaves out period 'summer'"):
+        rows = aggregation.summary_results(
+            problem, periods="all_with_weighted_average"
+        ).targets
+
+    assert {row.period_id for row in rows} == {"spring", "winter"}

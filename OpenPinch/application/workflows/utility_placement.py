@@ -962,6 +962,32 @@ def _running_periods(
     return running
 
 
+def _over_periods(
+    request: UtilityPlacementRequest,
+    scope: UtilityPlacementBaseTarget,
+    period_ids: tuple[str, ...],
+) -> UtilityPlacementRequest:
+    """``request`` for ``scope`` in ``period_ids`` alone, its duty limits too."""
+    limits = []
+    for limit in request.maximum_duties:
+        values = dict(zip(limit.period_ids, limit.values, strict=True))
+        limits.append(
+            limit.model_copy(
+                update={
+                    "period_ids": period_ids,
+                    "values": tuple(values[period_id] for period_id in period_ids),
+                }
+            )
+        )
+    return request.model_copy(
+        update={
+            "base_target": scope,
+            "period_ids": period_ids,
+            "maximum_duties": tuple(limits),
+        }
+    )
+
+
 def build_problem_placement_context(
     problem: "PinchProblem",
     request: UtilityPlacementRequest,
@@ -969,9 +995,7 @@ def build_problem_placement_context(
     """Build a detached context by targeting only isolated problem copies."""
     scope = _resolved_scope(request)
     period_ids = _running_periods(problem, request)
-    normalized = request.model_copy(
-        update={"base_target": scope, "period_ids": period_ids}
-    )
+    normalized = _over_periods(request, scope, period_ids)
     blueprints = prepare_template_blueprints(normalized)
     periods = tuple(
         _extract_period(problem, normalized, blueprints, scope, period_id)
@@ -1471,11 +1495,8 @@ def run_problem_utility_placement(
         options=options,
     )
     blueprints, context = build_problem_placement_context(problem, request)
-    resolved_request = request.model_copy(
-        update={
-            "base_target": context.scope,
-            "period_ids": tuple(period.period_id for period in context.periods),
-        }
+    resolved_request = _over_periods(
+        request, context.scope, tuple(period.period_id for period in context.periods)
     )
     result = optimise_utility_placement(
         request=resolved_request,

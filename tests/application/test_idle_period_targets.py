@@ -90,6 +90,23 @@ def test_utility_placement_takes_no_level_from_a_period_in_which_nothing_runs():
     assert placed.utility_placement_result.period_ids == ("two",)
 
 
+def test_a_limited_utility_is_placed_beside_a_period_in_which_nothing_runs():
+    # Its limits still named the idle period (Codex on #880).
+    problem = PinchProblem(_case((0.0, 1000.0), (0.0, 1500.0)))
+
+    with pytest.warns(UserWarning, match="Nothing runs in period 'one'"):
+        placed = problem.target.utility_placement(
+            isothermal=2,
+            sensible=0,
+            maximum_duties={"hot_iso_1": {"values": [50.0, 400.0], "unit": "kW"}},
+            options=_QUICK_PLACEMENT,
+        )
+
+    (limit,) = placed.utility_placement_result.request.maximum_duties
+    assert limit.period_ids == ("two",)
+    assert [value.value for value in limit.values] == [400.0]
+
+
 def test_utility_placement_with_nothing_running_says_there_is_nothing_to_place():
     problem = PinchProblem(_case((0.0, 1000.0), (0.0, 1500.0)))
 

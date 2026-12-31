@@ -219,8 +219,11 @@ def weighted_average_output(
     without a heat pump load pays for its utilities.
     """
     ordered_outputs = list(outputs)
-    resolved_weights = _normalise_weights(weights, expected_len=len(ordered_outputs))
-    grouped_targets = _aligned_target_groups(ordered_outputs, annual_op_time)
+    year = TargetOutput(
+        name=ordered_outputs[0].name,
+        period_id=WEIGHTED_AVERAGE_PERIOD_ID,
+        targets=[],
+    )
     if gaps := ordered_outputs[0]._periods_unanswered:
         warnings.warn(
             f"The weighted average leaves out period {', '.join(map(repr, gaps))}, "
@@ -228,6 +231,10 @@ def weighted_average_output(
             UserWarning,
             stacklevel=2,
         )
+        if not any(weights):
+            return year
+    resolved_weights = _normalise_weights(weights, expected_len=len(ordered_outputs))
+    grouped_targets = _aligned_target_groups(ordered_outputs, annual_op_time)
     targets = []
     for group in grouped_targets:
         answered = [index for index, target in enumerate(group) if target is not None]
@@ -240,11 +247,7 @@ def weighted_average_output(
                 [group[index] for index in answered], resolved_weights[answered]
             )
         )
-    return TargetOutput(
-        name=ordered_outputs[0].name,
-        period_id=WEIGHTED_AVERAGE_PERIOD_ID,
-        targets=targets,
-    )
+    return year.model_copy(update={"targets": targets})
 
 
 def _warn_of_a_gap(
