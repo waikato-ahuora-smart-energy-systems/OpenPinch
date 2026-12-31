@@ -471,10 +471,14 @@ def _plant_capital_without_a_machine(
     profile, config: Configuration, bill: CaseBill, *, is_heat_pumping, is_direct, idx
 ) -> dict[str, Value]:
     """The yearly capital of the boiler and the chiller that the case needs
-    without a machine, counted as in a design's costs; empty where the case
-    does not count it."""
+    without a machine, counted as in a design's costs: 0 $/y where it needs
+    neither, and empty where the case does not count it."""
     if not config.costing.hpr_utility_capital_recovery_enabled:
         return {}
+    capital = {
+        f"hpr_{plant}_annualized_capital_cost": Value(0.0, "$/y")
+        for plant in ("hot_utility", "refrigeration", "utility")
+    }
     hot, cold = (
         np.abs(profile[side])
         for side in (ProblemTableLabel.H_NET_HOT, ProblemTableLabel.H_NET_COLD)
@@ -497,13 +501,8 @@ def _plant_capital_without_a_machine(
                 bill=bill,
             )
         )
-        return {
-            f"hpr_{plant}_annualized_capital_cost": getattr(
-                costs, f"hpr_{plant}_annualized_capital_cost"
-            )
-            for plant in ("hot_utility", "refrigeration", "utility")
-        }
-    return {}
+        return {name: getattr(costs, name) for name in capital}
+    return capital
 
 
 def _warn_of_a_sloping_main(

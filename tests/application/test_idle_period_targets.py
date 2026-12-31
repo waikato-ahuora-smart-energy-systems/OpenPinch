@@ -284,3 +284,41 @@ def test_a_shared_orc_says_why_it_stands_idle(monkeypatch):
     for row in orc.values():
         assert row.orc_power_value.to("$/y").value == pytest.approx(5e5)
         assert row.orc_annualized_capital_cost.to("$/y").value == pytest.approx(1e4)
+
+
+@pytest.mark.parametrize("periods", [("winter", "summer"), ("summer", "winter")])
+def test_a_year_that_never_has_a_machine_holds_the_boiler_of_its_one_load(periods):
+    # The period that stands still gave no capital at all, not 0 $/y, and the
+    # year and the workbook of every zone raised "Cannot aggregate partially
+    # missing field" (third check of #880).
+    load = {"winter": 500.0, "summer": 0.0}
+    stream = {
+        "zone": "Site",
+        "name": "Only",
+        "t_supply": 65.0,
+        "t_target": 85.0,
+        "heat_flow": {"values": [load[name] for name in periods], "unit": "kW"},
+    }
+    options = {
+        "PROBLEM_PERIOD_IDS": list(periods),
+        "COSTING_HPR_UTILITY_CAPITAL_RECOVERY_ENABLED": True,
+        "COSTING_HPR_HOT_UTILITY_CAPITAL_COST": 750.0,
+        "COSTING_DISCOUNT_RATE": 0.07,
+        "COSTING_SERVICE_LIFE": 20,
+    }
+    problem = PinchProblem({"streams": [stream], "utilities": [], "options": options})
+
+    problem.target.all_periods.carnot_heat_pump(load_fraction=0.0)
+
+    (row,) = (
+        target
+        for target in summary_results(problem, periods="weighted_average").targets
+        if target.target_method == "Heat Pump"
+    )
+    growth = 1.07**20
+    capital = 500.0 * 750.0 * 0.07 * growth / (growth - 1.0)
+    assert row.hpr_utility_annualized_capital_cost.value == pytest.approx(capital)
+    assert row.hpr_refrigeration_annualized_capital_cost.value == 0.0
+    assert row.hpr_total_annualized_cost.value == pytest.approx(
+        row.hpr_operating_cost.value + capital
+    )
