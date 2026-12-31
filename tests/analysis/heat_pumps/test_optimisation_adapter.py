@@ -1064,12 +1064,18 @@ def test_a_limited_payback_search_starts_from_the_least_work_with_what_is_left()
     assert candidates.diagnostics.evaluated_count == len(ranked) <= 3000
 
 
-@pytest.mark.parametrize(("served", "first"), [(200.0, 20), (100.0, 14)])
-def test_a_limited_carnot_payback_search_goes_before_the_least_work_one(served, first):
+@pytest.mark.parametrize(
+    ("served", "limit", "first"),
+    [(200.0, 20, 20), (100.0, 20, 6), (100.0, 600, 300), (100.0, 1010, 707)],
+)
+def test_a_limited_carnot_payback_search_goes_before_the_least_work_one(
+    served, limit, first
+):
     # With few evaluations the least-work start was all the payback search saw:
     # 3.69 or 26.5 years where its own starts lead to 1.64. Where they lead to
     # no design that serves the load, 3 in 10 evaluations are kept for that
-    # start: another refrigerator was refused (second check of #880).
+    # start, and of a small limit 300 or up to 7 in 10: another refrigerator
+    # was refused (second check of #880).
     from OpenPinch.contracts.hpr import HPRSearchBudget
 
     ranked = []
@@ -1090,13 +1096,13 @@ def test_a_limited_carnot_payback_search_goes_before_the_least_work_one(served, 
             hpr_type=HeatPumpAndRefrigerationCycle.CascadeCarnot.value,
             objective="payback",
             max_multi_start=1,
-            search_budget=HPRSearchBudget(maximum_evaluations=20),
+            search_budget=HPRSearchBudget(maximum_evaluations=limit),
         ),
     )
 
     assert ranked[:first] == ["payback"] * first
-    assert ranked[first : first + 1] == ["least_work"] * (first < 20)
-    assert len(ranked) == candidates.diagnostics.evaluated_count == 20
+    assert ranked[first : first + 1] == ["least_work"] * (first < limit)
+    assert len(ranked) == candidates.diagnostics.evaluated_count <= limit
     assert adapter.search_exhausted(candidates)
 
 

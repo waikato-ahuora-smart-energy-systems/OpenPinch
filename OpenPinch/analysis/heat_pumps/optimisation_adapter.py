@@ -74,8 +74,11 @@ _FAILED_CANDIDATE_OBJECTIVE = 1e30
 # The share of a limited payback search's evaluations kept for the least-work
 # start while no design serves the load. At 2,000 evaluations two refrigerators
 # are answered at every seed; with none kept one is refused at two of eight, and
-# with half the other at two of twelve.
+# with half the other at two of twelve. A small limit keeps what that search
+# needs to find a design, up to the most it may take.
 _HELD_FOR_LEAST_WORK = 0.3
+_FEWEST_HELD = 300
+_MOST_HELD = 0.7
 
 
 class _HPRSearchBudgetExhausted(Exception):
@@ -968,7 +971,7 @@ def run_hpr_candidate_search(
     # evaluations left, and what it uses is off the payback search's. Under a
     # limit the payback search goes first, since with few evaluations that
     # start's basin is all it would see, and has it with what is left. Until a
-    # design serves the load it keeps ``_HELD_FOR_LEAST_WORK`` of them back.
+    # design serves the load it keeps some of them back (``_HELD_FOR_LEAST_WORK``).
     seeded = (
         "Carnot" in str(args.hpr_type)
         and getattr(args, "objective", "auto") == "payback"
@@ -1003,7 +1006,9 @@ def run_hpr_candidate_search(
         objective=objective, args=args, spent=spent
     )
     if seeded and budget.limits_evaluations:
-        cached_scalar.held = int(_HELD_FOR_LEAST_WORK * budget.maximum_evaluations)
+        limit = budget.maximum_evaluations
+        fewest = min(_FEWEST_HELD, _MOST_HELD * limit)
+        cached_scalar.held = int(max(_HELD_FOR_LEAST_WORK * limit, fewest))
 
     warm_start_candidates = []
     problem = OptimisationProblem(

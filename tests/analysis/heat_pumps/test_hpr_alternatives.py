@@ -150,7 +150,9 @@ def test_a_serving_carnot_refrigerator_is_a_candidate_behind_seventeen_that_fall
             is_heat_pumping=False,
             objective="payback",
             max_multi_start=1,
-            search_budget=HPRSearchBudget(maximum_evaluations=30),
+            # The limit of that case. Part of it is kept back while no design
+            # serves the load, which still leaves more than the 18 points here.
+            search_budget=HPRSearchBudget(maximum_evaluations=300),
         ),
         optimiser=optimiser,
     )
