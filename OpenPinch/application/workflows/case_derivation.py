@@ -840,14 +840,30 @@ def _require_heat_pump_stream_support(problem, target=None) -> None:
         )
 
 
+def process_addresses(problem) -> dict[str, str]:
+    """The address of each zone of ``problem``, and for a unit operation that of
+    the zone it is in: a stream written on a process that has zones of its own
+    is read into a unit operation of its own there."""
+    root = problem._require_prepared_root_zone()
+    return {
+        zone.address: (
+            zone.parent_zone if zone.type == ZoneType.UO.value else zone
+        ).address
+        for zone in problem._walk_zone_tree(root)
+    }
+
+
 def heat_pump_stream_records(case, machine: str) -> tuple[dict, ...]:
     """The stream input records of ``case`` marked as ``machine``'s: the
-    streams a heat pump case added to its problem."""
-    return tuple(
+    streams a heat pump case added to its problem, each on the process it was
+    added to."""
+    marked = [
         record
         for record in case.to_problem_json()["streams"]
         if (record.get("heat_pump") or {}).get("machine") == machine
-    )
+    ]
+    processes = process_addresses(case) if marked else {}
+    return tuple(record | {"zone": processes[record["zone"]]} for record in marked)
 
 
 def _case_with_heat_pump_streams(
@@ -872,8 +888,12 @@ def _case_with_heat_pump_streams(
     scale = _approach_scale(problem, target, address)
     dt_cont = {"value": float(dt_cont) * scale, "unit": "delta_degC"}
     source = problem.to_problem_json()
+    processes = process_addresses(problem)
     taken = {
-        record["name"] for record in source["streams"] if record["zone"] == address
+        record["name"]
+        for record in source["streams"]
+        if record["zone"] == address
+        or (record.get("heat_pump") and processes[record["zone"]] == address)
     }
     # The air an evaporator draws on, and a refrigerator's condensers
     # reject to, at the air's own contribution (HPR_DT_ENV_CONT). The

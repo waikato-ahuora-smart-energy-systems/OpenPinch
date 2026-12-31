@@ -52,6 +52,18 @@ Changed results
   because the zone's utility row held 0 kW; with one unit operation around the
   same streams it worked. That base row of such a call now holds the zone's own
   utilities. Total Site calls still give such a zone no utility row.
+- Streams placed on a zone that has zones of its own count in every row of it.
+  Below the top zone, the Subzone Aggregate and Total Site rows of that zone left
+  them out: with a stream of 500 kW on a process beside two unit operations they
+  showed 300 kW of heating and 1,000 of cooling, and now show 800 and 1,000. On a
+  site, community or region such streams are one process together, as on the top
+  zone; on a process each is a unit operation of its own. The process gets a row
+  for each, a stream's zone is then ``Site/A/O1`` for ``Site/A``, and so it is for
+  the streams of a heat pump added to a process with unit operations. No packaged
+  case has such streams.
+- A zone keeps its own streams where a process beside it has the top zone's name.
+  With streams on the site ``Site``, those of its process ``Site/O1`` were put in
+  the unit operation ``Site/Site/O1``.
 - A period, or a zone, in which nothing runs counts as zero.
   ``heat_exchanger_area_and_cost`` gives it 0 m2, 0 units and no capital; it
   raised "Composite curve arrays cannot be empty". ``utility_placement`` places
@@ -875,9 +887,6 @@ Turbines, ORC, vapour recompression and exergy
 - ``exergy`` takes the target of a refrigerator, on the process or on the utility
   system, and of an ORC as ``base_target``; it refused both. The target of an ORC
   holds its machine's streams in ``orc_hot_streams`` and ``orc_cold_streams``.
-- ``exergy`` warns where a zone below the top one holds streams of its own beside
-  its sub-zones. A Total Site target leaves them out, so the exergy does not
-  balance and ``ETE`` can pass 1.
 - Exergy targeted in one period only is left out of the year's row. The summary
   with ``include_weighted_average=True`` and the export raised an error.
 - ``energy_transfer`` says why it cannot stand on a machine's target: its diagram

@@ -35,4 +35,7 @@ def test_the_record_holds_the_stream_records_the_case_added():
         if record.get("heat_pump")
     ]
     assert [record["name"] for record in added] == ["HP_H1", "HP_C1"]
-    assert list(run.record.streams) == added
+    # On the process they were added to, whose unit operations hold them (S7.6).
+    assert list(run.record.streams) == [
+        record | {"zone": "basic/Plant"} for record in added
+    ]

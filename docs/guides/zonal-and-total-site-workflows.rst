@@ -57,6 +57,22 @@ integration route, and target method. Process / Heat Exchange rows describe
 local recovery. Utility / Heat Exchange rows describe indirect recovery across
 solved subzones.
 
+Streams Beside Subzones
+-----------------------
+
+A stream may be placed on a zone that has zones of its own. It gets a zone below
+that one, so that every row of the zone counts it:
+
+- On a site, community or region such streams are together one process with the
+  zone's name, and exchange heat with each other inside it.
+- On a process each is a unit operation of its own (``O1``, ``O2``, ...), so the
+  aggregate row keeps it apart from the others. The process's direct row lets
+  all of them exchange heat, as before.
+
+The streams of a heat pump added with ``with_heat_pump_streams`` are read in the
+same way. To choose otherwise, place the streams in zones you name. In every row,
+hot less cold utility equals the zone's cold duty less its hot duty.
+
 Interpretation
 --------------
 

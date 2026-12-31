@@ -457,8 +457,14 @@ class Zone:
         return found
 
     def _find_zone(self, loc: str) -> "Zone | None":
-        found = self._find_child_zone(loc)
         own_name = str(self.name)
+        found = None
+        if self.parent_zone is None and loc.startswith(f"{own_name}/"):
+            # A full address, which a child with the top zone's name may also
+            # answer to.
+            found = self._find_child_zone(loc[len(own_name) + 1 :])
+        if found is None:
+            found = self._find_child_zone(loc)
         if found is None and loc == own_name:
             return self
         if found is None and loc.startswith(f"{own_name}/"):

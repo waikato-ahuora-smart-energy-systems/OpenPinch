@@ -1,8 +1,8 @@
-"""A process zone that holds a unit operation keeps its own streams.
+"""A zone that holds zones of its own keeps the streams placed on itself.
 
-Streams can sit on a process zone and on a unit operation inside it. The
-process zone and the site both see every one of them, so targeting the
-process zone or the site counts the unit operation's heat and its own.
+Streams can sit on a process zone and on a unit operation inside it, or on a
+site beside its processes. The zone and those above it see every one of them,
+in the direct target and in what the zones below add up to.
 """
 
 from __future__ import annotations
@@ -84,3 +84,82 @@ def test_the_unit_operations_heat_adds_to_its_process_zones_cold_utility():
 
     assert cold_utility(_problem(unit_operation=False)) == pytest.approx(40.0, abs=1e-6)
     assert cold_utility(_problem(unit_operation=True)) == pytest.approx(130.0, abs=1e-6)
+
+
+def _tree(name, kind, *children):
+    return {"name": name, "type": kind, "children": list(children) or None}
+
+
+def _case(tree, *streams):
+    """Streams in the zones of ``tree``, with steam at 280 degC and water."""
+    return PinchProblem(
+        source={
+            "streams": list(streams),
+            "utilities": [
+                _utility("HPS", "Hot", 280.0, 279.9, 20.0),
+                _utility("CW", "Cold", 20.0, 25.0, 5.0),
+            ],
+            "zone_tree": tree,
+        }
+    )
+
+
+def _utilities(target):
+    return float(target.hot_utility_target), float(target.cold_utility_target)
+
+
+def test_every_row_of_a_process_counts_its_streams_beside_its_unit_operations():
+    # The aggregate and Total Site rows of A left its own stream out: 300 kW
+    # of heating (V-57 of the 2026-12-25 review).
+    process = _tree(
+        "A",
+        "Process Zone",
+        _tree("U1", "Unit Operation"),
+        _tree("U2", "Unit Operation"),
+    )
+    problem = _case(
+        _tree("Site", "Site", process, _tree("B", "Process Zone")),
+        _stream("Site/A/U1", "H1", 200.0, 100.0, 1000.0),
+        _stream("Site/A/U2", "C1", 50.0, 150.0, 300.0),
+        _stream("Site/A", "C2", 50.0, 150.0, 500.0),
+        _stream("Site/B", "C3", 50.0, 150.0, 800.0),
+    )
+
+    problem.target.indirect_heat_integration(zone="Site/A")
+
+    targets = problem.master_zone.subzones["A"].targets
+    assert _utilities(targets["Subzone Aggregate"]) == pytest.approx((800.0, 1000.0))
+    assert _utilities(targets["Indirect"]) == pytest.approx((800.0, 1000.0))
+
+
+def test_a_zone_keeps_its_streams_beside_a_process_with_the_sites_name():
+    # "Site/O1" was read inside the process Site, which the site's own stream
+    # makes, and its unit operation O1 took the stream.
+    problem = _case(
+        _tree("Site", "Site", _tree("O1", "Process Zone")),
+        _stream("Site/O1", "H1", 200.0, 100.0, 1000.0),
+        _stream("Site", "C1", 50.0, 150.0, 500.0),
+    )
+
+    zones = problem.master_zone.subzones
+    assert (_names(zones["O1"]), _names(zones["Site"])) == (["H1"], ["C1"])
+
+
+def test_streams_beside_the_processes_of_a_site_are_one_process_of_it():
+    # They exchange their 400 kW inside it, as on the top zone: the site S buys
+    # heat for its process A alone, and so does the region.
+    site = _tree("S", "Site", _tree("A", "Process Zone"))
+    problem = _case(
+        _tree("R", "Region", site),
+        _stream("R/S/A", "C1", 50.0, 150.0, 300.0),
+        _stream("R/S", "H1", 200.0, 100.0, 400.0),
+        _stream("R/S", "C2", 50.0, 150.0, 400.0),
+    )
+
+    problem.target.indirect_heat_integration(include_subzones=True)
+
+    region = problem.master_zone
+    own = region.subzones["S"].subzones["S"]
+    assert (own.type, _names(own)) == ("Process Zone", ["C2", "H1"])
+    for zone in (region, region.subzones["S"]):
+        assert _utilities(zone.targets["Indirect"]) == pytest.approx((300.0, 0.0))

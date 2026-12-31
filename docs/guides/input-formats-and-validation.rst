@@ -215,7 +215,8 @@ Without a tree, write it on every label or on none. If only some labels have
 it, it is read as a process with the site's name, with a warning.
 
 Streams on the top zone itself (``"zone": "Site"``) are together one process
-of that name, so they exchange heat with each other.
+of that name, so they exchange heat with each other. See
+:doc:`zonal-and-total-site-workflows` for streams on a zone further down.
 
 Canonical Input Fields
 ----------------------

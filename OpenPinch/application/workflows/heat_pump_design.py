@@ -51,6 +51,7 @@ from .case_derivation import (
     _require_heat_pump_site_target,
     _require_heat_pump_stream_support,
     heat_pump_stream_records,
+    process_addresses,
 )
 
 
@@ -1435,7 +1436,15 @@ def heat_pump_network_case(problem, network):
         for stream in carried
     ]
     source = problem.to_problem_json()
-    held = {(record["zone"], record["name"]) for record in source["streams"]}
+    # The machines' streams on the process they were written on.
+    processes = process_addresses(problem)
+    held = {
+        (
+            processes[record["zone"]] if record.get("heat_pump") else record["zone"],
+            record["name"],
+        )
+        for record in source["streams"]
+    }
     missing = [s for s in carried if (s["zone"], s["name"]) not in held]
     if not missing:
         return None
