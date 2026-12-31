@@ -85,7 +85,8 @@ Changed results
   cooling was left whole on brine at 2.5 years; it is served, at 8.7 years.
   The Carnot search under ``"payback"`` also starts from the least-work design,
   and finds a heat pump of one level each side for the whole load of
-  ``basic_pinch`` (42.4 years) where it found none.
+  ``basic_pinch`` (42.4 years) where it found none. ``maximum_evaluations``
+  limits the two searches together.
 - ``direct_heat_integration``, ``heat_exchanger_area_and_cost`` and
   ``energy_transfer`` answer on a region and a community with
   ``include_subzones=True``, with a row for every zone. They raised

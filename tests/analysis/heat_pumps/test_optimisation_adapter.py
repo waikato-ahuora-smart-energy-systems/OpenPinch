@@ -1026,6 +1026,35 @@ def test_a_carnot_payback_search_starts_from_the_least_work_design_too():
     assert min(candidate.objective for candidate in candidates) == 1.0
 
 
+def test_a_carnot_payback_search_and_its_first_search_share_one_budget():
+    # The search for the least work had the whole budget to itself, and only
+    # the payback search was counted (Codex on #880).
+    from OpenPinch.contracts.hpr import HPRSearchBudget
+
+    ranked = []
+
+    def objective(point, args, debug=False):
+        ranked.append(args.objective)
+        return _result(1.0 + abs(point[0] - 0.7321))
+
+    candidates = adapter.run_hpr_candidate_search(
+        objective=objective,
+        initial_points=[[0.1]],
+        bounds=[(0.0, 1.0)],
+        args=_base_args(
+            hpr_type=HeatPumpAndRefrigerationCycle.CascadeCarnot.value,
+            objective="payback",
+            max_multi_start=1,
+            search_budget=HPRSearchBudget(maximum_evaluations=20),
+        ),
+    )
+
+    assert set(ranked) == {"least_work", "payback"}
+    assert len(ranked) == 20
+    assert candidates.diagnostics.evaluated_count == 20
+    assert adapter.search_exhausted(candidates)
+
+
 def test_a_carnot_design_whose_penalty_takes_its_whole_saving_never_pays_back():
     # It serves its load, but nothing of the saving is left after another
     # penalty: reported without it, it paid back in 10 years.

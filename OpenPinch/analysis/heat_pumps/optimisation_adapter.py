@@ -124,6 +124,13 @@ class _CachedHPRScalarObjective:
     # Added to a design's value this many times its feasibility penalty: a
     # search that follows a limit's edge then stops on its feasible side.
     penalty_weight: float = 0.0
+    # Evaluations of the budget that an earlier search of the request used.
+    spent: int = 0
+
+    @property
+    def evaluated(self) -> int:
+        """Evaluations of the request so far."""
+        return self.spent + len(self.cache)
 
     def report(self, stage: str, done: int, total: int, unit: str) -> None:
         """Report search progress with the best viable objective so far."""
@@ -137,7 +144,7 @@ class _CachedHPRScalarObjective:
                 (candidate.objective for candidate in self.viable.values()),
                 default=None,
             ),
-            detail=f"{len(self.cache)} evaluations",
+            detail=f"{self.evaluated} evaluations",
         )
 
     def _record_design(
@@ -158,7 +165,7 @@ class _CachedHPRScalarObjective:
             raise ValueError("HPR candidate coordinates must be finite.")
         if key not in self.cache:
             budget = getattr(self.args, "search_budget", None) or HPRSearchBudget()
-            if len(self.cache) >= budget.maximum_evaluations:
+            if self.evaluated >= budget.maximum_evaluations:
                 self.exhausted = True
                 raise _HPRSearchBudgetExhausted
             result = evaluate_hpr_candidate(
@@ -930,15 +937,22 @@ def run_hpr_candidate_search(
             or np.any(point > bound_array[:, 1])
         ):
             raise ValueError("HPR initial points must be finite and within bounds.")
+    budget = getattr(args, "search_budget", None) or HPRSearchBudget()
+    spent = 0
     if (
         "Carnot" in str(args.hpr_type)
         and getattr(args, "objective", "auto") == "payback"
+        and budget.maximum_evaluations > 1
     ):
         # Few designs serve a fixed load within their limits, and the search
         # for the least work finds one easily; payback has many shallow
-        # basins. That design is one more start (C-13).
+        # basins. That design is one more start (C-13). Its search may use half
+        # of the evaluations, and what it uses is off the payback search's.
         least_work = copy(args)
         least_work.objective = "least_work"
+        least_work.search_budget = budget.model_copy(
+            update={"maximum_evaluations": budget.maximum_evaluations // 2}
+        )
         serving = run_hpr_candidate_search(
             objective=objective,
             initial_points=starts,
@@ -948,10 +962,13 @@ def run_hpr_candidate_search(
             revive=revive,
             refine=refine,
         )
+        spent = serving.diagnostics.evaluated_count
         if serving:
             best = min(serving, key=lambda candidate: candidate.objective)
             starts = (*starts, best.point)
-    cached_scalar = _CachedHPRScalarObjective(objective=objective, args=args)
+    cached_scalar = _CachedHPRScalarObjective(
+        objective=objective, args=args, spent=spent
+    )
 
     warm_start_candidates = []
     problem = OptimisationProblem(
@@ -960,7 +977,6 @@ def run_hpr_candidate_search(
         initial_points=starts,
         args=(),
     )
-    budget = getattr(args, "search_budget", None) or HPRSearchBudget()
     options = OptimisationOptions(
         # A request-local counter/cache cannot be shared with process workers.
         # Execute restarts serially so the bound includes every restart/polish.
@@ -1164,7 +1180,7 @@ def _ranked_search_candidates(
     diagnostics = HPRFailureSummary(
         simulation_backend=getattr(args, "simulation_backend", "coolprop"),
         cycle=str(args.hpr_type),
-        evaluated_count=len(cached_scalar.cache),
+        evaluated_count=cached_scalar.evaluated,
         category_counts=counts,
         representative_failures=tuple(cached_scalar.failures),
         budget=getattr(args, "search_budget", None) or HPRSearchBudget(),
@@ -1308,7 +1324,7 @@ def _can_finish_gradient(
     and needs at least one more evaluation to move. With fewer evaluations
     left, a polish only spends the budget on probes and cannot improve.
     """
-    remaining = budget.maximum_evaluations - len(cached_scalar.cache)
+    remaining = budget.maximum_evaluations - cached_scalar.evaluated
     return remaining >= len(point) + 2
 
 
