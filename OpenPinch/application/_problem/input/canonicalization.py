@@ -283,11 +283,18 @@ def _rewrite_stream_zones_from_tree(
                 candidate_paths.append(path_tuple)
 
         below_the_top = (zone_tree.name, *components_tuple)
+        written = [
+            path for path in candidate_paths if not path_to_node[path].made_for_streams
+        ]
         if len(candidate_paths) == 1:
             stream.zone = "/".join(candidate_paths[0])
         elif below_the_top in candidate_paths:
             # Of several zones that a label fits, the one it is the address of.
             stream.zone = "/".join(below_the_top)
+        elif len(written) == 1:
+            # Else the case's own: a zone made for streams has a name that the
+            # case did not write, which can be that of the zone above it.
+            stream.zone = "/".join(written[0])
 
     placed: dict[str, List[StreamSchema]] = defaultdict(list)
     for stream in streams:
