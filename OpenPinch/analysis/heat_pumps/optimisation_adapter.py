@@ -629,9 +629,13 @@ def raise_hpr_targeting_error(
 def _design_signature(result: HPRBackendResult, args: HPRTargetInputs) -> tuple | None:
     """Return which stages a design works and their fluids, or ``None``.
 
-    Carnot screens and designs without per-stage work have no signature.
+    Designs without per-stage work have no signature. Carnot screens share
+    one, empty: the search keeps the best acceptable one, and none is an
+    alternative to another.
     """
-    if "Carnot" in str(getattr(args, "hpr_type", "")) or result.w_hpr is None:
+    if "Carnot" in str(getattr(args, "hpr_type", "")):
+        return ()
+    if result.w_hpr is None:
         return None
     works = np.abs(np.asarray(result.w_hpr, dtype=float).ravel())
     if not works.size:

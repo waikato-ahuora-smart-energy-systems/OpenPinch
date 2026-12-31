@@ -16,6 +16,7 @@ from OpenPinch.contracts.hpr import (
     HPRActiveStage,
     HPREffectiveTopology,
     HPREvaluationMode,
+    HPRSearchBudget,
 )
 from OpenPinch.domain.enums import HeatPumpAndRefrigerationCycle
 from OpenPinch.domain.stream_collection import StreamCollection
@@ -109,6 +110,52 @@ def test_the_alternatives_reach_the_public_output():
     output = adapter.translate_hpr_output(_solve())
 
     assert len(output.alternatives) == 2
+
+
+def test_a_serving_carnot_refrigerator_is_a_candidate_behind_seventeen_that_fall_short():
+    # At 300 evaluations a payback search met 25 refrigerators that served the
+    # cold load and dropped each for 16 shorter paybacks that did not, and the
+    # case was refused (second check of #880).
+    serving = 0.9
+    points = [round(0.01 * i, 2) for i in range(17)] + [serving]
+
+    def objective(x, args, *, debug=False):
+        short = round(float(x[0]), 2) != serving
+        return HPRBackendResult(
+            obj=5.0 if short else 9.0,
+            utility_tot=1.0,
+            w_net=10.0,
+            w_hpr=np.array([10.0]),
+            Q_ext_heat=0.0,
+            Q_ext_cold=0.0,
+            Q_refrigeration=0.5 if short else 0.0,
+            Q_amb_hot=0.0,
+            Q_amb_cold=0.0,
+            Q_cond=np.array([210.0]),
+            Q_evap=np.array([200.0]),
+            artifacts=HPRThermoArtifacts(hpr_streams=StreamCollection()),
+        )
+
+    def optimiser(problem, *, method, options):
+        for x in points:
+            problem.objective(np.array([x]), *problem.args)
+        raise NoOptimisationCandidatesError("none")
+
+    found = adapter.run_hpr_candidate_search(
+        objective=objective,
+        initial_points=None,
+        bounds=[(0.0, 1.0)],
+        args=_base_args(
+            hpr_type=HeatPumpAndRefrigerationCycle.CascadeCarnot.value,
+            is_heat_pumping=False,
+            objective="payback",
+            max_multi_start=1,
+            search_budget=HPRSearchBudget(maximum_evaluations=18),
+        ),
+        optimiser=optimiser,
+    )
+
+    assert (serving,) in [candidate.point for candidate in found]
 
 
 def test_an_acceptable_point_is_a_candidate_when_penalised_points_rank_first():
