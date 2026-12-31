@@ -16,7 +16,11 @@ from ....analysis.numerics import get_period_index
 from ....contracts.output import TargetOutput
 from ....domain.enums import TargetType
 from ....domain.stream_value_state import resolve_period_weights
-from ....domain.targets import BaseTargetModel, base_settings
+from ....domain.targets import (
+    BaseTargetModel,
+    base_settings,
+    target_classification,
+)
 from ....domain.value import Value
 from ....domain.zone import Zone
 from ..output.result_extraction import extract_results
@@ -322,6 +326,20 @@ def warn_of_unnamed_period(options: dict[str, Any], *, zone: Zone) -> None:
     )
 
 
+def _solved_results(zone: Zone, sid: str | None, extract_func) -> TargetOutput:
+    """The results of ``zone`` and those below it, which name the targets
+    whose last run failed: later calls keep them out of the year too."""
+    output = TargetOutput.model_validate(extract_func(zone, period_id=sid))
+    unanswered = frozenset(
+        (current.address, *target_classification(target_type))
+        for current in walk_zone_tree(zone)
+        for target_type in current.unanswered
+    )
+    if unanswered:
+        output._unanswered = unanswered
+    return output
+
+
 def run_problem_targeting(
     problem: "PinchProblem",
     *,
@@ -344,7 +362,7 @@ def run_problem_targeting(
         args=runtime_options,
     )
     attach_process_component_work_targets(problem, zone, runtime_options)
-    problem._results = TargetOutput.model_validate(extract_func(zone, period_id=sid))
+    problem._results = _solved_results(zone, sid, extract_func)
     return problem._results
 
 
@@ -400,12 +418,8 @@ def execute_targeting(
                 if indirect_service_func is not None:
                     indirect_service_func(zone, runtime_options)
             attach_process_component_work_targets(problem, master, runtime_options)
-            problem._results = TargetOutput.model_validate(
-                extract_func(master, period_id=sid)
-            )
+            problem._results = _solved_results(master, sid, extract_func)
         batch.settle()
-        if batch.unanswered:
-            problem._results._unanswered = batch.unanswered
         # A machine that the periods share is reported at the first period in
         # which it runs, where the call names no period, and the zones below
         # with it.
@@ -503,9 +517,7 @@ def execute_cogeneration_targeting(
                 if service_func is not None:
                     service_func(zone, runtime_options)
             attach_process_component_work_targets(problem, master, runtime_options)
-            problem._results = TargetOutput.model_validate(
-                extract_func(master, period_id=sid)
-            )
+            problem._results = _solved_results(master, sid, extract_func)
         batch.settle()
     selected = _selected_cogeneration(zone)
     if not isinstance(selected, str):
@@ -563,7 +575,7 @@ def execute_exergy_targeting(
     elif service_func is not None:
         service_func(zone, runtime_options)
     attach_process_component_work_targets(problem, master, runtime_options)
-    problem._results = TargetOutput.model_validate(extract_func(master, period_id=sid))
+    problem._results = _solved_results(master, sid, extract_func)
     selected = getattr(zone, "_selected_exergy_target_type", None)
     if not isinstance(selected, str):
         raise RuntimeError(

@@ -165,13 +165,75 @@ def test_the_year_leaves_out_a_period_without_an_answer_and_says_so(refuse):
     )
 
 
+@pytest.mark.parametrize("zone", [None, "Kiln"])
+def test_a_later_call_still_knows_of_the_failure(refuse, zone):
+    # The failure was known only to the results of its own call: after the next
+    # one the year counted the period as running no machine (review of #880).
+    problem = _site(options=_PERIODS)
+    refuse("Kiln winter")
+    with pytest.warns(UserWarning, match="Site/Kiln in period 'winter'"):
+        problem.target.all_periods.carnot_orc(zone=zone, include_subzones=True)
+
+    problem.target.all_periods.direct_heat_integration(include_subzones=True)
+
+    with pytest.warns(UserWarning, match="Site/Kiln.*leaves out period 'winter'"):
+        year = aggregation.summary_results(problem, periods="weighted_average")
+    spring = problem.period_results["spring"].targets
+    [kiln], [alone] = (
+        [
+            float(row.orc_net_power)
+            for row in rows
+            if row.scope == "Site/Kiln" and row.target_method == _ORC
+        ]
+        for rows in (year.targets, spring)
+    )
+    assert kiln == pytest.approx(alone)
+
+
+def test_a_failure_keeps_the_heat_rows_and_drops_the_machine_before_it(refuse):
+    # The period's heat rows went with it, and the ORC of the earlier call came
+    # back into the year beside the new ones (review of #880).
+    problem = _site(options=_PERIODS)
+    problem.target.all_periods.carnot_orc(zone="Dryer")
+    refuse("winter")
+    with pytest.warns(UserWarning, match="Site/Dryer in period 'winter'"):
+        problem.target.all_periods.carnot_orc(zone="Dryer")
+
+    after = problem.period_results
+    problem.target.all_periods.direct_heat_integration(zone="Dryer")
+    later = problem.period_results
+
+    for results in (after, later):
+        assert {
+            period: sorted(row.target_method for row in output.targets)
+            for period, output in results.items()
+        } == {
+            "spring": ["Heat Exchange", _ORC],
+            "summer": ["Heat Exchange", _ORC],
+            "winter": ["Heat Exchange"],
+        }
+
+
+def test_a_target_solved_again_is_no_longer_known_as_failed(refuse):
+    problem = _site(options=_PERIODS)
+    refuse("winter")
+    with pytest.warns(UserWarning, match="Site/Dryer in period 'winter'"):
+        problem.target.all_periods.carnot_orc(zone="Dryer")
+    assert problem.period_results["winter"]._unanswered
+
+    refuse()
+    problem.target.all_periods.carnot_orc(zone="Dryer")
+
+    assert not problem.period_results["winter"]._unanswered
+
+
 def test_the_year_names_a_period_in_which_nothing_was_answered(refuse):
     problem = _site(options=_PERIODS)
     refuse("winter")
     with pytest.warns(UserWarning, match="No answer for 1 of 3 targets"):
         problem.target.all_periods.carnot_orc(zone="Dryer")
 
-    with pytest.warns(UserWarning, match="average leaves out period 'winter'"):
+    with pytest.warns(UserWarning, match="Site/Dryer.*leaves out period 'winter'"):
         problem.summary_frame(include_weighted_average=True)
 
 
@@ -190,9 +252,9 @@ def test_a_zone_whose_answers_carry_no_weight_has_no_year(refuse):
     ]
 
 
-def test_a_year_whose_periods_with_an_answer_carry_no_weight_has_no_rows(refuse):
+def test_a_year_whose_periods_with_an_answer_carry_no_weight_has_no_machine(refuse):
     # The summary failed with "At least one period weight must be positive"
-    # (Codex on #880).
+    # (Codex on #880). The heat rows of the period that carries it are kept.
     problem = _site(options={**_PERIODS, "PROBLEM_PERIOD_WEIGHTS": [0.0, 1.0, 0.0]})
     refuse("summer")
     with pytest.warns(UserWarning, match="No answer for 1 of 3 targets"):
@@ -203,4 +265,11 @@ def test_a_year_whose_periods_with_an_answer_carry_no_weight_has_no_rows(refuse)
             problem, periods="all_with_weighted_average"
         ).targets
 
-    assert {row.period_id for row in rows} == {"spring", "winter"}
+    periods = {
+        method: [row.period_id for row in rows if row.target_method == method]
+        for method in (_ORC, "Heat Exchange")
+    }
+    assert periods == {
+        _ORC: ["spring", "winter"],
+        "Heat Exchange": [*_PERIODS["PROBLEM_PERIOD_IDS"], "weighted_average"],
+    }

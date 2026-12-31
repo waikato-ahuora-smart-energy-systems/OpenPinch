@@ -50,8 +50,10 @@ Breaking changes and new refusals
   rest. One warning now names each of those with its reason, and the error is
   raised only where nothing was answered. It says where: ``zone`` and
   ``period_id`` of ``HPRTargetingError`` and ``OrcTargetingError``. A period
-  without an answer is not among the results of ``all_periods``, and the weighted
-  average leaves it out and says so.
+  without an answer is not in what ``all_periods`` returns. The weighted average
+  of that target leaves the period out and says so, also after later calls,
+  until the target is solved there; the period's heat rows stay, and a machine
+  that an earlier call found there goes.
   A call whose own zone failed while zones below it were answered returns ``None``:
   their targets are in ``problem.results``.
 

@@ -20,7 +20,13 @@ from ....analysis.targeting.context import place_name
 from ....contracts.hpr import HPRTargetingError
 from ....domain.zone import Zone
 
-__all__ = ["TARGET_FAILURES", "Answers", "Batch", "answers_of_one_call"]
+__all__ = [
+    "TARGET_FAILURES",
+    "Answers",
+    "Batch",
+    "answers_of_one_call",
+    "for_every_period",
+]
 
 # A target that ran and failed. Any other error goes through.
 TARGET_FAILURES = (HPRTargetingError, OrcTargetingError)
@@ -38,6 +44,12 @@ class Answers:
     # Why each target that has no machine has none.
     no_machine: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
+    # A call for every period settles them together: a period without any
+    # answer is then no error of its own.
+    all_periods: bool = False
+    # The periods with an answer, and the last error of each period.
+    answered: set[str | None] = field(default_factory=set)
+    errors: dict[str | None, ValueError] = field(default_factory=dict)
 
     def warn(self) -> None:
         """Name each zone and period without an answer, or without a machine, in
@@ -87,6 +99,12 @@ def answers_of_one_call() -> Iterator[Answers]:
     answers.warn()
 
 
+def for_every_period() -> bool:
+    """Whether the running call is one for every period."""
+    answers = _ANSWERS.get()
+    return answers is not None and answers.all_periods
+
+
 class Batch:
     """The zones of one call for ``target_id`` in one period, a name or, where the
     service chooses the target of each zone, a function of the zone."""
@@ -111,18 +129,22 @@ class Batch:
 
         def run(zone: Zone, args: dict[str, Any] | None):
             self._answers.asked += 1
+            period_id = (args or {}).get("period_id")
             try:
                 service(zone, args)
             except TARGET_FAILURES as error:
-                zone.targets.pop(self._target_of(zone), None)
+                if (target_type := self._target_of(zone)) is not None:
+                    zone.fail_target(target_type, error)
                 error.zone = zone.address
-                error.period_id = (args or {}).get("period_id")
+                error.period_id = period_id
                 self._failures.append(error)
+                self._answers.errors[period_id] = error
                 self._answers.failures.append(
                     f"{place_name(zone, error.period_id)}: {error}"
                 )
             else:
                 self._answered += 1
+                self._answers.answered.add(period_id)
                 target = zone.targets.get(self._target_of(zone))
                 if reason := getattr(target, "no_machine_reason", None):
                     self._answers.no_machine.append(reason)
@@ -144,6 +166,7 @@ class Batch:
 
     def settle(self) -> None:
         """Raise where no zone has an answer: the error of the zone asked for,
-        which comes after those below it."""
-        if self._failures and not self._answered:
+        which comes after those below it. A call for every period does so where
+        no period has one."""
+        if self._failures and not self._answered and not self._answers.all_periods:
             raise self._failures[-1]

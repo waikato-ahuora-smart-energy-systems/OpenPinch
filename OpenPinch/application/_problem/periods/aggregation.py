@@ -219,20 +219,6 @@ def weighted_average_output(
     without a heat pump load pays for its utilities.
     """
     ordered_outputs = list(outputs)
-    year = TargetOutput(
-        name=ordered_outputs[0].name,
-        period_id=WEIGHTED_AVERAGE_PERIOD_ID,
-        targets=[],
-    )
-    if gaps := ordered_outputs[0]._periods_unanswered:
-        warnings.warn(
-            f"The weighted average leaves out period {', '.join(map(repr, gaps))}, "
-            "which has no answer.",
-            UserWarning,
-            stacklevel=2,
-        )
-        if not any(weights):
-            return year
     resolved_weights = _normalise_weights(weights, expected_len=len(ordered_outputs))
     grouped_targets = _aligned_target_groups(ordered_outputs, annual_op_time)
     targets = []
@@ -247,7 +233,11 @@ def weighted_average_output(
                 [group[index] for index in answered], resolved_weights[answered]
             )
         )
-    return year.model_copy(update={"targets": targets})
+    return TargetOutput(
+        name=ordered_outputs[0].name,
+        period_id=WEIGHTED_AVERAGE_PERIOD_ID,
+        targets=targets,
+    )
 
 
 def _warn_of_a_gap(
@@ -702,12 +692,9 @@ def _aligned_target_groups(
 
 
 def _is_unanswered(output: TargetOutput, key: tuple) -> bool:
-    """Whether the machine target of this row failed in the output's period."""
-    scope, _, _, method, _ = key
-    return scope in output._unanswered and method in (
-        _ORC_TARGET_METHOD,
-        *_HPR_TARGET_METHODS,
-    )
+    """Whether the target of this row failed in the output's period."""
+    scope, _, integration_type, method, _ = key
+    return (scope, integration_type, method) in output._unanswered
 
 
 def _target_key(target: TargetResults) -> tuple[str, str, str, str, str | None]:

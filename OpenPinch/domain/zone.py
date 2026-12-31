@@ -69,6 +69,8 @@ class Zone:
 
         self._subzones = {}
         self._targets = {}
+        # The error of each target type here that failed when it was last run.
+        self._unanswered: dict[str, Exception] = {}
         self._graphs = {}
 
         # === Streams & Utilities ===
@@ -435,6 +437,20 @@ class Zone:
                 for key in stale - {target_to_add.type}:
                     self._targets.pop(key, None)
             self._targets[target_to_add.type] = target_to_add
+            self._unanswered.pop(target_to_add.type, None)
+
+    def fail_target(self, target_type: str, error: Exception) -> None:
+        """Take a target away because its run failed, and keep the error until
+        it is solved."""
+        self._targets.pop(target_type, None)
+        # The latest failure comes last.
+        self._unanswered.pop(target_type, None)
+        self._unanswered[target_type] = error
+
+    @property
+    def unanswered(self) -> dict[str, Exception]:
+        """The error of each target type whose last run here failed."""
+        return dict(self._unanswered)
 
     def add_targets(self, targets: list | None = None):
         """Add multiple targets to a specific zone."""

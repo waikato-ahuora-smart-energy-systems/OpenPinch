@@ -641,3 +641,10 @@ _TARGET_FAMILIES = MappingProxyType(
         for target_type in family.target_types
     }
 )
+
+
+def target_classification(target_type: str) -> tuple[str | None, str | None]:
+    """The integration type and the method by which results name a target of
+    ``target_type``."""
+    family = _TARGET_FAMILIES[target_type]
+    return family.integration_route, family.analysis_method
