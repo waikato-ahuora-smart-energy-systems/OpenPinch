@@ -9,7 +9,10 @@ from __future__ import annotations
 
 import pytest
 
+from OpenPinch.application._problem.targeting.execution import resolve_target_zone
 from OpenPinch.application.problem import PinchProblem
+from OpenPinch.application.workflows.utility_placement import _resolve_placement_zone
+from tests.application.heat_pump_stream_cases import full_load_target, heat_pump_zones
 
 
 def _quantity(value, unit):
@@ -163,3 +166,80 @@ def test_streams_beside_the_processes_of_a_site_are_one_process_of_it():
     assert (own.type, _names(own)) == ("Process Zone", ["C2", "H1"])
     for zone in (region, region.subzones["S"]):
         assert _utilities(zone.targets["Indirect"]) == pytest.approx((300.0, 0.0))
+
+
+def test_a_label_that_fits_two_zones_takes_the_one_below_the_top_zone():
+    # Its stream was left beside the processes of R/S, so the rows of S and of R
+    # missed its 500 kW, and the exergetic effectiveness of R passed 1 (review of
+    # #880).
+    problem = _case(
+        _tree(
+            "R",
+            "Region",
+            _tree("S", "Site", _tree("A", "Process Zone")),
+            _tree("T", "Site", _tree("S", "Process Zone")),
+        ),
+        _stream("R/S/A", "C1", 50.0, 150.0, 300.0),
+        _stream("S", "C2", 50.0, 150.0, 500.0),
+        _stream("R/T/S", "C3", 50.0, 150.0, 100.0),
+    )
+
+    problem.target.indirect_heat_integration(include_subzones=True)
+
+    region = problem.master_zone
+    for zone, heating in ((region, 900.0), (region.subzones["S"], 800.0)):
+        assert _utilities(zone.targets["Indirect"]) == pytest.approx((heating, 0.0))
+
+
+def _community_with_a_sites_own_stream():
+    site = _tree("S1", "Site", _tree("A", "Process Zone"))
+    return _case(
+        _tree("R", "Region", _tree("K", "Community", site)),
+        _stream("R/K/S1/A", "H1", 200.0, 100.0, 1000.0),
+        _stream("R/K/S1", "C1", 50.0, 150.0, 500.0),
+    )
+
+
+@pytest.mark.parametrize("resolve", [resolve_target_zone, _resolve_placement_zone])
+def test_a_name_finds_the_zone_that_the_case_gives_it(resolve):
+    # The process that S1's own stream makes has its name, and the call was
+    # refused as ambiguous (review of #880).
+    problem = _community_with_a_sites_own_stream()
+
+    assert resolve(problem, "S1").address == "R/K/S1"
+
+
+def test_a_name_that_the_case_gives_twice_is_refused_with_the_addresses():
+    sites = [_tree(name, "Site", _tree("A", "Process Zone")) for name in ("S", "T")]
+    problem = _case(
+        _tree("R", "Region", *sites), _stream("R/S/A", "C1", 50.0, 150.0, 300.0)
+    )
+
+    with pytest.raises(ValueError, match="'A' is ambiguous; use one of: R/S/A, R/T/A"):
+        problem.target.direct_heat_integration(zone="A")
+
+
+def test_a_heat_pump_goes_to_the_one_process_that_the_case_has():
+    # The process that S1's own stream makes was counted as a second one, and the
+    # streams were refused without a zone (review of #880).
+    problem = _case(
+        _tree("R", "Region", _tree("S1", "Site", _tree("A", "Process Zone"))),
+        _stream("R/S1/A", "H1", 60.0, 40.0, 1000.0),
+        _stream("R/S1/A", "C1", 65.0, 85.0, 500.0),
+        _stream("R/S1", "H2", 55.0, 50.0, 300.0),
+    )
+
+    case = problem.with_heat_pump_streams(full_load_target(problem))
+
+    assert heat_pump_zones(case) == {"R/S1/A"}
+
+
+def test_a_case_written_out_again_finds_the_same_zone_by_name():
+    # The written tree holds the process that S1's own stream made, and a loaded
+    # or derived case counted it as one of its own.
+    problem = _community_with_a_sites_own_stream()
+    problem.target.direct_heat_integration()
+
+    again = PinchProblem(source=problem.to_problem_json())
+
+    assert resolve_target_zone(again, "S1").address == "R/K/S1"

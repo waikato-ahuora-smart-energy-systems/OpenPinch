@@ -68,6 +68,12 @@ that one, so that every row of the zone counts it:
 - On a process each is a unit operation of its own (``O1``, ``O2``, ...), so the
   aggregate row keeps it apart from the others. The process's direct row lets
   all of them exchange heat, as before.
+- On the top zone, whatever its type, they are one process together.
+
+A name such as ``zone="S1"`` finds the zone your case gives it, not one made this
+way. Where your case gives a name twice, the call is refused and lists the
+addresses to choose from. A stream label that fits several zones, such as ``S``
+for ``R/S`` and ``R/T/S``, takes the zone directly below the top zone.
 
 The streams of a heat pump added with ``with_heat_pump_streams`` are read in the
 same way. To choose otherwise, place the streams in zones you name. In every row,

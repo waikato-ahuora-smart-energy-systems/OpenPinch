@@ -515,6 +515,18 @@ def test_zone_subzone_and_target_zone_resolution_edges():
     assert root.get_target_zone("Root/Area") is area
 
 
+def test_a_full_address_finds_the_zone_inside_a_child_with_the_roots_name():
+    # The root's name was taken off the address twice, which gave Site/O1.
+    root = Zone("Site")
+    process = Zone("Site", parent_zone=root)
+    operation = Zone("O1", parent_zone=process)
+    process.add_zone(operation)
+    root.add_zone(process)
+    root.add_zone(Zone("O1", parent_zone=root))
+
+    assert root.get_target_zone("Site/Site/O1") is operation
+
+
 def test_zone_imports_net_streams_and_locks_dt_multiplier():
     root = Zone("Root")
     area = Zone("Area", parent_zone=root)

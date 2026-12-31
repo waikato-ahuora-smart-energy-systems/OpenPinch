@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import math
+import re
 import warnings
 from collections import defaultdict
 from typing import Any, List, Optional, Tuple
@@ -192,10 +193,25 @@ def _create_nested_zones(
             config=config,
             parent_zone=parent_zone,
         )
+        child_zone.made_for_streams = (
+            child_schema._made_for_streams
+            or _reads_as_made_for_streams(child_schema, zone_tree)
+        )
         parent_zone.add_zone(child_zone, sub=True)
         _create_nested_zones(child_zone, child_schema, config)
 
     return parent_zone
+
+
+def _reads_as_made_for_streams(zone: ZoneTreeSchema, parent: ZoneTreeSchema) -> bool:
+    """Whether a written tree holds the process that ``_gather_in_one_process``
+    makes: a case that was prepared is written out with it."""
+    return (
+        zone.type == ZoneType.P.value
+        and zone.name == parent.name
+        and bool(zone.children)
+        and all(re.fullmatch(r"O\d+", child.name) for child in zone.children)
+    )
 
 
 def _resolve_zone_dt_cont_multiplier(
@@ -281,8 +297,12 @@ def _rewrite_stream_zones_from_tree(
             ] == list(components_tuple):
                 candidate_paths.append(path_tuple)
 
+        below_the_top = (zone_tree.name, *components_tuple)
         if len(candidate_paths) == 1:
             stream.zone = "/".join(candidate_paths[0])
+        elif below_the_top in candidate_paths:
+            # Of several zones that a label fits, the one it is the address of.
+            stream.zone = "/".join(below_the_top)
 
     placed: dict[str, List[StreamSchema]] = defaultdict(list)
     for stream in streams:
@@ -330,6 +350,7 @@ def _gather_in_one_process(
             number += 1
             name = f"{zone.name}_{number}"
         process = ZoneTreeSchema(name=name, type=ZoneType.P.value, children=None)
+        process._made_for_streams = True
         zone.children.append(process)
     for stream in sorted(streams, key=lambda item: item.name):
         _give_own_operation(process, [*path, process.name], stream)
@@ -345,9 +366,9 @@ def _give_own_operation(
     number = 1
     while f"O{number}" in taken:
         number += 1
-    zone.children.append(
-        ZoneTreeSchema(name=f"O{number}", type=ZoneType.UO.value, children=None)
-    )
+    operation = ZoneTreeSchema(name=f"O{number}", type=ZoneType.UO.value, children=None)
+    operation._made_for_streams = True
+    zone.children.append(operation)
     stream.zone = "/".join([*path, f"O{number}"])
 
 

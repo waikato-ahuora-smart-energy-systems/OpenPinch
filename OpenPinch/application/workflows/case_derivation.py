@@ -28,6 +28,7 @@ from ...domain.targets import (
     IndirectHeatPumpTarget,
     IndirectRefrigerationTarget,
 )
+from ...domain.zone import written_zones
 from .._problem.input.utilities import _set_utilities_for_zone_and_subzones
 from .._problem.targeting.state import snapshot_problem
 
@@ -306,6 +307,10 @@ def _heat_pump_zone_address(problem, target, zone) -> str:
                 + "."
             )
         below = named
+    # The case's one process takes them beside one made for a zone's streams.
+    written = written_zones([zones[address] for address in below])
+    if len(written) == 1:
+        return written[0].address
     if len(below) != 1:
         raise ValueError(
             f"The heat pump target of {scope!r} covers {len(below)} process "

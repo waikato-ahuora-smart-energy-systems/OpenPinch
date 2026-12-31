@@ -22,7 +22,7 @@ from ....domain.targets import (
     target_classification,
 )
 from ....domain.value import Value
-from ....domain.zone import Zone
+from ....domain.zone import Zone, written_zones
 from ..output.result_extraction import extract_results
 from .batch import Batch, answers_of_one_call
 from .dispatch import run_targeting_for_zone_and_subzones
@@ -61,8 +61,14 @@ def resolve_target_zone(
         matches = [zone for zone in zones if wanted(zone)]
         if matches:
             break
-    if len(matches) != 1:
-        raise ValueError(f"Target zone {selector!r} was not found or is ambiguous.")
+    matches = written_zones(matches)
+    if len(matches) > 1:
+        addresses = ", ".join(zone.address for zone in matches)
+        raise ValueError(
+            f"Target zone {selector!r} is ambiguous; use one of: {addresses}."
+        )
+    if not matches:
+        raise ValueError(f"Target zone {selector!r} was not found.")
     return matches[0]
 
 

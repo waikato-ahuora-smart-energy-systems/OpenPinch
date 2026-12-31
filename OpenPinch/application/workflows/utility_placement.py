@@ -73,7 +73,7 @@ from ...domain.hpr import HPRResidualSnapshot
 from ...domain.problem_table import ProblemTable
 from ...domain.value import Value
 from ...domain.value_resolution import get_scalar_value
-from ...domain.zone import Zone
+from ...domain.zone import Zone, written_zones
 from .._problem.input.construction import (
     _find_extreme_process_temperatures,
     _largest_dt_cont_multiplier,
@@ -192,7 +192,9 @@ def _resolve_placement_zone(problem: "PinchProblem", zone: str | Zone | None) ->
         )
     if len(address_matches) == 1:
         return address_matches[0]
-    name_matches = tuple(candidate for candidate in zones if candidate.name == selector)
+    name_matches = written_zones(
+        [candidate for candidate in zones if candidate.name == selector]
+    )
     if len(name_matches) == 1:
         return name_matches[0]
     if len(name_matches) > 1:

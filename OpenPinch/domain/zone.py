@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import warnings
+from collections.abc import Sequence
 from typing import TYPE_CHECKING, Optional
 
 from .configuration import Configuration
@@ -13,6 +14,12 @@ from .targets import BaseTargetModel
 
 if TYPE_CHECKING:
     from .stream import Stream
+
+
+def written_zones(zones: Sequence[Zone]) -> list[Zone]:
+    """``zones`` without those that were made for the streams of a zone, where
+    the case writes any of them itself."""
+    return [zone for zone in zones if not zone.made_for_streams] or list(zones)
 
 
 class Zone:
@@ -46,6 +53,8 @@ class Zone:
         self._active_state_name = None
         self._lock_dt_cont_multiplier = False
         self._active = True
+        # Made for the streams that the case places on the zone above.
+        self.made_for_streams = False
         if parent_zone is not None:
             self._period_ids = parent_zone._period_ids
             self._num_periods = (
@@ -590,10 +599,7 @@ class Zone:
         resolved = str(zone_name).strip()
         if resolved == self.name:
             return self
-        resolved = resolved.split("/", 1)
-        if resolved[0] == self.name:
-            resolved.pop(0)
-        return self.get_subzone("/".join(resolved))
+        return self.get_subzone(resolved)
 
     def lock_dt_cont_multiplier(self):
         """Lock the dt_cont_multiplier to prevent further changes."""

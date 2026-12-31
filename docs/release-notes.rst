@@ -77,7 +77,13 @@ Changed results
   zone; on a process each is a unit operation of its own. The process gets a row
   for each, a stream's zone is then ``Site/A/O1`` for ``Site/A``, and so it is for
   the streams of a heat pump added to a process with unit operations. No packaged
-  case has such streams.
+  case has such streams. ``zone=`` finds a zone of yours by its name before one
+  made this way, and a heat pump goes to your one process without ``zone=``.
+- A stream label that fits several zones takes the one directly below the top
+  zone, so ``S`` is ``R/S`` where there is also an ``R/T/S``. The Subzone
+  Aggregate and Total Site rows of ``R/S`` and ``R`` left its stream out.
+- A ``zone=`` that several zones have for a name is refused with their addresses
+  to choose from; it said "was not found or is ambiguous".
 - A zone keeps its own streams where a process beside it has the top zone's name.
   With streams on the site ``Site``, those of its process ``Site/O1`` were put in
   the unit operation ``Site/Site/O1``.
