@@ -361,6 +361,15 @@ def run_problem_targeting(
     return problem._results
 
 
+class RunsInAnotherPeriod(Exception):
+    """A call that named no period is to be run again for ``period_id``: the
+    machine that the periods share stands still in the one it took."""
+
+    def __init__(self, period_id: str) -> None:
+        super().__init__(period_id)
+        self.period_id = period_id
+
+
 def execute_targeting(
     problem: "PinchProblem",
     *,
@@ -393,7 +402,6 @@ def execute_targeting(
             parent = parent.parent_zone
     with answers_of_one_call() as answers:
         batch = Batch(target_id, answers)
-        services = direct_service_func, indirect_service_func
         direct_service_func = batch.attempt(direct_service_func)
         indirect_service_func = batch.attempt(indirect_service_func)
         if include_subzones:
@@ -427,16 +435,7 @@ def execute_targeting(
                 f"machine that the periods share: this target is for period "
                 f"{runs_in!r}, the first that has."
             )
-            return execute_targeting(
-                problem,
-                target_id=target_id,
-                application_zone=zone.address,
-                options={**(options or {}), "period_id": runs_in},
-                include_subzones=include_subzones,
-                direct_service_func=services[0],
-                indirect_service_func=services[1],
-                extract_func=extract_func,
-            )
+            raise RunsInAnotherPeriod(runs_in)
     try:
         return zone.targets[target_id]
     except KeyError as exc:

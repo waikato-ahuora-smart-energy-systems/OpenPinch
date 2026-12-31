@@ -47,7 +47,7 @@ success, and `provenance.py` fingerprints inputs and stamps targets so later cal
 ## Side Effects
 - Targeting mutates the zone tree's `targets` and `graphs` and sets `problem._results`. [execution.py:run_problem_targeting], [execution.py:execute_targeting]
 - `build_execution_master_zone` may call `problem.load(...)`. [execution.py:build_execution_master_zone]
-- `target_transaction` assigns the problem's master zone, components, results and last run spec, stores `_period_states[period_id]`, and imports `retain_hpr_target` lazily. [state.py:target_transaction]
+- `target_transaction` assigns the problem's master zone, components, results and last run spec, stores `_period_states[period_id]`, and imports `retain_hpr_target` lazily. Where a shared machine stands still in the period that a call without one took, `RunsInAnotherPeriod` makes it run the call again for the period that has a load, from what that period holds, so it is stored there. [state.py:target_transaction]
 - `invalidate_analysis` clears every zone's targets and graphs and the problem's cached result fields. [state.py:invalidate_analysis]
 - `install_catalog_forwarders` sets attributes on a class. [catalog.py:install_catalog_forwarders]
 

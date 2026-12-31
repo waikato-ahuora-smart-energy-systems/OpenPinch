@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import warnings
 from unittest.mock import patch
 
 import pytest
@@ -16,6 +17,7 @@ from OpenPinch.analysis.heat_pumps.common.bundles import (
 )
 from OpenPinch.analysis.heat_pumps.optimisation_adapter import raise_hpr_targeting_error
 from OpenPinch.application._problem.accessors.target import TargetAccessor
+from OpenPinch.application._problem.periods.aggregation import summary_results
 from OpenPinch.contracts.output import TargetOutput
 from OpenPinch.contracts.reporting import PinchTemp, TargetResults
 from tests.analysis.heat_pumps.test_hpr_target_basis import _target
@@ -281,6 +283,26 @@ def test_a_shared_machine_answers_for_the_first_period_with_a_load(
         condensers=1, evaporators=1, period_id="run"
     )
     assert target.hpr_work == pytest.approx(named.hpr_work)
+
+
+@pytest.mark.parametrize("named", [{}, {"period_id": "run"}], ids=["unnamed", "named"])
+def test_a_shared_machine_stays_in_the_period_that_it_answered_for(monkeypatch, named):
+    # Without a period named, the machine was filed under the shutdown, and the
+    # heat targets of the two calls after it took it out of the year (Codex on
+    # #880).
+    give_heat_pump_design(monkeypatch, (0.1, 0.1, 0.8))
+    problem = _washing({"off": 0.0, "run": 500.0})
+    with warnings.catch_warnings(action="ignore"):
+        problem.target.carnot_heat_pump(condensers=1, evaporators=1, **named)
+
+    problem.target.direct_heat_integration(period_id="off")
+    problem.target.all_periods.direct_heat_integration()
+
+    rows = summary_results(problem, periods="all_with_weighted_average").targets
+    assert [row.period_id for row in rows if row.target_method == "Heat Pump"] == [
+        "run",
+        "weighted_average",
+    ]
 
 
 def test_a_shared_machine_of_every_zone_answers_for_the_period_its_site_runs_in(
