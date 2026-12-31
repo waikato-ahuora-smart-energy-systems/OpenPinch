@@ -346,11 +346,11 @@ def _fill_zero_load_hpr_rows(
     and capital, so the period counts as running no heat pump. Its operating
     cost is the utilities the process still buys, as in the other periods.
     """
-    templates: dict[tuple, TargetResults] = {}
-    for output in outputs:
-        for target in output.targets:
-            if target.target_method in _HPR_TARGET_METHODS:
-                templates.setdefault(_target_key(target), target)
+    templates = {
+        key: template
+        for key, template in _templates(outputs).items()
+        if template.target_method in _HPR_TARGET_METHODS
+    }
     if not templates:
         return list(outputs)
 
@@ -397,7 +397,9 @@ def _zero_load_hpr_row(
 ) -> TargetResults:
     """``base`` as the row of the ``template``'s machine standing idle: the
     period's own row without a machine, or, for want of one, its direct row."""
-    data = base.model_dump(mode="python") | _not_held_by(template)
+    data = base.model_dump(mode="python")
+    if base.no_machine_reason is None:
+        data |= _not_held_by(template)
     data["no_machine_reason"] = None
     for field in (
         "integration_type",
@@ -467,10 +469,7 @@ def _fill_shutdown_rows(outputs: Sequence[TargetOutput]) -> list[TargetOutput]:
     counts as running nothing: its row is a copy of another period's row
     with every duty, cost and capital zero.
     """
-    templates: dict[tuple, TargetResults] = {}
-    for output in outputs:
-        for target in output.targets:
-            templates.setdefault(_target_key(target), target)
+    templates = _templates(outputs)
     filled = []
     for output in outputs:
         present = {_target_key(target) for target in output.targets}
@@ -527,6 +526,7 @@ def _site_aggregate_row(
         update={
             "integration_type": template.integration_type,
             "row_type": template.row_type,
+            **_not_held_by(template),
         }
     )
 
@@ -564,7 +564,7 @@ def _idle_orc_row(base: TargetResults, template: TargetResults) -> TargetResults
             "target_method": template.target_method,
             "row_type": template.row_type,
             "no_machine_reason": None,
-            **_not_held_by(template),
+            **({} if base.no_machine_reason else _not_held_by(template)),
             **{
                 field: getattr(zero, field)
                 for field in type(template).model_fields
@@ -658,14 +658,28 @@ _ADDED_FIELDS = (
 
 
 def _not_held_by(template: TargetResults) -> dict[str, Any]:
-    """The added fields that the machine's row of another period does not hold,
-    empty: a direct row's are those of its own network and turbine."""
+    """The added fields that no period's row of the template's target holds,
+    empty: a row made from another target's holds the figures of that one's own
+    network and turbine. A period's own row keeps all of its fields."""
     values = {field: getattr(template, field) for field in _ADDED_FIELDS}
     return {
         field: value
         for field, value in values.items()
         if value is None or (isinstance(value, list) and not value)
     }
+
+
+def _templates(outputs: Sequence[TargetOutput]) -> dict[tuple, TargetResults]:
+    """One row for each target: the first period's, with every added field that
+    the row of any period holds, since a turbine may stand still in the first."""
+    templates: dict[tuple, TargetResults] = {}
+    for output in outputs:
+        for target in output.targets:
+            row = templates.setdefault(_target_key(target), target)
+            templates[_target_key(target)] = row.model_copy(
+                update={field: getattr(target, field) for field in _not_held_by(row)}
+            )
+    return templates
 
 
 def _is_number(value) -> bool:

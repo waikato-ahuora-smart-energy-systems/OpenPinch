@@ -9,6 +9,8 @@ idle-3, answers-2 and answers-3).
 
 from __future__ import annotations
 
+from itertools import permutations
+
 import pytest
 
 from OpenPinch.application._problem.periods.aggregation import weighted_average_output
@@ -153,3 +155,61 @@ def test_the_year_pays_for_the_boiler_of_a_period_without_a_machine():
 
     assert row.hpr_utility_annualized_capital_cost.value == pytest.approx(28_318.0)
     assert row.hpr_total_annualized_cost.value == pytest.approx(80_000.0 + 28_318.0)
+
+
+_TURBINE = {"work_target": 44.0, "power_value_change": 880.0}
+_OWN_TURBINE = {"work_target": 370.0, "power_value_change": 7400.0}
+
+
+def _turbine(figures: dict[str, float]) -> dict[str, Value]:
+    return {
+        "work_target": Value(figures["work_target"], "kW"),
+        "power_value_change": Value(figures["power_value_change"], "$/y"),
+    }
+
+
+def _kind_row(kind: str, period: str, **fields) -> TargetResults:
+    """A row of ``kind``: a machine's, or the Total Site's."""
+    if kind == "Total Site":
+        row = _row(period, "Heat Exchange", **fields)
+        return row.model_copy(update={"integration_type": "Utility"})
+    if kind == "Heat Pump":
+        return _heat_pump(period, 500.0, 120.0, **fields)
+    return _row(period, kind, orc_net_power=Value(30.0, "kW"), **fields)
+
+
+@pytest.mark.parametrize("order", list(permutations(["no steam", "steam", "off"])))
+@pytest.mark.parametrize("own_row", [True, False], ids=["own row", "no row"])
+@pytest.mark.parametrize("kind", ["Heat Pump", "Organic Rankine Cycle", "Total Site"])
+def test_a_filled_row_keeps_its_own_figures_and_only_those_of_its_kind(
+    kind, own_row, order
+):
+    # A row of the period itself is kept as it is: its turbine makes 370 kW. One
+    # made from the direct row holds that row's turbine of 15 kW, since rows of
+    # this kind hold one, and not its area, since none does. A turbine that
+    # stands still in the period listed first takes neither away (second check
+    # of #880, re_year-1 and re_year-2).
+    reason = {} if kind == "Total Site" else {"no_machine_reason": _REASON}
+    rows = {
+        "no steam": [_kind_row(kind, "no steam")],
+        "steam": [_kind_row(kind, "steam", **_turbine(_TURBINE))],
+        "off": [_kind_row(kind, "off", **_turbine(_OWN_TURBINE), **reason)]
+        if own_row
+        else [],
+    }
+
+    year = weighted_average_output(
+        [
+            TargetOutput(
+                name="Site", period_id=name, targets=[_direct(name), *rows[name]]
+            )
+            for name in order
+        ],
+        [2.0 if name == "off" else 1.0 for name in order],
+        annual_op_time=8000.0,
+    )
+
+    row = year.targets[1]
+    off = 370.0 if own_row else 15.0
+    assert row.work_target.value == pytest.approx((44.0 + 2.0 * off) / 4.0)
+    assert (row.area, row.num_units, row.total_cost) == (None, None, None)
