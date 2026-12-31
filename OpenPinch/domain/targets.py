@@ -281,8 +281,8 @@ class UtilitySummaryTarget(BaseTargetModel):
     # Why a target that was asked for a machine or a turbine has none: it is then
     # the case without one.
     no_machine_reason: Optional[str] = None
-    # The first period in which a machine that the periods share runs, on the
-    # target of a period in which it stands idle.
+    # The first period with a load, or a surplus, for a machine that the periods
+    # share, on the target of a period without one.
     _shared_runs_in: Optional[str] = PrivateAttr(default=None)
 
     @property

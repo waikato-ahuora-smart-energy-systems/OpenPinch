@@ -283,6 +283,25 @@ def test_a_shared_machine_answers_for_the_first_period_with_a_load(
     assert target.hpr_work == pytest.approx(named.hpr_work)
 
 
+def test_a_shared_machine_of_every_zone_answers_for_the_period_its_site_runs_in(
+    monkeypatch,
+) -> None:
+    # With the shutdown listed first every zone was reported without a machine.
+    give_heat_pump_design(monkeypatch, (0.1, 0.1, 0.8))
+    problem = _washing({"off": 0.0, "run": 500.0})
+
+    with pytest.warns(UserWarning, match="nothing to serve in period 'off'") as said:
+        target = problem.target.carnot_heat_pump(
+            condensers=1, evaporators=1, include_subzones=True
+        )
+
+    assert len(said) == 1
+    assert "in period 'off' has no heating" not in str(said[0].message)
+    assert target.period_id == "run"
+    assert target.no_machine_reason is None
+    assert {row.period_id for row in problem.results.targets} == {"run"}
+
+
 @pytest.mark.parametrize("shared", [True, False])
 def test_where_no_machine_pays_the_reason_names_period_and_load(
     monkeypatch, shared

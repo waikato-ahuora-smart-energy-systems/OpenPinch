@@ -407,12 +407,12 @@ def execute_targeting(
         if batch.unanswered:
             problem._results._unanswered = batch.unanswered
         # A machine that the periods share is reported at the first period in
-        # which it runs, where the call names no period.
+        # which it runs, where the call names no period, and the zones below
+        # with it.
         runs_in = getattr(zone.targets.get(target_id), "_shared_runs_in", None)
         named = {(options or {}).get(key) for key in ("period_id", "period_idx")}
-        if runs_in is not None and named == {None} and not include_subzones:
-            answers.no_machine.pop()
-            answers.asked -= 1
+        if runs_in is not None and named == {None}:
+            batch.withdraw()
             answers.notes.append(
                 f"{zone.address} has nothing to serve in period {sid!r}: this "
                 f"target is for period {runs_in!r}, the first with a load for the "
@@ -423,7 +423,7 @@ def execute_targeting(
                 target_id=target_id,
                 application_zone=zone.address,
                 options={**(options or {}), "period_id": runs_in},
-                include_subzones=False,
+                include_subzones=include_subzones,
                 direct_service_func=services[0],
                 indirect_service_func=services[1],
                 extract_func=extract_func,

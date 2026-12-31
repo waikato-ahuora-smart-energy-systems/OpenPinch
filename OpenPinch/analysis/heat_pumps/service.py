@@ -1393,7 +1393,10 @@ def _hpr_numerical_records(
             ambient_hot=float(res.Q_amb_hot),
             ambient_cold=float(res.Q_amb_cold),
         ),
-        "hpr_residual": HPRResidualData(
+        "hpr_residual": None
+        # A zone without a stream leaves nothing to serve.
+        if not len(physical[ProblemTableLabel.T])
+        else HPRResidualData(
             profile=profile,
             period_id=str(
                 period_id

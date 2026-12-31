@@ -362,7 +362,7 @@ def _orc_target(zone: Zone, args: dict | None) -> DirectOrcTarget:
         dt_cont=inputs.dt_cont,
         dt_phase_change=inputs.dt_phase_change,
     )
-    return DirectOrcTarget.model_validate(
+    target = DirectOrcTarget.model_validate(
         {
             **_target_identity(zone, idx, period_id),
             "orc_hot_streams": hot_streams,
@@ -376,6 +376,9 @@ def _orc_target(zone: Zone, args: dict | None) -> DirectOrcTarget:
             ),
         }
     )
+    if shared_over_periods and selected not in shared.operation:
+        target._shared_runs_in = periods[0].period_id
+    return target
 
 
 def _orc_emissions_change(

@@ -133,3 +133,31 @@ def test_a_turbine_idle_in_a_period_counts_as_zero_in_the_year(cold, tmp_path):
     assert work.pop("weighted_average").value == pytest.approx(5.766, abs=1e-3)
     assert [value.value for value in work.values()] == pytest.approx([11.532], abs=1e-3)
     assert problem.export_excel(tmp_path / "year.xlsx").exists()
+
+
+def test_a_machine_on_a_process_without_a_stream_has_nothing_to_serve():
+    # The empty process ended a call for every zone of the site.
+    case = _case((1000.0, 1000.0), (1500.0, 1500.0))
+    names = ("A", "Spare")
+    children = [{"name": name, "type": "Process Zone"} for name in names]
+    case["zone_tree"] = {"name": "Site", "type": "Site", "children": children}
+
+    target = PinchProblem(case).target.carnot_heat_pump(zone="Spare", period_id="one")
+
+    assert target.no_machine_reason == (
+        "Site/Spare in period 'one' has no heating to serve (0 kW)."
+    )
+    assert target.utility_cost == 0.0
+
+
+@pytest.mark.process_pools
+def test_a_shared_orc_answers_for_the_first_period_with_surplus():
+    # With the shutdown listed first it reported 0 kW, and said nothing.
+    case = _case((0.0, 3000.0), (0.0, 300.0))
+    case["options"]["ORC_MULTIPERIOD_OPTIMIZATION_ENABLED"] = True
+
+    with pytest.warns(UserWarning, match="nothing to serve in period 'one'"):
+        target = PinchProblem(case).target.carnot_orc(maximum_iterations=20)
+
+    assert target.period_id == "two"
+    assert target.orc_net_power > 0.0

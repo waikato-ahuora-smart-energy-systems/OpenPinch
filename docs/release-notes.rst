@@ -34,8 +34,8 @@ Breaking changes and new refusals
   load.
 - A machine shared by several periods is reported for the first period with a load
   where the call names none, and the warning says so. It returned ``None`` when the
-  first period listed had no load.
-
+  first period listed had no load, and an ORC 0 kW without a word. A call for every zone reports them all for the
+  first period in which the zone asked for has a load.
 - A call for many zones (``include_subzones=True``) or periods
   (``target.all_periods``) keeps the heat pump, refrigerator and ORC targets that
   it solved. One zone or period whose search failed ended the call and lost the

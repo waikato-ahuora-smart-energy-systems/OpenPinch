@@ -12,7 +12,7 @@ import warnings
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from ....analysis.orc.search import OrcTargetingError
@@ -98,6 +98,11 @@ class Batch:
         self._answers = answers
         self._answered = 0
         self._failures: list[ValueError] = []
+        self._before = replace(
+            answers,
+            failures=list(answers.failures),
+            no_machine=list(answers.no_machine),
+        )
 
     def attempt(self, service: Callable | None) -> Callable | None:
         """``service``, which leaves a zone it fails on without its target."""
@@ -124,6 +129,13 @@ class Batch:
             return zone
 
         return run
+
+    def withdraw(self) -> None:
+        """Take its answers back, for a call that is run again."""
+        before, answers = self._before, self._answers
+        answers.asked = before.asked
+        answers.failures[:] = before.failures
+        answers.no_machine[:] = before.no_machine
 
     @property
     def unanswered(self) -> frozenset[str]:
