@@ -99,6 +99,18 @@ def test_a_zone_that_fails_leaves_the_rows_of_the_others(refuse):
     assert rows["Site/Dryer"] == pytest.approx(_orc_rows(alone)["Site/Dryer"])
 
 
+def test_a_call_whose_own_zone_fails_keeps_the_rows_below_it(refuse):
+    # It ended in "Targeting did not produce target ...", without the reason.
+    problem = _site()
+    refuse("Site")
+
+    with pytest.warns(UserWarning, match="Site: The search was refused"):
+        target = problem.target.carnot_orc(include_subzones=True)
+
+    assert target is None
+    assert set(_orc_rows(problem)) == {"Site/Dryer", "Site/Kiln"}
+
+
 _PERIODS = {"PROBLEM_PERIOD_IDS": ["spring", "summer", "winter"]}
 
 

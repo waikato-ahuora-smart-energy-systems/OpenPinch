@@ -431,9 +431,10 @@ def execute_targeting(
     try:
         return zone.targets[target_id]
     except KeyError as exc:
-        if target_id == TargetType.II.value:
-            # A site with no heat in the period (a shutdown) has no Total
-            # Site target; reports count that period as zero.
+        # The warning gives the reason of a zone that failed while zones below
+        # it were answered. A site with no heat in the period (a shutdown) has
+        # no Total Site target; reports count that period as zero.
+        if zone.address in batch.unanswered or target_id == TargetType.II.value:
             return None
         raise RuntimeError(
             f"Targeting did not produce target {target_id!r} for zone {zone.name!r}."

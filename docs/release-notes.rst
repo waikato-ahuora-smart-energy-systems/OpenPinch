@@ -44,6 +44,8 @@ Breaking changes and new refusals
   ``period_id`` of ``HPRTargetingError`` and ``OrcTargetingError``. A period
   without an answer is not among the results of ``all_periods``, and the weighted
   average leaves it out and says so.
+  A call whose own zone failed while zones below it were answered returns ``None``:
+  their targets are in ``problem.results``.
 
 Changed results
 
