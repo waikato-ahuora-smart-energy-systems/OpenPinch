@@ -79,8 +79,15 @@ Changed results
   zone; on a process each is a unit operation of its own. The process gets a row
   for each, a stream's zone is then ``Site/A/O1`` for ``Site/A``, and so it is for
   the streams of a heat pump added to a process with unit operations. No packaged
-  case has such streams. ``zone=`` finds a zone of yours by its name before one
-  made this way, and a heat pump goes to your one process without ``zone=``.
+  case has such streams. The case's ``zone_tree`` marks a zone made this way with
+  ``made_for_streams``, and every case written, copied or derived from it keeps
+  the mark. ``zone=`` and a plot's ``zone_name`` find a zone of yours by its name
+  before one made this way. Below the top zone, a heat pump still goes to your
+  one process without ``zone=``.
+- A retrofit of a site below the top zone with streams of its own beside several
+  processes links them to these through heat recovery loops. They were left out:
+  a site with two processes stayed at 439,733 $/y and now reaches 211,357 $/y.
+  Beside one process they are matched directly, as before.
 - A stream label that fits several zones takes the one directly below the top
   zone, so ``S`` is ``R/S`` where there is also an ``R/T/S``. The Subzone
   Aggregate and Total Site rows of ``R/S`` and ``R`` left its stream out.

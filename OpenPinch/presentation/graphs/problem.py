@@ -3,12 +3,14 @@
 from collections.abc import Callable
 from html import escape
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, Dict, Literal, Optional, Union
 
 import pandas as pd
 
 from ...analysis.graphs.service import get_output_graph_data
 from ...domain.enums import GraphType
+from ...domain.zone import find_zones
 from .plotly import build_plotly_figure
 
 PathLike = Union[str, Path]
@@ -280,7 +282,11 @@ class PlotAccessor:
         Raises ``ValueError`` when ``name`` fits several zones.
         """
         zones = {
-            str(graph_set.get("zone_address")): graph_set.get("zone_name")
+            str(graph_set.get("zone_address")): SimpleNamespace(
+                address=str(graph_set.get("zone_address")),
+                name=graph_set.get("zone_name"),
+                made_for_streams=False,
+            )
             for graph_set in graph_sets.values()
         }
         root = getattr(self._problem, "_master_zone", None)
@@ -288,22 +294,15 @@ class PlotAccessor:
             stack = [root]
             while stack:
                 zone = stack.pop()
-                zones[zone.address] = zone.name
+                zones[zone.address] = zone
                 stack.extend(zone.subzones.values())
-        for fits in (
-            lambda address: address == name,
-            lambda address: "/" in address and address.split("/", 1)[1] == name,
-            lambda address: zones[address] == name,
-        ):
-            found = [address for address in zones if fits(address)]
-            if len(found) > 1:
-                raise ValueError(
-                    f"Zone name {name!r} fits several zones; use one of: "
-                    f"{', '.join(sorted(found))}."
-                )
-            if found:
-                return found
-        return []
+        found = [zone.address for zone in find_zones(list(zones.values()), name)]
+        if len(found) > 1:
+            raise ValueError(
+                f"Zone name {name!r} fits several zones; use one of: "
+                f"{', '.join(sorted(found))}."
+            )
+        return found
 
     def data(self) -> GraphData:
         """Return the serialized graph data for the solved problem.

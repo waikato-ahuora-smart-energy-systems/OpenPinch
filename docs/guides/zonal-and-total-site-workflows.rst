@@ -70,14 +70,25 @@ that one, so that every row of the zone counts it:
   all of them exchange heat, as before.
 - On the top zone, whatever its type, they are one process together.
 
-A name such as ``zone="S1"`` finds the zone your case gives it, not one made this
-way. Where your case gives a name twice, the call is refused and lists the
-addresses to choose from. A stream label that fits several zones, such as ``S``
-for ``R/S`` and ``R/T/S``, takes the zone directly below the top zone.
+A zone made this way has ``"made_for_streams": true`` in the ``zone_tree`` of
+``problem.to_problem_json()``, and a case copied, saved or derived from this one
+keeps it. A name such as ``zone="S1"``, or ``zone_name="S1"`` of a plot, finds
+the zone your case gives it, not one made this way. Where your case gives a name
+twice, the call is refused and lists the addresses to choose from. A stream label
+that fits several zones, such as ``S`` for ``R/S`` and ``R/T/S``, takes the zone
+directly below the top zone.
 
 The streams of a heat pump added with ``with_heat_pump_streams`` are read in the
-same way. To choose otherwise, place the streams in zones you name. In every row,
-hot less cold utility equals the zone's cold duty less its hot duty.
+same way. They go to the only process of a site, also where a site below the top
+zone has streams of its own. Beside streams on the top zone the call asks for
+``zone=``, since those are a process too.
+
+In a retrofit, the streams of a site below the top zone are matched directly with
+those of its one process. Beside two or more processes they count as one more, and
+heat recovery loops link them.
+
+To choose otherwise, place the streams in zones you name. In every row, hot less
+cold utility equals the zone's cold duty less its hot duty.
 
 Interpretation
 --------------

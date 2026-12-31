@@ -28,7 +28,7 @@ from ...domain.targets import (
     IndirectHeatPumpTarget,
     IndirectRefrigerationTarget,
 )
-from ...domain.zone import written_zones
+from ...domain.zone import find_zones, is_made_below_the_top
 from .._problem.input.utilities import _set_utilities_for_zone_and_subzones
 from .._problem.targeting.state import snapshot_problem
 
@@ -298,7 +298,8 @@ def _heat_pump_zone_address(problem, target, zone) -> str:
         if _within(address, scope) and z.type == ZoneType.P.value
     ]
     if zone is not None:
-        named = [address for address in below if zone in (address, zones[address].name)]
+        found = find_zones([zones[address] for address in below], zone)
+        named = [each.address for each in found]
         if not named:
             raise ValueError(
                 f"The heat pump target of {scope!r} covers no process zone "
@@ -307,10 +308,10 @@ def _heat_pump_zone_address(problem, target, zone) -> str:
                 + "."
             )
         below = named
-    # The case's one process takes them beside one made for a zone's streams.
-    written = written_zones([zones[address] for address in below])
-    if len(written) == 1:
-        return written[0].address
+    # The case's one process takes them beside one made for a lower zone's streams.
+    own = [address for address in below if not is_made_below_the_top(zones[address])]
+    if len(own) == 1:
+        return own[0]
     if len(below) != 1:
         raise ValueError(
             f"The heat pump target of {scope!r} covers {len(below)} process "

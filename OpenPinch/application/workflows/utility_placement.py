@@ -73,7 +73,7 @@ from ...domain.hpr import HPRResidualSnapshot
 from ...domain.problem_table import ProblemTable
 from ...domain.value import Value
 from ...domain.value_resolution import get_scalar_value
-from ...domain.zone import Zone, written_zones
+from ...domain.zone import Zone, find_zones
 from .._problem.input.construction import (
     _find_extreme_process_temperatures,
     _largest_dt_cont_multiplier,
@@ -180,25 +180,11 @@ def _resolve_placement_zone(problem: "PinchProblem", zone: str | Zone | None) ->
             message="zone must be a non-empty name, address, or Zone object.",
         )
     selector = zone.strip()
-    address_matches = tuple(
-        candidate for candidate in zones if candidate.address == selector
-    )
-    if not address_matches:
-        # An address under the root, as every other call takes one.
-        address_matches = tuple(
-            candidate
-            for candidate in zones
-            if candidate.address == f"{root.name}/{selector}"
-        )
-    if len(address_matches) == 1:
-        return address_matches[0]
-    name_matches = written_zones(
-        [candidate for candidate in zones if candidate.name == selector]
-    )
-    if len(name_matches) == 1:
-        return name_matches[0]
-    if len(name_matches) > 1:
-        addresses = ", ".join(candidate.address for candidate in name_matches)
+    matches = find_zones(zones, selector)
+    if len(matches) == 1:
+        return matches[0]
+    if len(matches) > 1:
+        addresses = ", ".join(candidate.address for candidate in matches)
         raise PlacementContextError(
             code="ambiguous_zone",
             message=f"Zone name '{selector}' is ambiguous; use one of: {addresses}.",

@@ -9,7 +9,6 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
-    PrivateAttr,
     ValidationInfo,
     field_validator,
     model_validator,
@@ -348,8 +347,8 @@ class ZoneTreeSchema(BaseModel):
     dt_cont_multiplier: Optional[float] = None
     children: Optional[List["ZoneTreeSchema"]] = None
 
-    # Preparation made it for the streams of the zone above; the case has none.
-    _made_for_streams: bool = PrivateAttr(default=False)
+    # Preparation made it for the streams of the zone above, and writes it so.
+    made_for_streams: bool = Field(default=False, exclude_if=lambda made: not made)
 
     model_config = ConfigDict(extra="forbid")
 

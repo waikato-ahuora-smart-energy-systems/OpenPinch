@@ -22,7 +22,7 @@ from ....domain.targets import (
     target_classification,
 )
 from ....domain.value import Value
-from ....domain.zone import Zone, written_zones
+from ....domain.zone import Zone, find_zones
 from ..output.result_extraction import extract_results
 from .batch import Batch, answers_of_one_call
 from .dispatch import run_targeting_for_zone_and_subzones
@@ -50,18 +50,7 @@ def resolve_target_zone(
     if not isinstance(application_zone, str) or not application_zone.strip():
         raise ValueError("Target zone must be a non-empty local address.")
     selector = application_zone.strip()
-    zones = list(walk_zone_tree(selected_master_zone))
-    # A full address, then an address under the root, then a name: so a
-    # process holding a zone of its own name is found by that name.
-    for wanted in (
-        lambda zone: zone.address == selector,
-        lambda zone: zone.address == f"{selected_master_zone.name}/{selector}",
-        lambda zone: zone.name == selector,
-    ):
-        matches = [zone for zone in zones if wanted(zone)]
-        if matches:
-            break
-    matches = written_zones(matches)
+    matches = find_zones(list(walk_zone_tree(selected_master_zone)), selector)
     if len(matches) > 1:
         addresses = ", ".join(zone.address for zone in matches)
         raise ValueError(

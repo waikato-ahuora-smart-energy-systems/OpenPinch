@@ -22,6 +22,35 @@ def written_zones(zones: Sequence[Zone]) -> list[Zone]:
     return [zone for zone in zones if not zone.made_for_streams] or list(zones)
 
 
+def find_zones(zones: Sequence[Zone], selector: str) -> list[Zone]:
+    """The zones of a case that ``selector`` fits: by address, else by address
+    under the top zone, else by name.
+
+    So a process that holds a zone of its own name is found by that name, and
+    one that the case writes before one made for the streams of a zone. The
+    result holds more than one where the case gives a name twice.
+    """
+    for fits in (
+        lambda zone: zone.address == selector,
+        lambda zone: zone.address.partition("/")[2] == selector,
+        lambda zone: zone.name == selector,
+    ):
+        found = [zone for zone in zones if fits(zone)]
+        if found:
+            return written_zones(found)
+    return []
+
+
+def is_made_below_the_top(zone: Zone) -> bool:
+    """Whether ``zone`` was made for the streams of a zone below the top one.
+
+    Those streams are in no process of the case. On the top zone they are one,
+    as in a case without a zone tree.
+    """
+    parent = zone.parent_zone
+    return zone.made_for_streams and parent is not None and bool(parent.parent_zone)
+
+
 class Zone:
     """Hierarchical analysis boundary containing streams, utilities, and targets.
 
