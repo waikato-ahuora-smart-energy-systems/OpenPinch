@@ -32,6 +32,9 @@ Breaking changes and new refusals
   ``screen_heat_pump`` give the status ``no machine`` with the reason, and a
   retrofit says so where it leaves out its heat pump because its heaters have no
   load.
+- Cogeneration on a heat pump's or refrigerator's target that finds no steam for a
+  turbine says so in ``turbine_diagnostics``, since ``no_machine_reason`` speaks of
+  the heat pump there.
 - A machine shared by several periods is reported for the first period with a load
   where the call names none, and the warning says so. It returned ``None`` when the
   first period listed had no load, and an ORC 0 kW without a word. A call for every zone reports them all for the

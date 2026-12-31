@@ -350,6 +350,25 @@ def test_reports_say_why_a_target_has_no_machine(tmp_path) -> None:
     problem.export_excel(tmp_path)
 
 
+def test_a_heat_pump_whose_steam_drives_no_turbine_is_still_a_machine(
+    monkeypatch,
+) -> None:
+    # The turbine's reason marked the heat pump as absent (Codex on #880).
+    give_heat_pump_design(monkeypatch, (0.1, 0.1, 0.8))
+    problem = _washing({"run": 500.0}, shared=False)
+    heat_pump = problem.target.carnot_heat_pump(condensers=1, evaporators=1)
+
+    with pytest.warns(UserWarning, match="has no turbine work: 'Steam' needs steam"):
+        target = problem.target.cogeneration(
+            base_target=heat_pump, options={"POWER_TURB_P_IN": 2.0}
+        )
+
+    assert target.no_machine_reason is None
+    assert "has no turbine work" in target.turbine_diagnostics[0]
+    added = problem.with_heat_pump_streams(target).to_problem_json()["streams"]
+    assert len(added) > len(problem.to_problem_json()["streams"])
+
+
 @pytest.mark.parametrize("shared", [True, False])
 def test_a_year_without_a_machine_says_why_for_each_period(shared) -> None:
     problem = _washing({"night": 0.0, "off": 0.0}, shared=shared)
