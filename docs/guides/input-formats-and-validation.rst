@@ -107,12 +107,18 @@ own name and common spellings; case, spaces and underscores are ignored:
   streams only, used for the heat flow when it is not given), ``dt_cont``
   (``ΔTcont``), ``htc`` and
   ``price`` (utilities only). A utility's ``heat_flow`` is not read, and a warning
-  says so: give ``maximum_heat_flow`` to limit it. A utility given no price is priced at
+  says so: give ``maximum_heat_flow`` (``Maximum duty``) to limit it. A utility
+  given no price is priced at
   ``COSTING_UTILITY_PRICE`` (100 $/MWh by default), with one warning that
   names it and that price. A case given no utilities at all gets a default
   hot utility ``HU`` and cold utility ``CU`` at that same price, and this
   does not warn: give the utilities and their prices whenever the costs
-  matter.
+  matter. Its utility table then holds the column names alone;
+- ``h_supply`` (``Supply enthalpy``) and ``h_target`` (``Target enthalpy``), which a
+  condenser or a boiler at one temperature needs (see `Canonical Input Fields`_),
+  ``p_supply`` (``Supply pressure``), ``p_target`` (``Target pressure``),
+  ``fluid_name`` (``Fluid``), ``fluid_phase`` and ``active``
+  (``TRUE`` or ``FALSE``; a blank cell is ``TRUE``).
 
 A column's unit comes from the units row or, where that is blank, from brackets
 in its header: ``Duty (MW)``. When both are given they must agree. A text in
@@ -126,8 +132,30 @@ angle or a ratio in a unit, as in ``kW*deg/K``, is an error in the units row.
 CSV cells are split by commas; a file split by semicolons or tabs is an error. A
 blank zone cell repeats the zone of the row above.
 
+A case with several periods has a column for each, with the name of the period in
+brackets after the field. Any field with a unit may have them, and a field that is
+the same in every period keeps one column. This is a ``streams.csv`` with two
+periods, in which C needs 1,500 kW and then 1,800:
+
+.. code-block:: text
+
+   Zone,Name,Supply temperature,Target temperature,Duty [normal],Duty [high]
+   ,,degC,degC,kW,kW
+   Plant,H,200,100,1000,1000
+   Plant,C,50,150,1500,1800
+
+A workbook lists the periods in its ``Options`` sheet,
+``PROBLEM_PERIOD_IDS`` = ``['normal', 'high']``; a text in brackets that is not
+listed there is read as a unit. CSV files have no options, so there the columns
+name the periods, in their order: two or more columns of one field whose brackets
+hold no unit. A unit may stand beside the period, ``Duty (MW) [high]``, and is the
+same in every period. Every period needs its column, and a value in one period is
+given in all; only a utility's ``maximum_heat_flow`` may be blank in some, where
+there is then no limit. Whatever the source, a case that names several periods
+while no stream, utility or load differs between them loads with a warning.
+
 A column with an unrecognised header is ignored with a warning, and two
-columns for the same field are an error. A header row with no recognised name
+columns for the same field and period are an error. A header row with no recognised name
 falls back to the fixed order ``zone, name, t_supply, t_target, heat_flow,
 dt_cont, htc`` for streams and ``name, type, t_supply, t_target, dt_cont,
 price, htc, heat_flow`` for utilities, with a warning. Blank rows and rows of

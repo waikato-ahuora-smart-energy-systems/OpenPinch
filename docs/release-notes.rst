@@ -25,6 +25,11 @@ Breaking changes and new refusals
   own, ``PROBLEM_PERIOD_WEIGHTS`` or equal periods without it. They were dropped
   without a word. A case that holds others loaded before: take them out, and give the
   weights once, in the options.
+- The columns that a workbook or a CSV file had for enthalpies, pressures, the
+  fluid, ``active`` and a utility's ``maximum_heat_flow`` are read. They were
+  ignored with a warning, so a table that has them can give other results, or be
+  refused for a value that is no number: a limit now limits, and a stream that is
+  not ``active`` is left out.
 - A utility's ``heat_flow`` changes nothing, and the case now says so as it loads:
   ``maximum_heat_flow`` is what limits a utility. Old exported workbooks may hold one,
   so they still load.
@@ -378,6 +383,14 @@ Changed results
   processes at the options of the call. They were priced at the case's own, so
   with ``COSTING_ANNUAL_OP_TIME`` of 4,000 h in the call one of them cost
   770,754 $/y for 393,574, and could lose to a dearer network.
+- A workbook or a pair of CSV files holds what a JSON case does: the enthalpies of a
+  condenser or a boiler at one temperature, pressures, the fluid, ``active``, the
+  ``maximum_heat_flow`` of a utility, several periods (the columns
+  ``Duty [normal]`` and ``Duty [high]``) and a case without utilities, whose table
+  holds its column names alone. The Excel template has the columns. Such a condenser
+  was refused, and so were two columns of one field.
+- A case that names several periods while no stream, utility or load differs between
+  them says so as it loads, and how to give a value in each.
 
 Utility placement
 ~~~~~~~~~~~~~~~~~

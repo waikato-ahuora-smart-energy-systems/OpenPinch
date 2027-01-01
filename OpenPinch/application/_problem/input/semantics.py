@@ -98,6 +98,22 @@ def semantic_issues(
             )
         )
 
+    if len(period_ids or ()) > 1 and not _periods_differ(problem_inputs, options):
+        first, second, *_ = period_ids
+        issues.append(
+            ValidationIssue(
+                severity="warning",
+                path="options.PROBLEM_PERIOD_IDS",
+                message=(
+                    f"Names the periods {', '.join(period_ids)}, but no stream, "
+                    "utility or load differs between them, so each has the same "
+                    "answer. Give a value in each period: as {'values': [1500, 1800], "
+                    "'unit': 'kW'}, or in a table as the columns "
+                    f"'Duty [{first}]' and 'Duty [{second}]'."
+                ),
+            )
+        )
+
     # Repeated names are common in published data (one stream given in
     # segments) and are renamed either way, so they are reported only in
     # debug mode.
@@ -1554,6 +1570,27 @@ def _build_issue(
         field=field,
         record_label=record_label,
     )
+
+
+def _periods_differ(problem_inputs: TargetInput, options: dict[str, Any]) -> bool:
+    """Whether an input has one value in a period and another in the next."""
+
+    def differs(data: Any) -> bool:
+        if isinstance(data, list):
+            return any(map(differs, data))
+        if not isinstance(data, dict):
+            return False
+        values = data.get("values")
+        # A limit may be given for some of the periods.
+        if isinstance(values, list):
+            return bool(data.get("period_ids")) or len(set(map(str, values))) > 1
+        return any(map(differs, data.values()))
+
+    inputs = problem_inputs.model_dump(
+        include={"streams", "utilities", "plant_profile_data", "process_components"}
+    )
+    loads = options.get("HPR_LOAD_PERIOD_VALUES") or {}
+    return len(set(loads.values())) > 1 or differs(inputs)
 
 
 def _problem_period_ids(options: dict[str, Any]) -> tuple[str, ...] | None:

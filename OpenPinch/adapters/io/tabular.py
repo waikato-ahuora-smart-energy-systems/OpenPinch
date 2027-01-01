@@ -6,6 +6,7 @@ import math
 import re
 import unicodedata
 import warnings
+from collections.abc import Sequence
 from typing import Any, Optional
 
 import numpy as np
@@ -70,8 +71,21 @@ def get_column_names_and_units(df_full, sheet_name, row_units=1):
 # Header spellings accepted for each column, compared after lower-casing,
 # reading a Greek delta as "d", dropping any bracketed unit and removing
 # everything but letters and digits.
+_OPTIONAL_TEXT = ("fluid_name", "fluid_phase", "active")
+# The columns without a unit.
+TEXT_COLUMNS = ("zone", "name", "type", *_OPTIONAL_TEXT)
+_STATES = {
+    "p_supply": ("ps", "supply pressure", "pin"),
+    "p_target": ("pt", "target pressure", "pout"),
+    "h_supply": ("hs", "supply enthalpy", "hin"),
+    "h_target": ("ht", "target enthalpy", "hout"),
+    "fluid_name": ("fluid",),
+    "fluid_phase": (),
+    "active": (),
+}
 _HEADER_ALIASES = {
     "Stream Data": {
+        **_STATES,
         "zone": ("process zone", "zone name", "subsystem"),
         "name": ("stream", "stream name"),
         "t_supply": ("ts", "tsupply", "supply temperature", "tin"),
@@ -82,6 +96,7 @@ _HEADER_ALIASES = {
         "htc": ("heat transfer coefficient",),
     },
     "Utility Data": {
+        **_STATES,
         "name": ("utility", "utility name"),
         "type": ("utility type",),
         "t_supply": ("ts", "tsupply", "supply temperature", "tin"),
@@ -90,6 +105,7 @@ _HEADER_ALIASES = {
         "price": ("cost", "unit price"),
         "htc": ("heat transfer coefficient",),
         "heat_flow": ("dh", "heat load", "duty", "q"),
+        "maximum_heat_flow": ("max heat flow", "maximum duty", "max duty"),
         "emission_factor": ("emission factor", "co2 factor", "carbon intensity"),
     },
 }
@@ -304,8 +320,8 @@ def _same_unit(field: str, first: str, second: str) -> bool:
     )
 
 
-def _map_header_row(header: list, sheet_name: str) -> Optional[list]:
-    """Return the field name for each column, or None when no header is known."""
+def _header_fields(header: list, sheet_name: str) -> tuple[list, list]:
+    """The text of each header cell and the field that it names, or None."""
     aliases = {
         _header_key(alias): field
         for field, names in _HEADER_ALIASES[sheet_name].items()
@@ -315,15 +331,83 @@ def _map_header_row(header: list, sheet_name: str) -> Optional[list]:
         cell.strip() if isinstance(cell, str) and cell.strip() else None
         for cell in header
     ]
-    fields = [aliases.get(_header_key(label)) if label else None for label in labels]
+    return labels, [
+        aliases.get(_header_key(label)) if label else None for label in labels
+    ]
+
+
+def periods_in_headers(header: list, sheet_name: str) -> list[str]:
+    """The periods that a table without options names: several columns of one
+    field, each with one text in brackets that holds no word of a unit."""
+    texts: dict[str, list[list[str]]] = {}
+    for label, field in zip(*_header_fields(header, sheet_name)):
+        if field in INPUT_UNIT_RULES:
+            texts.setdefault(field, []).append(
+                [
+                    text
+                    for text in _split_header(label)[1]
+                    if not _SYMBOL.fullmatch(text)
+                    and not any(map(_unit_word, re.findall(r"[A-Za-z]+|\$", text)))
+                ]
+            )
+    periods: dict[str, None] = {}
+    for columns in texts.values():
+        names = [text for column in columns for text in column]
+        if 1 < len(columns) == len(set(names)) and all(map(len, columns)):
+            periods |= dict.fromkeys(names)
+    return list(periods)
+
+
+def _column_periods(
+    header: list, sheet_name: str, period_ids: Sequence[str]
+) -> tuple[list, list]:
+    """The header without the period in its brackets, and the period of each
+    column, or None. Every period of a field has its column."""
+    labels, fields = _header_fields(header, sheet_name)
+    periods: list[Optional[str]] = [None] * len(header)
+    for index, field in enumerate(fields):
+        if field in INPUT_UNIT_RULES:
+            named = _split_header(labels[index])[1]
+            periods[index] = next((text for text in named if text in period_ids), None)
+    for field in dict.fromkeys(f for f, period in zip(fields, periods) if period):
+        given = [period for f, period in zip(fields, periods) if f == field]
+        missing = [period for period in period_ids if period not in given]
+        if missing:
+            raise ValueError(
+                f"{sheet_name} gives {field!r} for the period(s) "
+                f"{', '.join(filter(None, given))}, and not for "
+                f"{', '.join(missing)}. Give a column for each."
+            )
+
+    def without(label, period):
+        return _BRACKETED.sub(
+            lambda found: "" if found[0][1:-1].strip() == period else found[0], label
+        )
+
+    return [
+        without(label, period) if period else label
+        for label, period in zip(header, periods)
+    ], periods
+
+
+def _map_header_row(
+    header: list, sheet_name: str, periods: Optional[list] = None
+) -> Optional[list]:
+    """Return the field name for each column, or None when no header is known.
+    The columns of one field are for different ``periods``."""
+    labels, fields = _header_fields(header, sheet_name)
     if not any(fields):
         return None
+    periods = periods or [None] * len(fields)
     for field in set(filter(None, fields)):
         columns = [label for label, f in zip(labels, fields) if f == field]
-        if len(columns) > 1:
+        named = [period for f, period in zip(fields, periods) if f == field]
+        if None in named and len(columns) > 1 or len(set(named)) < len(named):
             raise ValueError(
                 f"{sheet_name} has more than one column for {field!r}: "
                 f"{', '.join(repr(column) for column in columns)}."
+                + " List the periods they are for as PROBLEM_PERIOD_IDS in the options."
+                * bool(periods_in_headers(header, sheet_name))
             )
     unknown = [label for label, f in zip(labels, fields) if label and not f]
     if unknown:
@@ -338,23 +422,50 @@ def _map_header_row(header: list, sheet_name: str) -> Optional[list]:
     return fields
 
 
+def table_with_its_rows(
+    df_full: pd.DataFrame,
+    sheet_name: str,
+    row_units: int,
+    row_data: int,
+    *,
+    called: str,
+) -> pd.DataFrame:
+    """The table with at least its names, units and one data row, or refused as
+    the one ``called`` so. A utility table may hold its names alone, as a JSON
+    case may give no utility."""
+    least = max(row_units, row_data) + 1
+    if sheet_name == "Utility Data":
+        least -= 1
+        df_full = df_full.reindex(range(max(len(df_full.index), least)))
+    if len(df_full.index) < least:
+        raise ValueError(
+            f"{called} must include at least {least} rows "
+            "(names, units, and data rows)."
+        )
+    return df_full
+
+
 def problem_frame_from_sheet(
     df_full: pd.DataFrame,
     sheet_name: str,
     row_units: int,
     row_data: int,
+    period_ids: Sequence[str] = (),
 ) -> tuple[pd.DataFrame, dict]:
     """Select a stream or utility table's columns and their units.
 
     Columns are matched by the header text in the first row. A header with no
-    recognised column name falls back to the fixed column order.
+    recognised column name falls back to the fixed column order. A column with
+    one of ``period_ids`` in brackets holds its field in that period, and is
+    named ``field [period]``, in the order of the periods.
     """
     col_names, _ = get_column_names_and_units(df_full, sheet_name, row_units)
     raw_units = [
         unit.replace("°", "deg") if isinstance(unit, str) else None
         for unit in df_full.iloc[row_units].tolist()
     ]
-    fields = _map_header_row(df_full.iloc[0].tolist(), sheet_name)
+    header, periods = _column_periods(df_full.iloc[0].tolist(), sheet_name, period_ids)
+    fields = _map_header_row(header, sheet_name, periods)
     if fields is None:
         warnings.warn(
             f"{sheet_name} header row has no recognised column names; columns "
@@ -365,12 +476,16 @@ def problem_frame_from_sheet(
         count = min(len(df_full.columns), len(col_names))
         fields = col_names[:count] + [None] * (len(df_full.columns) - count)
     positions = [index for index, field in enumerate(fields) if field]
+    positions.sort(key=lambda i: period_ids.index(periods[i]) if periods[i] else -1)
+    names = [
+        f"{field} [{period}]" if period else field
+        for field, period in zip(fields, periods)
+    ]
     _refuse_data_as_units(df_full.iloc[row_units].tolist(), fields, sheet_name)
     df_data = df_full.iloc[row_data:, positions].copy()
-    df_data.columns = [fields[index] for index in positions]
-    header = df_full.iloc[0].tolist()
+    df_data.columns = [names[index] for index in positions]
     units_map = {
-        fields[index]: _column_unit(
+        names[index]: _column_unit(
             fields[index], raw_units[index], header[index], sheet_name
         )
         for index in positions
@@ -455,7 +570,55 @@ def problem_records_from_frame(df_data: pd.DataFrame, units_map: dict) -> list:
             for record, value in zip(records, column_values):
                 record[column_name] = value if not pd.isna(value) else None
 
+    _join_periods(records, list(clean_df.columns), units_map)
+    for record in records:
+        for column_name in _OPTIONAL_TEXT:
+            if _is_blank_cell(record.get(column_name)):
+                record.pop(column_name, None)
     return records
+
+
+def _join_periods(records: list[dict], columns: list[str], units_map: dict) -> None:
+    """Write the ``field [period]`` columns of each record as one field with a
+    value in each period."""
+    fields: dict[str, list[str]] = {}
+    for name in columns:
+        if " [" in name:
+            fields.setdefault(name.split(" [")[0], []).append(name)
+    for field, names in fields.items():
+        units = [(units_map.get(name) or "").strip() or None for name in names]
+        units = list(dict.fromkeys(units))
+        if len(units) > 1:
+            raise ValueError(
+                f"Give {field!r} in one unit in every period, not in "
+                f"{' and '.join(map(str, units))}."
+            )
+        for row, record in enumerate(records, start=1):
+            values = [record.pop(name) for name in names]
+            if units[0]:
+                values = [value["value"] for value in values]
+            blank = [name for name, v in zip(names, values) if _is_blank_cell(v)]
+            if len(blank) == len(names):
+                record[field] = None
+            elif blank and field == "maximum_heat_flow":
+                # There is no limit in the periods that it does not name.
+                limits = {
+                    name.split(" [", 1)[1][:-1]: value
+                    for name, value in zip(names, values)
+                    if name not in blank
+                }
+                record[field] = {
+                    "values": list(limits.values()),
+                    "unit": units[0],
+                    "period_ids": list(limits),
+                }
+            elif blank:
+                raise ValueError(
+                    f"Column {blank[0]!r} is blank at data row {row}, which has a "
+                    "value in another period. Give one in each, or in none."
+                )
+            else:
+                record[field] = {"values": values, "unit": units[0]}
 
 
 def _is_blank_cell(value: Any) -> bool:

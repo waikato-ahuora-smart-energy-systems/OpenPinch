@@ -718,6 +718,27 @@ def test_excel_input_template_lists_current_option_names():
     assert sorted(names) == sorted(USER_CONFIG_FIELD_SPECS)
 
 
+@pytest.mark.parametrize(
+    ("sheet", "left_out"),
+    [
+        # Each has another column for it, or none that is read.
+        ("Stream Data", {"heat_capacity_flowrate"}),
+        ("Utility Data", {"heat_flow"}),
+    ],
+)
+def test_excel_input_template_has_a_column_for_every_field(sheet, left_out):
+    template = (
+        Path(__file__).resolve().parents[2]
+        / "Excel_Version"
+        / "Data_input_template.xlsx"
+    )
+    header = pd.read_excel(template, sheet_name=sheet, header=None).iloc[0].tolist()
+
+    columns = _tabular._map_header_row(header, sheet)
+
+    assert set(columns) == set(_tabular._HEADER_ALIASES[sheet]) - left_out
+
+
 def test_excel_input_template_default_column_matches_the_code_defaults():
     """Review G-APP-5: the Options sheet's Default column showed 0 for
     HENS_MIN_EXCHANGER_APPROACH_SHARE (0.25) and ['Water'] for HPR_MVR_FLUIDS,

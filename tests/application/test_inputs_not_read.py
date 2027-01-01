@@ -67,3 +67,32 @@ def test_weights_beside_a_value_are_those_of_the_periods(declared, weights, take
         else pytest.raises(ValueError, match="'H1'.*heat_flow.*PROBLEM_PERIOD_WEIGHTS")
     ):
         _case({"heat_flow": duty}, **options)
+
+
+@pytest.mark.parametrize(
+    ("case", "warned"),
+    [
+        ({}, True),
+        ({"stream": {"heat_flow": {"values": [1000.0, 1000.0], "unit": "kW"}}}, True),
+        ({"stream": {"heat_flow": {"values": [1000.0, 800.0], "unit": "kW"}}}, False),
+        ({"utility": {"price": {"values": [10.0, 30.0], "unit": "$/MWh"}}}, False),
+        (
+            {
+                "HPR_LOAD_MODE": "period_values",
+                "HPR_LOAD_PERIOD_VALUES": {"day": 0.5, "night": 0.2},
+            },
+            False,
+        ),
+        ({"PROBLEM_PERIOD_IDS": ["day"]}, False),
+    ],
+)
+def test_periods_that_do_not_differ_are_reported(case, warned):
+    """Each gives the answer of one period: their values were left out."""
+    expected = (
+        pytest.warns(UserWarning, match="day, night.*differs.*'values'.*Duty \\[day\\]")
+        if warned
+        else nullcontext()
+    )
+
+    with expected:
+        _case(**{"PROBLEM_PERIOD_IDS": ["day", "night"]} | case)
