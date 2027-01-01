@@ -55,6 +55,7 @@ from ....contracts.units import standardise_input_value
 from ....domain.configuration_fields import (
     CONFIG_FIELD_SPECS,
     USER_CONFIG_FIELD_SPECS,
+    refuse_a_fraction_beside,
 )
 from ....domain.enums import (
     HeatPumpAndRefrigerationCycle,
@@ -1023,15 +1024,16 @@ class TargetAccessor:
                 standardise_input_value(duty, field_name="heat_flow", config=config)
             )
 
-        configuration.update(
-            _load_options(
-                load_fraction=load_fraction,
-                load_duty=None if load_duty is None else in_kilowatts(load_duty),
-                period_loads=None
-                if period_loads is None
-                else {key: in_kilowatts(duty) for key, duty in period_loads.items()},
-            )
+        named = _load_options(
+            load_fraction=load_fraction,
+            load_duty=None if load_duty is None else in_kilowatts(load_duty),
+            period_loads=None
+            if period_loads is None
+            else {key: in_kilowatts(duty) for key, duty in period_loads.items()},
         )
+        if named:
+            refuse_a_fraction_beside(named["HPR_LOAD_MODE"], options or {})
+        configuration.update(named)
         for key, value in (
             ("HPR_N_COND", condensers),
             ("HPR_N_EVAP", evaporators),

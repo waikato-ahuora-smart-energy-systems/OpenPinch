@@ -14,6 +14,7 @@ from ...domain.configuration_fields import (
     REMOVED_OPTIONS,
     STEAM_PRICE_OPTION_KEYS,
     USER_CONFIG_FIELD_SPECS,
+    UTILITY_OPTION_KEYS,
     validate_internal_configuration_options,
 )
 from ...domain.enums import TurbineModel
@@ -27,22 +28,18 @@ class _MissingArgument:
 MISSING = _MissingArgument()
 
 # Options consumed while the zone tree and its streams are built: input units,
-# problem structure, and the defaults filled into streams and utilities. The
-# carbon price also ranks the cold utility that rejects to ambient, and the
-# factors heat is accounted at, when the utilities are prepared, as the turbine
-# switch prices their steam.
+# problem structure, the defaults filled into streams and utilities, the
+# efficiencies its process components are solved with, and the switch that
+# prices steam at the power it makes.
 LOAD_TIME_OPTION_KEYS = frozenset(
     name
     for name, spec in CONFIG_FIELD_SPECS.items()
-    if spec.group in {"problem", "input_units"}
+    if spec.group in {"problem", "input_units", "process_mvr"}
 ) | {
+    "POWER_TURBINE_WORK_ENABLED",
     "THERMAL_DT_CONT",
     "THERMAL_DT_PHASE_CHANGE",
     "THERMAL_HTC",
-    "COSTING_UTILITY_PRICE",
-    "COSTING_UTILITY_EMISSION_FACTOR",
-    "COSTING_CARBON_PRICE",
-    "POWER_TURBINE_WORK_ENABLED",
 }
 
 
@@ -149,57 +146,91 @@ def _zones(root) -> list:
 def stored_zone_settings(root) -> dict[str, tuple]:
     """What ``temporary_zone_configuration`` changes on each zone of ``root``,
     by address, for ``restore_zone_settings``."""
-    return {zone.address: (zone.config, zone.hot_utilities) for zone in _zones(root)}
+    return {
+        zone.address: (zone.config, zone.hot_utilities, zone.cold_utilities)
+        for zone in _zones(root)
+    }
 
 
 def restore_zone_settings(root, stored: Mapping[str, tuple]) -> None:
     """Put ``stored`` settings on the zones of ``root``: a call can leave a
     new tree, which holds the settings that it ran with."""
     for zone in _zones(root):
-        zone.config, zone.hot_utilities = stored[zone.address]
+        zone.config, zone.hot_utilities, zone.cold_utilities = stored[zone.address]
+
+
+def _utilities_for(root, overrides: Mapping[str, Any]):
+    """The utilities of ``root`` prepared for ``overrides`` too, as a case that
+    stores them has them, or ``None`` where none of them changes any."""
+    stored = root.config
+    keys = UTILITY_OPTION_KEYS
+    if stored.power.turbine_work_enabled:
+        keys |= STEAM_PRICE_OPTION_KEYS
+    changed = {
+        key: value
+        for key, value in overrides.items()
+        if key in keys and value != stored._values[key]
+    }
+    # Steam is priced with the case's turbine model: not with the one that a
+    # cogeneration call names, nor with the efficiency given to that one.
+    if overrides.get("POWER_TURB_MODEL") == TurbineModel.ISENTROPIC.value:
+        changed.pop("POWER_MIN_EFF", None)
+    if not changed or root.utility_inputs is None:
+        return None
+    config = deepcopy(stored)
+    config.update_values(**changed)
+    return root.utility_inputs.prepare(config)
 
 
 @contextmanager
 def temporary_zone_configuration(root, overrides: Mapping[str, Any] | None):
     """Apply validated numerical overrides to one zone tree for one invocation.
 
-    In a case with a turbine (``POWER_TURBINE_WORK_ENABLED``) an override that
-    the price of steam reads prices the zones' steam again, on copies."""
-    from .input.utilities import steam_priced_again
-
-    validated = validate_internal_configuration_options(dict(overrides or {}))
+    An override that the case's utilities are prepared with has them prepared
+    again for the call, from what the case gives; the zones' own are put back
+    afterwards."""
+    validated = validate_internal_configuration_options(
+        dict(overrides or {}), stored=root.config._values
+    )
     load_time = sorted(key for key in validated if key in LOAD_TIME_OPTION_KEYS)
     if load_time:
         raise ValueError(
-            f"{', '.join(load_time)} fill in input defaults when the problem is "
-            "loaded, so a per-call override cannot change them. Use "
-            "update_options(...) or a workspace scenario instead."
+            f"{', '.join(load_time)}: applied when the problem is loaded, its "
+            "input defaults filled in and its components solved, so a per-call "
+            "override cannot change it. Use update_options(...) or a workspace "
+            "scenario instead."
         )
     if not validated:
         yield
         return
 
     zones = _zones(root)
-    # Steam is priced with the case's turbine model: not with the one that a
-    # cogeneration call names, nor with the efficiency given to that one.
-    steam = {k: v for k, v in validated.items() if k in STEAM_PRICE_OPTION_KEYS}
-    if validated.get("POWER_TURB_MODEL") == TurbineModel.ISENTROPIC.value:
-        steam.pop("POWER_MIN_EFF", None)
-    original = [(zone.config, zone.hot_utilities) for zone in zones]
+    utilities = _utilities_for(root, validated)
+    original = [
+        (zone.config, zone.hot_utilities, zone.cold_utilities) for zone in zones
+    ]
     try:
         for zone in zones:
-            if steam and zone.config.power.turbine_work_enabled:
-                priced_for = deepcopy(zone.config)
-                priced_for.update_values(**steam)
-                zone.hot_utilities = steam_priced_again(zone.hot_utilities, priced_for)
+            if utilities is not None:
+                zone.hot_utilities = utilities.get_hot_utility_streams().copy(deep=True)
+                zone.cold_utilities = utilities.get_cold_utility_streams().copy(
+                    deep=True
+                )
+                for side in (zone.hot_utilities, zone.cold_utilities):
+                    side.set_common_stream_attribute(
+                        "delta_t_contribution_multiplier", zone.dt_cont_multiplier
+                    )
             effective = deepcopy(zone.config)
             effective.update_values(**deepcopy(validated))
             zone.config = effective
         yield
     finally:
-        for zone, (config, hot_utilities) in zip(zones, original, strict=True):
+        for zone, (config, hot_utilities, cold_utilities) in zip(
+            zones, original, strict=True
+        ):
             zone.config = config
             zone.hot_utilities = hot_utilities
+            zone.cold_utilities = cold_utilities
 
 
 __all__ = [

@@ -4,10 +4,11 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
-from pint.errors import DimensionalityError
+from pint.errors import DimensionalityError, PintError
 
 from ..domain.configuration_fields import CONFIG_FIELD_SPECS
 from ..domain.value import Value, ureg
@@ -232,6 +233,7 @@ __all__ = [
     "INPUT_UNIT_RULES",
     "OUTPUT_UNIT_RULES",
     "coerce_output_value",
+    "drops_a_word",
     "standardise_input_value",
     "without_period_ids",
 ]
@@ -409,7 +411,23 @@ def standardise_input_value(
         source_value,
         user_unit=rule.canonical_unit if user_unit is None else user_unit,
     )
+    if drops_a_word(resolved.unit):
+        raise ValueError(
+            f"The unit {source_unit_text or user_unit!r} holds an angle or a ratio."
+        )
     return resolved.to(rule.canonical_unit)
+
+
+@lru_cache(maxsize=1024)
+def drops_a_word(unit: str) -> bool:
+    """Whether Pint reads a word of ``unit`` as an angle or a ratio, which it
+    drops from a unit: "deg" is pi/180."""
+    try:
+        text = Value(1.0, unit=unit).unit.replace("$", "USD")
+        words = ureg.parse_units(text)._units
+    except (PintError, ValueError):
+        return False
+    return any(ureg.Unit(word).dimensionless for word in words)
 
 
 def filled_input_value(value: float, *, field_name: str) -> dict[str, Any]:

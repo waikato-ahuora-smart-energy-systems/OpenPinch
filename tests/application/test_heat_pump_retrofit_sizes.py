@@ -16,6 +16,7 @@ from OpenPinch.analysis.heat_exchanger_networks.retrofit.search import (
     RetrofitSettings,
 )
 from OpenPinch.application.workflows import heat_pump_retrofit
+from OpenPinch.domain.configuration import Configuration
 from tests.application.heat_pump_stream_cases import step_of_no_size
 
 
@@ -33,7 +34,7 @@ def test_each_size_is_searched_and_one_that_fails_is_left_out(monkeypatch):
         return f"search at {size}"
 
     case = SimpleNamespace(
-        _build_execution_master_zone=lambda: object(),
+        _build_execution_master_zone=lambda: SimpleNamespace(config=Configuration()),
         to_problem_json=lambda: {"streams": []},
     )
     monkeypatch.setattr(heat_pump_retrofit, "run_retrofit_search", search)

@@ -22,6 +22,7 @@ from ....domain.configuration_fields import (
     input_unit_options_to_map,
 )
 from ....domain.enums import StreamType
+from ....domain.fluids import validate_coolprop_fluid_name
 from ....domain.value import Value
 
 ValidationContext = dict[str, list[dict[str, Any]]]
@@ -74,8 +75,13 @@ def semantic_issues(
     problem_inputs: TargetInput,
     *,
     context: ValidationContext,
+    of_a_zone: bool = False,
 ) -> list[ValidationIssue]:
-    """Return semantic validation issues for one validated problem definition."""
+    """Return semantic validation issues for one validated problem definition.
+
+    The periods of a case derived for one zone, ``of_a_zone``, may be alike: they
+    differ elsewhere on the site.
+    """
     from .validation import validation_record_label
 
     issues: list[ValidationIssue] = []
@@ -84,6 +90,10 @@ def semantic_issues(
         {name: spec.default for name, spec in CONFIG_FIELD_SPECS.items()} | options
     )
     period_ids = _problem_period_ids(options)
+    period_weights = options.get("PROBLEM_PERIOD_WEIGHTS") or [1.0]
+    if len(period_weights) == 1:
+        # One weight, as none, is that of every period.
+        period_weights = [1.0] * len(period_ids or ("0",))
 
     if len(problem_inputs.streams) == 0 and problem_inputs.residual_basis is None:
         issues.append(
@@ -91,6 +101,23 @@ def semantic_issues(
                 severity="error",
                 path="streams",
                 message="At least one stream must be provided.",
+            )
+        )
+
+    several = len(period_ids or ()) > 1 and not of_a_zone
+    if several and not _periods_differ(problem_inputs, options):
+        first, second, *_ = period_ids
+        issues.append(
+            ValidationIssue(
+                severity="warning",
+                path="options.PROBLEM_PERIOD_IDS",
+                message=(
+                    f"Names the periods {', '.join(period_ids)}, but no stream, "
+                    "utility or load differs between them, so each has the same "
+                    "answer. Give a value in each period: as {'values': [1500, 1800], "
+                    "'unit': 'kW'}, or in a table as the columns "
+                    f"'Duty [{first}]' and 'Duty [{second}]'."
+                ),
             )
         )
 
@@ -148,6 +175,15 @@ def semantic_issues(
             )
         )
         issues.extend(
+            _value_weight_issues(
+                stream,
+                section="streams",
+                record_index=index,
+                record_label=label,
+                weights=period_weights,
+            )
+        )
+        issues.extend(
             segmented_record_issues(
                 stream,
                 section="streams",
@@ -193,6 +229,36 @@ def semantic_issues(
                 period_ids=period_ids,
             )
         )
+        issues.extend(
+            _value_weight_issues(
+                utility,
+                section="utilities",
+                record_index=index,
+                record_label=label,
+                weights=period_weights,
+            )
+        )
+        heat_flow = utility_values.get("heat_flow")
+        if (
+            heat_flow is not None
+            and utility.segments is None
+            and utility.profile is None
+            and any(duty > 0.0 for duty in heat_flow.period_values)
+        ):
+            issues.append(
+                _build_issue(
+                    severity="warning",
+                    section="utilities",
+                    record_index=index,
+                    record_label=label,
+                    path_field="heat_flow",
+                    field="heat_flow",
+                    message=(
+                        "A utility's heat flow is not read: the targets set its "
+                        "duty. Give maximum_heat_flow to limit it."
+                    ),
+                )
+            )
         nested_issues = segmented_record_issues(
             utility,
             section="utilities",
@@ -218,6 +284,24 @@ def semantic_issues(
                 period_ids=period_ids,
             )
         )
+
+    for section in ("streams", "utilities"):
+        for index, record in enumerate(getattr(problem_inputs, section)):
+            try:
+                if record.fluid_name:
+                    validate_coolprop_fluid_name(record.fluid_name)
+            except ValueError as error:
+                issues.append(
+                    _build_issue(
+                        severity="error",
+                        section=section,
+                        record_index=index,
+                        record_label=validation_record_label(section, index, context),
+                        path_field="fluid_name",
+                        field="fluid_name",
+                        message=str(error),
+                    )
+                )
 
     return issues
 
@@ -1295,6 +1379,18 @@ def _period_length_message(count: int, period_ids: Sequence[str] | None) -> str 
     )
 
 
+def _nested_records(record) -> list[tuple[str, Any]]:
+    """A record's segments and profile points, each with its path."""
+    nested: list[tuple[str, Any]] = []
+    for idx, segment in enumerate(getattr(record, "segments", None) or []):
+        nested.append((f"segments[{idx}]", segment))
+    profile = getattr(record, "profile", None)
+    if profile is not None:
+        for idx, point in enumerate(profile.points):
+            nested.append((f"profile.points[{idx}]", point))
+    return nested
+
+
 def _nested_period_length_issues(
     record,
     *,
@@ -1304,15 +1400,8 @@ def _nested_period_length_issues(
     period_ids: Sequence[str] | None,
 ) -> list[ValidationIssue]:
     """Apply the period-length rule to a record's segment and profile values."""
-    nested: list[tuple[str, Any]] = []
-    for idx, segment in enumerate(getattr(record, "segments", None) or []):
-        nested.append((f"segments[{idx}]", segment))
-    profile = getattr(record, "profile", None)
-    if profile is not None:
-        for idx, point in enumerate(profile.points):
-            nested.append((f"profile.points[{idx}]", point))
     issues: list[ValidationIssue] = []
-    for prefix, item in nested:
+    for prefix, item in _nested_records(record):
         data = item.model_dump(mode="python") if hasattr(item, "model_dump") else item
         for field_name, raw in data.items():
             magnitudes = raw.get("values") if isinstance(raw, dict) else None
@@ -1330,6 +1419,45 @@ def _nested_period_length_issues(
                     path_field=f"{prefix}.{field_name}",
                     field=field_name,
                     message=message,
+                )
+            )
+    return issues
+
+
+def _value_weight_issues(
+    record,
+    *,
+    section: str,
+    record_index: int,
+    record_label: Optional[str],
+    weights: Sequence[float],
+) -> list[ValidationIssue]:
+    """Require the weights beside a record's values, its segments' and profile's
+    too, to be the ``weights`` of the periods: nothing reads them."""
+    total = math.fsum(weights)
+    issues: list[ValidationIssue] = []
+    for prefix, item in [("", record), *_nested_records(record)]:
+        for field_name in type(item).model_fields:
+            given = getattr(getattr(item, field_name), "weights", None)
+            # Another number of weights is refused where the value is read.
+            if given is None or len(given) != len(weights):
+                continue
+            shares = np.asarray(given) * total
+            if np.allclose(shares, np.asarray(weights) * math.fsum(given), rtol=1e-6):
+                continue
+            issues.append(
+                _build_issue(
+                    severity="error",
+                    section=section,
+                    record_index=record_index,
+                    record_label=record_label,
+                    path_field=f"{prefix}.{field_name}" if prefix else field_name,
+                    field=field_name,
+                    message=(
+                        f"Has the weights {given}, but the periods have "
+                        f"{list(weights)}. Every value takes the weights of the "
+                        "periods: give them once, as PROBLEM_PERIOD_WEIGHTS."
+                    ),
                 )
             )
     return issues
@@ -1467,6 +1595,27 @@ def _build_issue(
         field=field,
         record_label=record_label,
     )
+
+
+def _periods_differ(problem_inputs: TargetInput, options: dict[str, Any]) -> bool:
+    """Whether an input has one value in a period and another in the next."""
+
+    def differs(data: Any) -> bool:
+        if isinstance(data, list):
+            return any(map(differs, data))
+        if not isinstance(data, dict):
+            return False
+        values = data.get("values")
+        # A limit may be given for some of the periods.
+        if isinstance(values, list):
+            return bool(data.get("period_ids")) or len(set(map(str, values))) > 1
+        return any(map(differs, data.values()))
+
+    inputs = problem_inputs.model_dump(
+        include={"streams", "utilities", "plant_profile_data", "process_components"}
+    )
+    loads = options.get("HPR_LOAD_PERIOD_VALUES") or {}
+    return len(set(loads.values())) > 1 or differs(inputs)
 
 
 def _problem_period_ids(options: dict[str, Any]) -> tuple[str, ...] | None:

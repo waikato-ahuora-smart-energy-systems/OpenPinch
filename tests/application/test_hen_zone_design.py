@@ -1,5 +1,7 @@
 """Designing a heat exchanger network for one zone of a problem."""
 
+import warnings
+
 import pytest
 
 from OpenPinch.analysis.heat_exchanger_networks.execution.fake_executor import (
@@ -243,6 +245,41 @@ def test_a_zone_case_keeps_the_sites_default_utilities():
             *case.master_zone.cold_utilities.items(),
         )
     )
+
+
+def test_a_zone_case_keeps_them_for_the_options_of_a_call():
+    """A call prepares the utilities again at its own options, and a process
+    designed for its site is offered what the site is."""
+    from OpenPinch.application._problem.arguments import temporary_zone_configuration
+    from OpenPinch.application.workflows.case_derivation import _zone_case
+
+    site = PinchProblem(source=_two_zone_source("Site"))
+    case = _zone_case(site, site._resolve_target_zone("Site/B"))
+
+    with temporary_zone_configuration(
+        case._require_prepared_root_zone(), {"COSTING_UTILITY_PRICE": 50.0}
+    ):
+        offered = _utility_temperatures(case)
+
+    assert offered == _utility_temperatures(site)
+
+
+def test_a_zone_case_may_have_periods_that_are_alike():
+    """They differ in another zone of the site. The design of the zone, and of a
+    copy of its case, warned that the user had given no value in each period."""
+    from OpenPinch.application.workflows.case_derivation import _zone_case
+
+    source = _two_zone_source("Site")
+    source["options"] = {"PROBLEM_PERIOD_IDS": ["day", "night"]}
+    source["streams"][0]["heat_flow"] = {"values": [100.0, 80.0], "unit": "kW"}
+    site = PinchProblem(source=source)
+
+    with warnings.catch_warnings():
+        warnings.filterwarnings("error", message="(?s).*Names the periods")
+        case = _zone_case(site, site._resolve_target_zone("Site/B"))
+        copied = type(case)(case.to_problem_json(), project_name="Site")
+
+    assert copied.period_ids == site.period_ids
 
 
 @pytest.mark.parametrize(("zone", "own"), [("A", [["A.H1", "A.C1"]]), ("B", [])])

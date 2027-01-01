@@ -115,7 +115,7 @@ def _zone_case(problem, zone):
     source["zone_tree"] = _tree_along(source["zone_tree"], _ancestry(zone))
     source["network"] = None
     source["plant_profile_data"] = []
-    case = type(problem)(source, project_name=problem.project_name)
+    case = problem._zone_case(source)
     site = problem._require_prepared_root_zone()
     if site.config.hens.forbidden_matches:
         case.update_options(
@@ -130,6 +130,7 @@ def _zone_case(problem, zone):
         deepcopy(site.hot_utilities),
         deepcopy(site.cold_utilities),
     )
+    case._require_prepared_root_zone().utility_inputs = site.utility_inputs
     case._invalidate_analysis()
     return case
 
@@ -235,6 +236,7 @@ def with_utilities_from(receiver, donor, *, project_name=None):
         prepared._master_zone.hot_utilities,
         prepared._master_zone.cold_utilities,
     )
+    derived._master_zone.utility_inputs = prepared._master_zone.utility_inputs
     derived._invalidate_analysis()
     return derived
 
@@ -428,7 +430,7 @@ def _tree_node(tree: dict, path: list[str]) -> dict:
     return node
 
 
-def _require_heat_pump_site_target(case, target) -> None:
+def _require_heat_pump_site_target(case, target, options=None) -> None:
     """Raise unless ``case`` targets as the utility heat pump ``target`` did.
 
     The case holds the heat pump as streams that the site's utility levels
@@ -441,7 +443,9 @@ def _require_heat_pump_site_target(case, target) -> None:
     """
     copy = type(case)(case.to_problem_json(), project_name=case.project_name)
     site = copy.target.indirect_heat_integration(
-        zone=target.provenance.zone_address, period_id=target.period_id
+        zone=target.provenance.zone_address,
+        period_id=target.period_id,
+        options=options,
     )
     wanted = (
         float(target.hot_utility_target),

@@ -416,7 +416,7 @@ def _moved(
         """``record`` with what the exchangers of ``network`` on its streams
         cost, which HPR_CAPITAL_BUDGET holds too (user 2026-12-27), and its
         heat to outside air at what it costs beside that network's coolers."""
-        (machine,) = rejecting_on(network, (record,), costing, run.case)
+        (machine,) = rejecting_on(network, (record,), costing, run.case, configuration)
         if capital_budget is None:
             return machine
         return with_exchanger_capital(network, (machine,), costing)[0]
@@ -447,7 +447,9 @@ def _moved(
 
     def placed(point, performance):
         """``run`` with its machine at ``point``, costed as the design is."""
-        return run_at_point(run, start, point, performance, costing=costing)
+        return run_at_point(
+            run, start, point, performance, costing=costing, options=configuration
+        )
 
     def solve_free(point, performance, model, temperature_range, size_range):
         moved = placed(point, performance)
@@ -596,7 +598,9 @@ def _moved(
                 rejection_prices=(
                     rejection_prices(
                         marginal_rates(
-                            on_network, (record,), *ambient_year(moved.case)
+                            on_network,
+                            (record,),
+                            *ambient_year(moved.case, costing, configuration),
                         ),
                         costing,
                     )
@@ -869,7 +873,7 @@ def _evolved_once(outcome: OuterLoopOutcome, check, arguments):
 
 
 def run_at_point(
-    run: HeatPumpDesignCase, start, point, performance, *, costing=None
+    run: HeatPumpDesignCase, start, point, performance, *, costing=None, options=None
 ) -> HeatPumpDesignCase:
     """``run`` with its machine moved from ``start`` to ``point``, the
     design point ``performance`` evaluates; for a machine shared over
@@ -883,7 +887,8 @@ def run_at_point(
     per kW: its electricity on the cycle's work (period-weighted), its
     compressor on the condenser duty (the largest over periods). The heat a
     refrigerator rejects to air costs each period's own rate at ``costing``,
-    the design's costing group (the case's own when not given).
+    the design's costing group, and its ``options`` (the case's own when not
+    given).
     The evaporators come out at exactly the cooling they serve
     (``at_exact_duties``), as in the case they are moved from. ``run.target``
     stays the target at ``start``.
@@ -1019,7 +1024,9 @@ def run_at_point(
                 tuple(
                     rates.rate(one.air_duty)
                     for rates, one in zip(
-                        ambient_year(run.case)[1], points, strict=True
+                        ambient_year(run.case, costing, options)[1],
+                        points,
+                        strict=True,
                     )
                 ),
                 run.case._require_prepared_root_zone().config.costing

@@ -41,7 +41,14 @@ def target_matches_requested_period(
     if config is not None:
         previous = getattr(getattr(target, "config", None), "_values", {})
         current = config._values
-        prefixes = ("THERMAL_", "DIRECT_", "INPUT_UNIT_", "OUTPUT_UNIT_", "COSTING_")
+        prefixes = (
+            "THERMAL_",
+            "DIRECT_",
+            "INPUT_UNIT_",
+            "OUTPUT_UNIT_",
+            "COSTING_",
+            "ENV_",
+        )
         # With a turbine its settings price the steam that the target chose.
         turbine = STEAM_PRICE_OPTION_KEYS if config.power.turbine_work_enabled else ()
         if any(

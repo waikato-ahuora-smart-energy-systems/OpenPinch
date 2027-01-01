@@ -39,9 +39,16 @@ from ...contracts.hpr import (
     HPRTargetingError,
 )
 from ...contracts.units import standardise_input_value
-from ...domain.configuration_fields import STEAM_PRICE_OPTION_KEYS
+from ...domain.configuration_fields import (
+    CONFIG_FIELD_SPECS,
+    STEAM_PRICE_OPTION_KEYS,
+    UTILITY_OPTION_KEYS,
+)
 from ...domain.enums import ProblemTableLabel
-from .._problem.arguments import temporary_zone_configuration
+from .._problem.arguments import (
+    split_runtime_and_configuration_options,
+    temporary_zone_configuration,
+)
 from .._problem.input.validation import InputValidationError
 from .._problem.targeting.batch import answers_of_one_call
 from .._problem.targeting.provenance import canonical_json
@@ -185,8 +192,7 @@ def _at_the_designs_electricity(options, *, stored, costing) -> dict:
     problem's ``stored`` ones. The heat pump call's own ``options`` win.
 
     The target bills every level at its utility's own price, as the networks
-    are ranked, so nothing else is the design's to set. (The carbon price is
-    fixed when a problem loads.)
+    are ranked, so nothing else is the design's to set.
     """
     out = dict(options or {})
     for key, field in _ELECTRICITY_KEYS.items():
@@ -318,9 +324,7 @@ def heat_pump_design_case(
         # are left out or given once.
         period_weights=dict(zip(problem.period_ids, root.weights, strict=True)),
         refrigeration=duty == "refrigeration",
-        ambient=ambient_rates(
-            root.cold_utilities, root.config, len(problem.period_ids) or 1
-        ),
+        ambient=ambient_year(problem, costing, options)[1],
     )
     share = None if load is None else HprLoad.model_validate(load).fraction
     if share is not None:
@@ -349,7 +353,7 @@ def heat_pump_design_case(
         )
         # As with_heat_pump_streams does: the case at the design's multiplier
         # must target as the heat pump did.
-        _require_heat_pump_site_target(_scaled(case, multiplier), target)
+        _require_heat_pump_site_target(_scaled(case, multiplier), target, options)
     else:
         # The zone multiplier scales the heat pump's streams too.
         case = _case_with_heat_pump_streams(
@@ -385,20 +389,21 @@ def heat_pump_design_case(
     if placement == "utility":
         return run
     # A copy of its own: this one holds the machine's target.
-    return _at_the_cooling_served(run, _scaled(problem, multiplier))
+    return _at_the_cooling_served(run, _scaled(problem, multiplier), options)
 
 
 _DUTY_TRACE = 1e-5
 """The share of a duty that its rounding or its search can leave it off by."""
 
 
-def _at_the_cooling_served(run, scaled):
+def _at_the_cooling_served(run, scaled, options=None):
     """``run`` at exactly the cooling and heating of ``scaled``, the problem at
     the design's multiplier, that it serves (``at_exact_duties``)."""
+    _runtime, configuration = split_runtime_and_configuration_options(options)
     cooling, heating = [], []
     for name in scaled.period_ids:
         direct = without_pocket_heat(
-            scaled.target.direct_heat_integration(period_id=name)
+            scaled.target.direct_heat_integration(period_id=name, options=configuration)
         )
         # From the pinch down to the coldest end, where the duty is counted from.
         profile = direct.pt[ProblemTableLabel.H_NET_HOT]
@@ -587,12 +592,34 @@ def heat_pump_request(heat_pump) -> dict[str, Any]:
     return request
 
 
+def _load_in_options(problem, options: Mapping) -> dict[str, Any] | None:
+    """The ``load`` that the ``HPR_LOAD_*`` options of ``problem`` ask for, with
+    those of ``options`` over them; ``None`` when they ask for none in
+    particular: a full load is the default, in the case and in a call."""
+    root = problem._require_prepared_root_zone()
+    given = {k: v for k, v in options.items() if k.startswith("HPR_LOAD_")}
+    with temporary_zone_configuration(root, given):
+        hpr = copy(root.config.hpr)
+    if hpr.load_mode == "duty":
+        return {"duty": {"value": hpr.load_duty, "unit": "kW"}}
+    if hpr.load_mode == "period_values":
+        return {
+            "period_loads": {
+                period: {"value": duty, "unit": "kW"}
+                for period, duty in hpr.load_period_values.items()
+            }
+        }
+    if hpr.load_fraction == 1.0:
+        return None
+    return {"fraction": hpr.load_fraction}
+
+
 # The shares of its full load a utility heat pump is tried at without a
 # load, as a retrofit tries its heat pump sizes.
 _UTILITY_LOADS = (1.0, 0.75, 0.5)
 
 
-def _load_fractions(problem, *, refrigeration: bool = False) -> list[float]:
+def _load_fractions(problem, *, refrigeration=False, options=None) -> list[float]:
     """The heat pump sizes worth trying on ``problem``: the logical load
     fractions of its net load profile, over every period; a refrigerator's
     (``refrigeration``) of its cooling profile.
@@ -600,7 +627,11 @@ def _load_fractions(problem, *, refrigeration: bool = False) -> list[float]:
     The profile, and so its kinks, differs from period to period; a size
     is tried over all of them, so the kinks of every period are taken.
     """
-    kinks = problem.target.all_periods.hpr_load_kinks(is_refrigeration=refrigeration)
+    root = problem._require_prepared_root_zone()
+    with temporary_zone_configuration(root, options):
+        kinks = problem.target.all_periods.hpr_load_kinks(
+            is_refrigeration=refrigeration
+        )
     fractions = {
         round(float(fraction), 6)
         for result in kinks.values()
@@ -649,13 +680,28 @@ def design_with_heat_pump(
     # all read them.
     config = problem._require_prepared_root_zone().config
     hpr = config.hpr
-    # With a turbine, its settings too: they price the steam a machine saves.
-    turbine = STEAM_PRICE_OPTION_KEYS if config.power.turbine_work_enabled else ()
+    # Those the utilities are prepared with too, and with a turbine its
+    # settings: they price the steam and the cooling a machine saves.
+    priced = UTILITY_OPTION_KEYS
+    if config.power.turbine_work_enabled:
+        priced |= STEAM_PRICE_OPTION_KEYS
     asked_options = {
         key: value
         for key, value in (arguments.get("options") or {}).items()
-        if key.startswith(("HPR_", "COSTING_")) or key in turbine
+        if key.startswith(("HPR_", "COSTING_", "DIRECT_", "ENV_")) or key in priced
     } | dict(request.get("options") or {})
+    # Refused here: below, a ValueError leaves a size or a multiplier out.
+    _runtime, configuration = split_runtime_and_configuration_options(asked_options)
+    root = problem._require_prepared_root_zone()
+    with temporary_zone_configuration(root, configuration):
+        pass
+    asked = request.pop("load", None)
+    if asked is None:
+        asked = _load_in_options(problem, asked_options)
+        # It names the load from here on.
+        asked_options = {
+            k: v for k, v in asked_options.items() if not k.startswith("HPR_LOAD_")
+        }
     request["options"] = asked_options
     # The machine's record is priced on them too, the exchangers on its
     # streams at the networks' own, the call's.
@@ -680,7 +726,6 @@ def design_with_heat_pump(
     refused = (ValueError,) if site else (InputValidationError,)
     # A heat pump's size is chosen outside the design: each is its own
     # target and its own networks. Without a load, every size worth trying.
-    asked = request.pop("load", None)
     levels = HprLevels.model_validate(request.pop("levels", None) or {})
     # One approach: the one given, else HPR_DT_CONT. Only the dt_cont
     # multiplier varies the approach the machine stands off by.
@@ -702,6 +747,7 @@ def design_with_heat_pump(
                     for fraction in _load_fractions(
                         _scaled(problem, multiplier),
                         refrigeration=request.get("duty") == "refrigeration",
+                        options=configuration,
                     )
                 ]
             except ValueError as error:
@@ -798,7 +844,7 @@ def design_with_heat_pump(
                         load,
                         cheapest,
                         float(capital_budget),
-                        asked=_asked_loads(run.target),
+                        asked=_asked_loads(run.target, problem.period_ids),
                         config=config,
                     )
                     tried.append((smaller, designed))
@@ -820,6 +866,7 @@ def design_with_heat_pump(
         refrigeration=request.get("duty") == "refrigeration",
         settings=asked_options,
         costing=network_costing,
+        options=arguments.get("options"),
     )
 
 
@@ -886,11 +933,17 @@ def _load_within_budget(
     }
 
 
-def _asked_loads(target) -> dict[str, float]:
-    """The load (kW) that ``target`` was asked for in each period with one."""
+def _asked_loads(target, period_ids: Mapping[str, int]) -> dict[str, float]:
+    """The load (kW) that ``target`` was asked for in each period with one, by
+    its name and by its index, as loads by period may be given."""
     details = target.hpr_details
     periods = getattr(details, "period_outputs", None) or (target.period_id,)
-    return dict(zip(periods, details.asked_loads, strict=True))
+    asked = dict(zip(periods, details.asked_loads, strict=True))
+    return {
+        str(index): asked[period]
+        for period, index in period_ids.items()
+        if period in asked
+    } | asked
 
 
 def _costing(problem, options: Mapping):
@@ -908,7 +961,7 @@ network: its condenser, evaporator, ambient source and ambient sink
 streams and its record's duties, work and costs."""
 
 
-def _design_or_trimmed(design, run, multiplier):
+def _design_or_trimmed(design, run, multiplier, options=None):
     """``(run, view)``: the design of ``run``'s case at ``multiplier``, or
     when that has no network, of the case with a refrigerator larger by the
     trace of the cooling it left (``with_the_rest``), by that alone or else by a
@@ -922,7 +975,7 @@ def _design_or_trimmed(design, run, multiplier):
             # A network need not show less than a millionth, and one larger by
             # that takes more than there is where a hair less was left.
             for least in (0.0, 1e-6):
-                whole = with_the_rest(run, multiplier, least)
+                whole = with_the_rest(run, multiplier, least, options)
                 if whole is None:
                     break
                 try:
@@ -959,7 +1012,9 @@ def _designed(
 
     first = run
     try:
-        run, view = _design_or_trimmed(collecting, run, multiplier)
+        run, view = _design_or_trimmed(
+            collecting, run, multiplier, arguments.get("options")
+        )
         if refrigeration:
             from .refrigerator_design import join_coolers
 
@@ -1237,6 +1292,7 @@ def heat_pump_design_view(
     refrigeration: bool = False,
     settings: Mapping | None = None,
     costing=None,
+    options: Mapping | None = None,
 ):
     """One view ranking the designs without the heat pump and with it.
 
@@ -1261,7 +1317,8 @@ def heat_pump_design_view(
     ``settings`` are the options the heat pump ran with over the problem's
     own: the result's provenance names them all under ``HEAT_PUMP_OPTIONS``,
     and its ``HPR_*`` values are theirs. (A ``COSTING_*`` one prices the
-    machine alone, so the provenance's own stays the networks'.)
+    machine alone, so the provenance's own stays the networks'.) ``options``
+    are those the networks ran with.
     """
     from ...analysis.heat_exchanger_networks.results.selection import (
         ranked_networks,
@@ -1306,7 +1363,7 @@ def heat_pump_design_view(
                 continue
             network = network_with_heat_pumps(
                 outcome.network,
-                rejecting_on(outcome.network, (run.record,), costing, problem),
+                rejecting_on(outcome.network, (run.record,), costing, problem, options),
                 costing=costing,
             )
             (machine,) = network.heat_pumps
@@ -1452,23 +1509,39 @@ def heat_pump_network_case(problem, network):
     return type(problem)(source, project_name=problem.project_name)
 
 
-def ambient_year(problem) -> tuple[dict[str, float], tuple[AmbientRates, ...]]:
+def ambient_year(
+    problem, costing=None, options: Mapping | None = None
+) -> tuple[dict[str, float], tuple[AmbientRates, ...]]:
     """The weight of each period of ``problem`` by its id, and what heat to
-    outside air costs in each, as its targets book it (``ambient_rates``)."""
+    outside air costs in each, as its targets book it (``ambient_rates``), at
+    the prices of ``costing``, a design's own, and the weather of its
+    ``options``, or of ``problem``."""
     root = problem._require_prepared_root_zone()
     weights = dict(zip(problem.period_ids, root.weights, strict=True))
-    return weights, ambient_rates(root.cold_utilities, root.config, len(weights))
+    prices = {
+        key: getattr(costing, CONFIG_FIELD_SPECS[key].config_path[1])
+        for key in UTILITY_OPTION_KEYS
+        if costing is not None and key.startswith("COSTING_")
+    } | {
+        key: value
+        for key, value in (options or {}).items()
+        if key in UTILITY_OPTION_KEYS and not key.startswith("COSTING_")
+    }
+    with temporary_zone_configuration(root, prices):
+        return weights, ambient_rates(root.cold_utilities, root.config, len(weights))
 
 
-def rejecting_on(network, heat_pumps, costing, problem):
+def rejecting_on(network, heat_pumps, costing, problem, options=None):
     """``heat_pumps`` with their heat to outside air at what it costs beside
     ``network``'s own coolers, in the room they leave under the limits of
-    ``problem``'s ambient coolers (``costing.rejected_heat_on``); as they
-    are recorded without a ``problem``."""
+    ``problem``'s ambient coolers (``costing.rejected_heat_on``) at the
+    design's ``options``; as they are recorded without a ``problem``."""
     machines = tuple(heat_pumps)
     if problem is None or not any(one.rejected_by_period for one in machines):
         return machines
-    return rejected_heat_on(network, machines, costing, *ambient_year(problem))
+    return rejected_heat_on(
+        network, machines, costing, *ambient_year(problem, costing, options)
+    )
 
 
 def with_heat_pumps(view, heat_pumps, *, costing=None, problem=None):

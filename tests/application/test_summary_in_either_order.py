@@ -92,7 +92,7 @@ def test_a_base_with_other_prices_drops_the_orc_and_says_so_once(key):
     # worked out with the old ones.
     problem = _crude()
     orc = _orc(problem)
-    other = 1.5 * problem.config[key]
+    other = 1.5 * (problem.config[key] or problem.config["COSTING_HPR_ELE_PRICE"])
 
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")

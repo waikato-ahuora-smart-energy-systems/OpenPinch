@@ -5,6 +5,7 @@ from __future__ import annotations
 import warnings
 from collections.abc import Callable, Mapping
 from copy import deepcopy
+from dataclasses import dataclass
 from typing import List, Sequence, Tuple
 
 import numpy as np
@@ -143,6 +144,33 @@ def _get_hot_and_cold_utilities(
     return prepared
 
 
+@dataclass(frozen=True)
+class UtilityInputs:
+    """What the utilities of a case are prepared from, as the case gives it.
+
+    The top zone keeps it, so that a call can have its utilities prepared
+    again for its own options and answer as a case that stores them does."""
+
+    utilities: tuple[UtilitySchema, ...]
+    hu_t_min: float
+    cu_t_max: float
+    dt_cont_multiplier: float
+    placement_multiplier: float
+    cooling_need: tuple[float, ...]
+
+    def prepare(self, config: Configuration) -> StreamCollection:
+        """The case's utilities, prepared for ``config``."""
+        return _get_hot_and_cold_utilities(
+            utilities=list(self.utilities),
+            hu_t_min=self.hu_t_min,
+            cu_t_max=self.cu_t_max,
+            config=config,
+            dt_cont_multiplier=self.dt_cont_multiplier,
+            placement_multiplier=self.placement_multiplier,
+            cooling_need=self.cooling_need.__getitem__,
+        )
+
+
 def _price_steam_at_its_power(
     hot_utilities: StreamCollection, config: Configuration
 ) -> None:
@@ -180,21 +208,6 @@ def _price_steam_at_its_power(
             # Its own price stands, segment by segment.
             continue
         _reprice(u, priced)
-
-
-def steam_priced_again(
-    hot_utilities: StreamCollection, config: Configuration
-) -> StreamCollection:
-    """A copy of prepared ``hot_utilities`` with its steam priced for
-    ``config``, from the prices given (``_price_steam_at_its_power``)."""
-    priced = hot_utilities.copy(deep=True)
-    for u in priced:
-        setattr(u, TURBINE_INLET, {})
-        given = [(part, input_price(part)) for part in (u, *u.segments)]
-        for part, price in given:
-            part.price = price
-    _price_steam_at_its_power(priced, config)
-    return priced
 
 
 # An ambient cooler (cooling water, air) starts within this (K) above

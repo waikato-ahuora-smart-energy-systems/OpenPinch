@@ -330,8 +330,7 @@ def _heating(result) -> list[float]:
 
 # By design method, what it answers where it does not add up.
 DESIGN_TABLE: dict[str, dict[str, tuple[str, ...]]] = {
-    # No row yet: a case file that says "options": null.
-    "design_basis": {"'NoneType' object is not iterable": ("process_mvr.json",)},
+    "design_basis": {},
     "network_record": {},
     "pinch_design": {},
     "heat_exchanger_network": {},

@@ -125,6 +125,30 @@ def test_utility_transfer_preserves_component_graph():
     )
 
 
+def test_utilities_taken_from_another_case_hold_at_the_options_of_a_call():
+    """A call prepares the utilities again at its own options: the ones taken,
+    not those the case had before."""
+    problem = PinchProblem("process_mvr.json")
+    problem.components.add_process_mvr("Evaporator vapour", mvr_stage_t_lift=10.0)
+    payload = problem.to_problem_json()
+    payload["utilities"] = [
+        {
+            "name": "Own steam",
+            "type": "Hot",
+            "t_supply": 250.0,
+            "t_target": 249.0,
+            "price": 40.0,
+        }
+    ]
+    derived = problem.with_utilities_from(PinchProblem(payload))
+
+    target = derived.target.direct_heat_integration(
+        options={"COSTING_UTILITY_PRICE": 50.0}
+    )
+
+    assert "Own steam" in [utility.name for utility in target.hot_utilities]
+
+
 def test_utility_transfer_reorders_periods_and_retains_segments():
     from tests.application.test_hpr_period_batch_boundaries import _two_period_payload
 

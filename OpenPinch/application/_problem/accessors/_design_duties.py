@@ -358,8 +358,8 @@ class _DutyDesign:
         if levels:
             held = frozenset(name for name, duties in levels.items() if any(duties))
             try:
-                start = with_stream_end_utilities(
-                    self._problem, network, **approach, levels=held
+                start = self._at_options(
+                    options, with_stream_end_utilities, network, **approach, levels=held
                 )
                 view = self._optimise_duties(
                     start, **design, level_targets=levels, **arguments
@@ -379,7 +379,9 @@ class _DutyDesign:
         # cannot keep its design approach in every period raises, and the
         # design leaves it out. A heat pump design case collects it, for the
         # free heat pump to move its machine until it fits (row 12.0).
-        start = with_stream_end_utilities(self._problem, network, **approach)
+        start = self._at_options(
+            options, with_stream_end_utilities, network, **approach
+        )
         try:
             view = self._fit_with_given_utilities_first(
                 start, approach, **design, **arguments
@@ -407,6 +409,14 @@ class _DutyDesign:
         recorded = (network.source_metadata or {}).get("utility_level_targets")
         return _with_released_levels(view, levels or recorded, held=False)
 
+    def _at_options(self, options, step, network, **arguments):
+        """``step`` of the fit on ``network``, which reads the problem's
+        utilities and their prices, at the call's ``options``."""
+        _runtime, configuration = split_runtime_and_configuration_options(options)
+        root = self._problem._require_prepared_root_zone()
+        with temporary_zone_configuration(root, configuration):
+            return step(self._problem, network, **arguments)
+
     def _fit_with_given_utilities_first(self, start, approach, **arguments):
         """The fit of ``start`` to every period. Where that fails or takes
         more from a default utility than the given ones leave it, the fit of
@@ -424,6 +434,7 @@ class _DutyDesign:
             MissingSynthesisSolverError,
         )
 
+        options = arguments["options"]
         view = failure = None
         try:
             view = self._optimise_duties(start, **arguments)
@@ -431,11 +442,13 @@ class _DutyDesign:
             raise
         except (ValueError, RuntimeError) as exc:
             failure = exc
-        if failure is None and not exceeds_default_limits(
-            self._problem, view.selected_network, **approach
+        if failure is None and not self._at_options(
+            options, exceeds_default_limits, view.selected_network, **approach
         ):
             return view
-        beside = with_given_utilities_beside_defaults(self._problem, start, **approach)
+        beside = self._at_options(
+            options, with_given_utilities_beside_defaults, start, **approach
+        )
         if beside is not None:
             try:
                 return self._optimise_duties(beside, **arguments)
@@ -488,10 +501,10 @@ class _DutyDesign:
             return {name: list(duties) for name, duties in held.items()}
         multiplier = (network.summary_metrics or {}).get("dt_cont_multiplier", 1.0)
         root = self._problem._require_prepared_root_zone()
-        hot = tuple(HOT_PREFIX + utility.name for utility in root.hot_utilities)
-        cold = tuple(COLD_PREFIX + utility.name for utility in root.cold_utilities)
         _runtime, configuration = split_runtime_and_configuration_options(options)
         with temporary_zone_configuration(root, configuration):
+            hot = tuple(HOT_PREFIX + utility.name for utility in root.hot_utilities)
+            cold = tuple(COLD_PREFIX + utility.name for utility in root.cold_utilities)
             targets = decomposition._calculate_openpinch_targets(
                 self._problem,
                 dTmin=nominal_approach_temperature(root.config, float(multiplier)),

@@ -81,13 +81,22 @@ def input_fingerprint(problem) -> str:
 
 
 def make_provenance(
-    problem, method_id, zone, *, period_ids, settings=None, prerequisites=()
+    problem,
+    method_id,
+    zone,
+    *,
+    period_ids,
+    settings=None,
+    prerequisites=(),
+    cold_utilities=None,
 ) -> AnalysisProvenance:
+    """The record of a calculation on ``zone``; ``cold_utilities`` are those it
+    was made with, where the zone's own have been put back since."""
     from ..input.utilities import ambient_sinks
 
     settings = dict(settings or zone.config._values)
     # The utility the costs took as rejecting heat to ambient, per period.
-    sinks = ambient_sinks(zone.cold_utilities)
+    sinks = ambient_sinks(cold_utilities or zone.cold_utilities)
     indices = problem.period_ids
     named = {
         str(period): sinks[indices[period]]
@@ -331,4 +340,5 @@ def stamp_targets(problem, surface: str, previous: dict[int, Any]) -> None:
                 period_ids=() if sid is None else (sid,),
                 settings=ready.provenance_settings(),
                 prerequisites=prerequisites,
+                cold_utilities=getattr(ready, "cold_utilities", None),
             )

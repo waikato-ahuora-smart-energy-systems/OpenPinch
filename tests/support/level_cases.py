@@ -43,8 +43,9 @@ def level_case(level: str, *, kind: str = "plain", periods: bool = False) -> dic
         children = [_process(z) for z in _SITES["S1"]]
     else:
         places, children = {"A": "Top"}, []
-    # Power cheap enough that a machine pays for itself.
-    options = {"COSTING_HPR_ELE_PRICE": 10.0}
+    # Power cheap enough that a heat pump pays for itself, and dear enough to
+    # sell that an ORC does.
+    options = {"COSTING_HPR_ELE_PRICE": 10.0, "COSTING_ORC_ELE_PRICE": 100.0}
     if periods:
         options |= {
             "PROBLEM_PERIOD_IDS": ["low", "full"],

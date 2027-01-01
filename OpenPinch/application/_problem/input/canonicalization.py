@@ -41,7 +41,21 @@ def canonical_problem_inputs(
         stream.model_dump(mode="python") for stream in stream_models
     ]
     problem_inputs["zone_tree"] = canonical_zone_tree.model_dump(mode="python")
+    _drop_value_weights([problem_inputs["streams"], problem_inputs["utilities"]])
     return problem_inputs
+
+
+def _drop_value_weights(item: Any) -> None:
+    """Take out the weights beside every value in ``item``. They are those of the
+    periods, which the options hold, and would refuse another year's."""
+    if isinstance(item, list):
+        for part in item:
+            _drop_value_weights(part)
+    elif isinstance(item, dict):
+        if "values" in item:
+            item.pop("weights", None)
+        for part in item.values():
+            _drop_value_weights(part)
 
 
 def rename_canonical_root(problem_inputs: dict[str, Any], name: str) -> None:

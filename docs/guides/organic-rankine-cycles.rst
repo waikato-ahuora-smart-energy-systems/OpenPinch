@@ -158,6 +158,9 @@ heat from steam you sell gives up that income, so it is often better colder and
 smaller, below the steam main. ``COSTING_ORC_COOLING_PRICE``, where set, prices
 all of the ORC's cooling alike instead.
 
+The power is worth ``COSTING_HPR_ELE_PRICE``, what a heat pump pays for it. Set
+``COSTING_ORC_ELE_PRICE`` where you sell it for less.
+
 The heat the condensers reject is in the target's cold utility, cost and
 emissions, on the utility that rejects heat to ambient, so the cooling falls by
 the power only. It is not recovered into cold process streams, even where it is

@@ -18,6 +18,27 @@ Breaking changes and new refusals
   machine size without a network, and returned a design with no machine.
 - ``POWER_BOILER_EFFICIENCY`` is removed. A case stored with it still loads, with
   a warning, and leaves it out; a call given it is refused.
+- A utility's ``emission_factor`` given by period is refused by name: it is one value
+  for the year. It ended in "only 0-dimensional arrays can be converted to Python
+  scalars".
+- Period ``weights`` given beside one value are refused unless they are the case's
+  own, ``PROBLEM_PERIOD_WEIGHTS`` or equal periods without it. They were dropped
+  without a word. A case that holds others loaded before: take them out, and give the
+  weights once, in the options.
+- The columns that a workbook or a CSV file had for enthalpies, pressures, the
+  fluid, ``active`` and a utility's ``maximum_heat_flow`` are read. They were
+  ignored with a warning, so a table that has them can give other results, or be
+  refused for a value that is no number: a limit now limits, and a stream that is
+  not ``active`` is left out. A fluid is one of CoolProp, so "Steam" and "Milk" are
+  refused, as is another word than a phase or TRUE or FALSE in the columns for those.
+  Each error names the stream or utility. A pressure is absolute: ``bara`` and
+  ``psia`` are read as ``bar`` and ``psi``.
+- A unit that holds an angle or a ratio is refused by name in a JSON case too, as in
+  a table: ``deg`` alone is an angle, so 10 ``kW/(deg K)`` was read as 573 kW/K. Write
+  ``kW/K``.
+- A utility's ``heat_flow`` changes nothing, and the case now says so as it loads:
+  ``maximum_heat_flow`` is what limits a utility. Old exported workbooks may hold one,
+  so they still load.
 - Heat pump, refrigerator, MVR heat pump, ORC and cogeneration calls always return
   a target. Where a zone or period has nothing to serve, or nothing pays, it is the
   case without a machine: its own utilities, no work and no capital, with the zone,
@@ -69,6 +90,16 @@ Breaking changes and new refusals
 
 Changed results
 
+- Electricity has one price. ``COSTING_ORC_ELE_PRICE`` and ``POWER_ELE_PRICE`` are
+  unset by default and then mean ``COSTING_HPR_ELE_PRICE``, in a call too; each was
+  100 $/MWh. A value of their own, 0 included, overrides it. A case that sets the
+  heat pump's price alone changes: an ORC and a turbine earn at that price, so an ORC
+  may pay or not, and with ``POWER_TURBINE_WORK_ENABLED`` the steam levels are priced
+  at it, which reaches every target and design that buys steam. A case without any of
+  the three keeps its results. A case saved with the old default written out, as one
+  made from ``dict(problem.config)`` in 0.13.1 is, holds 100 and keeps it: take the
+  two options out, or set them to ``None``, to follow the one price.
+  ``problem.config`` gives ``None`` for an unset one.
 - A utility heat pump or refrigerator on a process or a unit operation without
   zones of its own serves what that zone needs. It found nothing to serve,
   because the zone's utility row held 0 kW; with one unit operation around the
@@ -336,10 +367,67 @@ Changed results
   ``update_options``. The options that the price reads can: a call with another
   ``POWER_ELE_PRICE``, inlet or efficiency pays for its steam at them, and
   leaves the case its own price.
+- An option gives the same answer in a call as stored in the case. Cooling was
+  priced once, when the case was loaded, so a call with another
+  ``COSTING_HPR_ELE_PRICE``, ``ENV_TEMPERATURE`` or ``DIRECT_UTILITY_ORDER`` kept
+  the case's price of its chillers, and its default cooler or the want of one: the
+  packaged multiperiod chilling dairy at 40 $/MWh in the call cost 110.92 $/h in
+  its turndown period, for 116.13. The case's utilities are now prepared again for
+  the call, from the prices given, and the case keeps its own, also after a call
+  that fails. ``COSTING_CARBON_PRICE``, ``COSTING_UTILITY_PRICE`` and
+  ``COSTING_UTILITY_EMISSION_FACTOR`` can now be given in a call too; they were
+  refused. A design reports its emissions, its default utilities and the heat its
+  machine rejects to air at the options of its call, as it prices its networks, and
+  ``levels="placed"`` places a site's levels at them. A target that an earlier call
+  made at another ``ENV_TEMPERATURE`` is no longer used again. A design fits its
+  network to every period, finds its heat pump's loads and targets its machine at
+  the options of the call too, ``DIRECT_*`` among them, and the warnings and the
+  record of a result (``provenance``) name the cooler and the prices of the call.
+  The targets that a design over every period makes for itself stay the case's own,
+  and so do the prices in their warnings.
+  ``PROCESS_MVR_ETA_COMP`` and ``PROCESS_MVR_ETA_MOTOR`` did nothing in a call, since
+  the machine is solved when it is added: a call given them is refused, and
+  ``update_options`` solves the machine again.
+- A heat pump load in the ``options`` of a call is read beside the load that the case
+  holds. It was read beside the default, a fraction: in a case with ``HPR_LOAD_MODE``
+  ``"duty"``, ``carnot_heat_pump(options={"HPR_LOAD_DUTY": 200})`` was refused, where
+  ``load_duty=200`` served 200 kW. Another ``HPR_LOAD_MODE``, in a call or in
+  ``update_options``, drops the load of the mode before it, so that a case with a duty
+  can go back to a fraction. A case takes its own options back:
+  ``problem.update_options(dict(problem.config))`` was refused for every case, because
+  an empty ``HPR_LOAD_PERIOD_VALUES`` counted as given. ``HPR_LOAD_FRACTION`` alone is
+  refused beside a duty, at 1.0 too, in a call as in ``update_options``; give
+  ``HPR_LOAD_MODE`` with it.
+- A network design with ``heat_pump=`` takes the load that the ``HPR_LOAD_*`` options
+  ask for, stored in the case or given in the call, and designs that size alone. It
+  left the options out without a word and tried every size. The full load, the
+  default, still asks for no size in particular, in the case and in a call; ask for
+  that size alone with ``heat_pump={"load": {"fraction": 1.0}}``. Loads by period
+  given by index (``"0"``, ``"1"``) are made smaller within ``HPR_CAPITAL_BUDGET``
+  as those given by name are; they became 0 kW.
+- A heat pump or refrigerator duty above what there is to serve is cut to it, as
+  before, and a warning now gives the zone, the period where there are several, and
+  both numbers. ``HPR_LOAD_PERIOD_VALUES``
+  beside ``HPR_LOAD_MODE`` ``"duty"`` is not read, and a warning says so.
 - ``total_site_heat_exchanger_network`` prices the joined networks of its
   processes at the options of the call. They were priced at the case's own, so
   with ``COSTING_ANNUAL_OP_TIME`` of 4,000 h in the call one of them cost
   770,754 $/y for 393,574, and could lose to a dearer network.
+- A workbook or a pair of CSV files holds what a JSON case does: the enthalpies of a
+  condenser or a boiler at one temperature, pressures, the fluid, ``active``, the
+  ``maximum_heat_flow`` of a utility, several periods (the columns
+  ``Duty [normal]`` and ``Duty [high]``) and a case without utilities, whose table
+  holds its column names alone. The Excel template has the columns. Such a condenser
+  was refused, and so were two columns of one field.
+- A table's header may have its unit in brackets of three levels, with a tag in a
+  denominator, or without the closing bracket: ``Price ($/(kWh_e))``,
+  ``Price (USD/(MWh(th)))``, ``Duty (kW (th)``. They took the default unit, or the
+  column was ignored. A unit in other letters, ``Duty (МВт)``, takes the default with
+  a warning, where it did so without a word.
+- ``design.design_basis()`` works on a case whose file says ``"options": null``, as
+  ``process_mvr.json`` does; it ended in a ``TypeError``.
+- A case that names several periods while no stream, utility or load differs between
+  them says so as it loads, and how to give a value in each.
 
 Utility placement
 ~~~~~~~~~~~~~~~~~

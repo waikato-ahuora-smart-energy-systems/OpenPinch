@@ -328,7 +328,8 @@ def _cluster_case(source, periods, values, running, weights, cluster, active_sha
                 synthetic[quantity] = {"value": value, "unit": units[quantity]}
         case_streams.append(synthetic)
     case["streams"] = case_streams
-    case["options"] = dict(case["options"]) | {
+    case["options"] = {
+        **(case["options"] or {}),
         "PROBLEM_PERIOD_IDS": [SYNTHETIC_PERIOD_ID],
         "PROBLEM_PERIOD_WEIGHTS": [1.0],
     }

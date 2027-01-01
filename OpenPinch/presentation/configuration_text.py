@@ -261,8 +261,10 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
     "COSTING_HPR_ELE_PRICE": FieldText(
         "HPR electricity price", "$/MWh",
         (
-            "Electricity price for heat pump and refrigeration costing. HPR heating and"
-            " cooling prices are set relative to it."
+            "Price of electricity: what a heat pump or refrigerator pays for it, and "
+            "what the power of an ORC or a turbine is worth unless "
+            "COSTING_ORC_ELE_PRICE or POWER_ELE_PRICE is set. HPR heating and cooling "
+            "prices are set relative to it."
         ),
     ),
     "COSTING_ELE_EMISSION_FACTOR": FieldText(
@@ -349,7 +351,10 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
     ),
     "COSTING_ORC_ELE_PRICE": FieldText(
         "ORC electricity price", "$/MWh",
-        "Value of the net power an ORC generates.",
+        (
+            "Value of the net power an ORC generates. Unset (the default), it is "
+            "COSTING_HPR_ELE_PRICE; set, 0 included, it overrides that."
+        ),
     ),
     "COSTING_ORC_COOLING_PRICE": FieldText(
         "ORC cooling price", "$/MWh",
@@ -1412,7 +1417,8 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
         "Turbine power price", "$/MWh",
         (
             "Value of the shaft power a steam turbine generates, credited with its "
-            "carbon at COSTING_ELE_EMISSION_FACTOR."
+            "carbon at COSTING_ELE_EMISSION_FACTOR. Unset (the default), it is "
+            "COSTING_HPR_ELE_PRICE; set, 0 included, it overrides that."
         ),
     ),
 }

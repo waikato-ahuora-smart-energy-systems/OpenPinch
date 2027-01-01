@@ -235,9 +235,10 @@ def validate_problem_semantics(
     problem_inputs: TargetInput,
     *,
     context: ValidationContext,
+    of_a_zone: bool = False,
 ) -> None:
     """Raise or warn using the shared semantic validation issue list."""
-    issues = semantic_issues(problem_inputs, context=context)
+    issues = semantic_issues(problem_inputs, context=context, of_a_zone=of_a_zone)
     fatal_issues = [
         _format_validation_issue(issue) for issue in issues if issue.severity == "error"
     ]

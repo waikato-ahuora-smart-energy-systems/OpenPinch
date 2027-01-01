@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import IO, Union
 
 import pandas as pd
@@ -12,6 +13,7 @@ from .records import (
     validate_stream_data,
     validate_utility_data,
 )
+from .tabular import TEXT_COLUMNS, periods_in_headers, table_with_its_rows
 from .tabular import (
     problem_frame_from_sheet as _problem_frame_from_sheet,
 )
@@ -39,21 +41,26 @@ def get_problem_from_csv(
 ):
     """Read stream and utility CSV files into one OpenPinch input mapping."""
     try:
-        streams_data = _parse_csv_with_units(
-            streams_csv,
-            kind="Stream Data",
-            row_units=row_units,
-            row_data=row_data,
-            encoding=encoding,
+        tables = {
+            kind: _read_csv_table(source, kind, row_units, row_data, encoding)
+            for kind, source in (
+                ("Stream Data", streams_csv),
+                ("Utility Data", utilities_csv),
+            )
+        }
+        # There are no options to list the periods: the headers of both do.
+        period_ids = list(
+            dict.fromkeys(
+                period
+                for kind, table in tables.items()
+                for period in periods_in_headers(table.iloc[0].tolist(), kind)
+            )
+        )
+        streams_data, utilities_data = (
+            _records_with_units(table, kind, row_units, row_data, period_ids=period_ids)
+            for kind, table in tables.items()
         )
         streams_data = validate_stream_data(streams_data)
-        utilities_data = _parse_csv_with_units(
-            utilities_csv,
-            kind="Utility Data",
-            row_units=row_units,
-            row_data=row_data,
-            encoding=encoding,
-        )
         utilities_data = validate_utility_data(utilities_data)
     except FileNotFoundError as exc:
         raise FileNotFoundError(f"CSV input file not found: {exc.filename}") from exc
@@ -63,7 +70,7 @@ def get_problem_from_csv(
     output_dict = {
         "streams": streams_data,
         "utilities": utilities_data,
-        "options": {},
+        "options": {"PROBLEM_PERIOD_IDS": period_ids} if period_ids else {},
     }
 
     if isinstance(output_json, str):
@@ -126,6 +133,16 @@ def _parse_csv_with_units(
     encoding: str = "utf-8-sig",
 ):
     """Read one CSV source and convert it using the shared tabular helpers."""
+    df_full = _read_csv_table(csv_file, kind, row_units, row_data, encoding)
+    return _records_with_units(
+        df_full, kind, row_units, row_data, project_name=project_name
+    )
+
+
+def _read_csv_table(
+    csv_file: Union[str, IO], kind: str, row_units: int, row_data: int, encoding: str
+) -> pd.DataFrame:
+    """One CSV source as a table of text with its names, units and data rows."""
     try:
         df_full = pd.read_csv(csv_file, header=None, encoding=encoding, dtype=object)
     except ParserError as exc:
@@ -134,13 +151,19 @@ def _parse_csv_with_units(
     if df_full.empty:
         raise ValueError(f"{kind} CSV is empty.")
     _refuse_other_delimiter(df_full.iloc[0].dropna().tolist(), kind)
-    min_required_rows = max(row_units, row_data) + 1
-    if len(df_full.index) < min_required_rows:
-        raise ValueError(
-            f"{kind} CSV must include at least {min_required_rows} rows "
-            "(names, units, and data rows)."
-        )
+    return table_with_its_rows(df_full, kind, row_units, row_data, called=f"{kind} CSV")
 
+
+def _records_with_units(
+    df_full: pd.DataFrame,
+    kind: str,
+    row_units: int,
+    row_data: int,
+    *,
+    project_name: str | None = None,
+    period_ids: Sequence[str] = (),
+) -> list:
+    """Convert one table using the shared tabular helpers."""
     if kind == "Summary":
         df_data, units_map = _summary_frame_from_sheet(df_full, row_units, row_data)
     else:
@@ -148,7 +171,7 @@ def _parse_csv_with_units(
         # applies its defaults; padding them with 0 forced dt_cont and htc to
         # zero.
         df_data, units_map = _problem_frame_from_sheet(
-            df_full, kind, row_units, row_data
+            df_full, kind, row_units, row_data, period_ids
         )
 
     def to_number_maybe(value):
@@ -165,7 +188,7 @@ def _parse_csv_with_units(
         return value
 
     # Names stay text, so "007" keeps its leading zeros.
-    text_columns = [name for name in ("zone", "name", "type") if name in df_data]
+    text_columns = [name for name in TEXT_COLUMNS if name in df_data]
     # Text columns carry no unit, so whatever the units row holds under them
     # ("-" is common) is ignored, as the workbook reader does (review
     # finding 59).

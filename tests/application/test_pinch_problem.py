@@ -1041,9 +1041,7 @@ def test_validate_uses_schema_and_prepare_problem(monkeypatch, sample_problem):
         "model_validate",
         classmethod(lambda cls, value: DummyPayload()),
     )
-    monkeypatch.setattr(
-        mod, "_validate_problem_semantics", lambda payload, context: None
-    )
+    monkeypatch.setattr(mod, "_validate_problem_semantics", lambda payload, **_: None)
 
     def fake_prepare_problem(**kwargs):
         calls["kwargs"] = kwargs

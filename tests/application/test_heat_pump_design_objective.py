@@ -330,6 +330,7 @@ def _view_asked(
     problem = SimpleNamespace(
         design=SimpleNamespace(heat_exchanger_network=lambda **_kwargs: None),
         _require_prepared_root_zone=lambda: root,
+        period_ids={"a": 0, "b": 1, "c": 2},
     )
     design.design_with_heat_pump(
         problem,
@@ -393,7 +394,7 @@ def test_a_design_frees_each_heat_pump_within_the_budget_it_asks(monkeypatch):
         return run, view
 
     monkeypatch.setattr(design, "heat_pump_design_case", lambda *a, **k: object())
-    monkeypatch.setattr(design, "_design_or_trimmed", lambda d, run, m: (run, NO_VIEW))
+    monkeypatch.setattr(design, "_design_or_trimmed", lambda d, run, *_: (run, NO_VIEW))
     # The stub run has no case to collect failed fits on (W12 row 12.0).
     monkeypatch.setattr(design, "_fixed_because", lambda run, arguments: "")
     monkeypatch.setattr(design, "_freed", freed)
@@ -531,6 +532,16 @@ def test_a_smaller_load_is_given_in_the_form_the_load_was(monkeypatch, asked, sm
                     "a": pytest.approx(250.0),
                     "b": pytest.approx(20.0),
                     "c": 0.0,
+                }
+            },
+        ),
+        (
+            {"period_loads": {"0": 2000.0, "1": 40.0, "2": 30.0}},
+            {
+                "period_loads": {
+                    "0": pytest.approx(250.0),
+                    "1": pytest.approx(20.0),
+                    "2": 0.0,
                 }
             },
         ),
@@ -734,7 +745,7 @@ def test_a_heat_pump_is_targeted_with_the_calls_settings_under_its_own(monkeypat
         return object()
 
     monkeypatch.setattr(design, "heat_pump_design_case", case)
-    monkeypatch.setattr(design, "_design_or_trimmed", lambda d, run, m: (run, NO_VIEW))
+    monkeypatch.setattr(design, "_design_or_trimmed", lambda d, run, *_: (run, NO_VIEW))
     monkeypatch.setattr(design, "_fixed_because", lambda run, arguments: "")
     monkeypatch.setattr(design, "_scaled", lambda problem, multiplier: problem)
     monkeypatch.setattr(design, "_load_fractions", lambda *a, **k: [0.5])

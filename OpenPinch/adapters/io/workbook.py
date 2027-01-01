@@ -17,6 +17,7 @@ from .records import (
     validate_stream_data,
     validate_utility_data,
 )
+from .tabular import TEXT_COLUMNS, table_with_its_rows
 from .tabular import (
     problem_frame_from_sheet as _problem_frame_from_sheet,
 )
@@ -33,7 +34,6 @@ from .tabular import (
 __all__ = ["get_problem_from_excel", "get_results_from_excel"]
 
 
-_TEXT_COLUMNS = frozenset({"name", "zone", "type"})
 _XLS_ADVICE = (
     "A legacy .xls file is not supported: open it in Excel and save it as .xlsx."
 )
@@ -60,13 +60,19 @@ _MISSING_ENGINE_MESSAGES = {
 def get_problem_from_excel(excel_file, output_json=None):
     """Read workbook stream/utility sheets and return OpenPinch problem JSON."""
     try:
-        streams_data = _parse_sheet_with_units(excel_file, sheet_name="Stream Data")
+        options_data = _parse_options_sheet(excel_file, sheet_name="Options")
+        listed = options_data.get("PROBLEM_PERIOD_IDS")
+        period_ids = list(map(str, listed)) if isinstance(listed, list) else []
+
+        streams_data = _parse_sheet_with_units(
+            excel_file, sheet_name="Stream Data", period_ids=period_ids
+        )
         streams_data = validate_stream_data(streams_data)
 
-        utilities_data = _parse_sheet_with_units(excel_file, sheet_name="Utility Data")
+        utilities_data = _parse_sheet_with_units(
+            excel_file, sheet_name="Utility Data", period_ids=period_ids
+        )
         utilities_data = validate_utility_data(utilities_data)
-
-        options_data = _parse_options_sheet(excel_file, sheet_name="Options")
     except FileNotFoundError as exc:
         raise FileNotFoundError(f"Workbook file not found: {exc.filename}") from exc
     except (ValueError, EmptyDataError) as exc:
@@ -141,6 +147,7 @@ def _parse_sheet_with_units(
     row_units=1,
     row_data=2,
     project_name=None,
+    period_ids=(),
 ):
     """Read one workbook sheet and convert it to row dictionaries."""
     with _open_workbook(excel_file) as workbook:
@@ -154,12 +161,9 @@ def _parse_sheet_with_units(
 
     if df_full.empty:
         raise ValueError(f"Worksheet '{sheet_name}' is empty.")
-    min_required_rows = max(row_units, row_data) + 1
-    if len(df_full.index) < min_required_rows:
-        raise ValueError(
-            f"Worksheet '{sheet_name}' must include at least {min_required_rows} rows "
-            "(names, units, and data rows)."
-        )
+    df_full = table_with_its_rows(
+        df_full, sheet_name, row_units, row_data, called=f"Worksheet '{sheet_name}'"
+    )
 
     if sheet_name == "Summary":
         df_data, units_map = _summary_frame_from_sheet(df_full, row_units, row_data)
@@ -169,12 +173,12 @@ def _parse_sheet_with_units(
         # zero. Numeric columns keep their unit (price included), as the CSV
         # reader does; text columns carry no unit.
         df_data, units_map = _problem_frame_from_sheet(
-            df_full, sheet_name, row_units, row_data
+            df_full, sheet_name, row_units, row_data, period_ids
         )
         units_map = {
             key: unit
             for key, unit in units_map.items()
-            if key not in _TEXT_COLUMNS and isinstance(unit, str) and unit.strip()
+            if key not in TEXT_COLUMNS and isinstance(unit, str) and unit.strip()
         }
 
     if sheet_name == "Summary":

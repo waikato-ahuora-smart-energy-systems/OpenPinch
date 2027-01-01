@@ -504,7 +504,8 @@ CONFIG_FIELD_SPECS: dict[str, ConfigurationFieldSpec] = {
     "COSTING_HPR_REFRIGERATION_CAPITAL_COST": _spec(float, 1500.0, "costing", "hpr_refrigeration_capital_cost", numeric_min=0.0),
     # ORC prices and installed capital: C = F_inst * C_eq * (W_net / 1 MW)^exp
     # per unit, about $3,000/kW installed at 1 MW (2025 USD, +/-30 %).
-    "COSTING_ORC_ELE_PRICE": _spec(float, 100.0, "costing", "orc_ele_price", numeric_min=0.0),
+    # None: COSTING_HPR_ELE_PRICE (domain/configuration.py:_build_groups).
+    "COSTING_ORC_ELE_PRICE": _spec(float | None, None, "costing", "orc_ele_price", numeric_min=0.0),
     # None: the case's cooling, as the heat pump's (review finding 22).
     "COSTING_ORC_COOLING_PRICE": _spec(float | None, None, "costing", "orc_cooling_price", numeric_min=0.0),
     "COSTING_ORC_COOLING_EMISSION_FACTOR": _spec(float | None, None, "costing", "orc_cooling_emission_factor", numeric_min=0.0),
@@ -661,7 +662,8 @@ CONFIG_FIELD_SPECS: dict[str, ConfigurationFieldSpec] = {
     "POWER_ETA_MECH": _spec(float, 1.0, "power", "eta_mech", numeric_min=0.0, positive=True),
     "POWER_TURB_MODEL": _spec(str, TurbineModel.MEDINA_FLORES.value, "power", "turb_model", enum_cls=TurbineModel),
     "POWER_HIGH_P_COND_FLASH_ENABLED": _spec(bool, False, "power", "high_p_cond_flash_enabled"),
-    "POWER_ELE_PRICE": _spec(float, 100.0, "power", "ele_price", numeric_min=0.0),
+    # None: COSTING_HPR_ELE_PRICE.
+    "POWER_ELE_PRICE": _spec(float | None, None, "power", "ele_price", numeric_min=0.0),
 }
 # fmt: on
 
@@ -686,6 +688,19 @@ STEAM_PRICE_OPTION_KEYS = frozenset(
         "POWER_MIN_EFF",
         "POWER_TURB_P_IN",
         "POWER_TURB_T_IN",
+    }
+)
+# What a case's utilities are prepared with: what rejecting heat to ambient
+# costs, whether a default cooler stands beside the given ones, and the price
+# and the emission factor of one that gives none.
+UTILITY_OPTION_KEYS = frozenset(
+    {
+        "COSTING_CARBON_PRICE",
+        "COSTING_HPR_ELE_PRICE",
+        "COSTING_UTILITY_EMISSION_FACTOR",
+        "COSTING_UTILITY_PRICE",
+        "DIRECT_UTILITY_ORDER",
+        "ENV_TEMPERATURE",
     }
 )
 USER_CONFIG_FIELD_SPECS: dict[str, ConfigurationFieldSpec] = {
@@ -734,15 +749,22 @@ def validate_configuration_options(options: dict) -> dict:
     return _validate_configuration_options(options, allow_method_selectors=False)
 
 
-def validate_internal_configuration_options(options: dict) -> dict:
-    """Validate call-local overrides, including private method selectors."""
-    return _validate_configuration_options(options, allow_method_selectors=True)
+def validate_internal_configuration_options(
+    options: dict, *, stored: Mapping[str, Any] | None = None
+) -> dict:
+    """Validate call-local overrides, including private method selectors, over
+    the ``stored`` options of the case they are for. One that names another
+    HPR_LOAD_MODE than the case sets the case's own load back."""
+    return _validate_configuration_options(
+        options, allow_method_selectors=True, stored=stored
+    )
 
 
 def _validate_configuration_options(
     options: dict,
     *,
     allow_method_selectors: bool,
+    stored: Mapping[str, Any] | None = None,
 ) -> dict:
     if not isinstance(options, dict):
         raise ValueError("Configuration options must be provided as a dict.")
@@ -771,10 +793,18 @@ def _validate_configuration_options(
         )
         for key, value in options.items()
     }
-    effective_options = {
-        name: spec.default for name, spec in CONFIG_FIELD_SPECS.items()
-    } | validated
-    _validate_hpr_load_options(effective_options, provided_keys=set(validated))
+    defaults = {name: spec.default for name, spec in CONFIG_FIELD_SPECS.items()}
+    held = defaults | dict(stored or {})
+    mode = held["HPR_LOAD_MODE"]
+    if stored:
+        refuse_a_fraction_beside(mode, options)
+    if stored and validated.get("HPR_LOAD_MODE", mode) != mode:
+        loads = ("HPR_LOAD_FRACTION", "HPR_LOAD_DUTY", "HPR_LOAD_PERIOD_VALUES")
+        validated = {key: defaults[key] for key in loads} | validated
+    effective_options = held | validated
+    _validate_hpr_load_options(
+        effective_options, provided_keys=set(validated) | set(stored or ())
+    )
     _validate_period_options(effective_options)
     return validated
 
@@ -960,6 +990,20 @@ def _enum_value(name: str, value: Any, enum_cls: type[Enum]) -> Any:
     return value
 
 
+def refuse_a_fraction_beside(mode: str, options: Mapping[str, Any]) -> None:
+    """Refuse an HPR_LOAD_FRACTION of ``options``, its default 1.0 too, for a case
+    or a call whose load has another ``mode``. Beside an HPR_LOAD_MODE it is part
+    of all the options of a case."""
+    if (
+        mode != "fraction"
+        and options.get("HPR_LOAD_FRACTION") is not None
+        and "HPR_LOAD_MODE" not in options
+    ):
+        raise ValueError(
+            f"HPR_LOAD_FRACTION cannot be supplied when HPR_LOAD_MODE is {mode!r}."
+        )
+
+
 def _validate_hpr_load_options(
     options: Mapping[str, Any],
     *,
@@ -968,11 +1012,15 @@ def _validate_hpr_load_options(
     mode = options.get("HPR_LOAD_MODE")
     if mode is None:
         return
+    # A load at its default is not given: a case writes every option it holds.
+    provided_keys = {
+        key for key in provided_keys if options[key] != CONFIG_FIELD_SPECS[key].default
+    }
     if mode == "fraction" and options.get("HPR_LOAD_DUTY") is not None:
         raise ValueError(
             "HPR_LOAD_DUTY cannot be supplied when HPR_LOAD_MODE is 'fraction'."
         )
-    if mode == "fraction" and "HPR_LOAD_PERIOD_VALUES" in provided_keys:
+    if mode == "fraction" and options.get("HPR_LOAD_PERIOD_VALUES"):
         raise ValueError(
             "HPR_LOAD_PERIOD_VALUES cannot be supplied when HPR_LOAD_MODE "
             "is 'fraction'."
@@ -982,6 +1030,13 @@ def _validate_hpr_load_options(
     if mode == "duty" and "HPR_LOAD_FRACTION" in provided_keys:
         raise ValueError(
             "HPR_LOAD_FRACTION cannot be supplied when HPR_LOAD_MODE is 'duty'."
+        )
+    if mode == "duty" and options.get("HPR_LOAD_PERIOD_VALUES"):
+        warnings.warn(
+            "HPR_LOAD_PERIOD_VALUES is not read while HPR_LOAD_MODE is 'duty': the "
+            f"load is HPR_LOAD_DUTY, {options['HPR_LOAD_DUTY']:g} kW, in every period.",
+            UserWarning,
+            stacklevel=2,
         )
     if mode == "period_values" and not options.get("HPR_LOAD_PERIOD_VALUES"):
         raise ValueError(

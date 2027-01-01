@@ -26,8 +26,8 @@ The carbon price applies to every utility cost OpenPinch computes: zone
 utility targets, heat pump and refrigeration targets, heat exchanger network
 synthesis and retrofit, site utility systems and ORC targets. The carbon
 price and the default factor are set on the problem (its options,
-``update_options`` or a workspace scenario), not per call: they shape the
-prepared utilities, so a per-call ``options`` value raises ``ValueError``.
+``update_options`` or a workspace scenario), or for one call in its
+``options``, with the same answer.
 
 Emission Factors
 ----------------
@@ -42,7 +42,8 @@ Each factor sits beside the price it applies to.
      - Applies to
    * - A utility's ``emission_factor``
      - That utility, given with a unit as a price is (an "Emission factor"
-       column on the workbook's utility sheet). Segmented and profiled
+       column on the workbook's utility sheet), as one value for the year:
+       one by period is refused. Segmented and profiled
        utilities carry it on every segment. An export (a utility whose
        price is a credit, below 0, in every period) may give a negative
        factor: the CO2 its buyer no longer emits per kWh, so it earns a
@@ -93,7 +94,8 @@ Where It Is Priced
 - **ORC targets** credit their net power at electricity's effective price
   and charge their cooling at its own, under every ``ORC_OBJECTIVE``.
 - **Cogeneration targets** credit the turbine's power at
-  ``POWER_ELE_PRICE``'s effective price and charge the heat behind it at the
+  electricity's effective price (``COSTING_HPR_ELE_PRICE``, or
+  ``POWER_ELE_PRICE`` where it is set) and charge the heat behind it at the
   effective price of the hottest steam the turbine feeds, as a process pays.
 
 Reported Emissions

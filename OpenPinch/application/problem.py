@@ -16,7 +16,10 @@ from ..contracts.output import TargetOutput
 from ..contracts.reporting import ProblemReport, ReportMetric
 from ..contracts.utility_placement import UtilityPlacementResult
 from ..contracts.workspace import ValidationReport
-from ..domain.configuration_fields import USER_CONFIG_FIELD_SPECS
+from ..domain.configuration_fields import (
+    USER_CONFIG_FIELD_SPECS,
+    refuse_a_fraction_beside,
+)
 from ..domain.stream_collection import StreamCollection
 from ..domain.targets import BaseTargetModel
 from ..domain.zone import Zone
@@ -345,6 +348,7 @@ class PinchProblem:
         _validate_problem_semantics(
             input_data,
             context=self._validation_context or {},
+            of_a_zone=isinstance(self, _ZoneCase),
         )
         if self._process_components:
             input_data.process_components = self._process_component_records()
@@ -786,6 +790,16 @@ class PinchProblem:
 
         problem_inputs = self.to_problem_json()
         current_options = problem_inputs.get("options") or {}
+        mode = current_options.get("HPR_LOAD_MODE", "fraction")
+        if not replace:
+            refuse_a_fraction_beside(mode, options)
+        if options.get("HPR_LOAD_MODE", mode) != mode:
+            # A heat pump has one load: another mode drops the one it had.
+            current_options = {
+                key: value
+                for key, value in current_options.items()
+                if not key.startswith("HPR_LOAD_")
+            }
         problem_inputs["options"] = (
             deepcopy(options)
             if replace
@@ -895,6 +909,10 @@ class PinchProblem:
 
         invalidate_analysis(self)
 
+    def _zone_case(self, source: JsonDict) -> "PinchProblem":
+        """The case ``source`` of one zone of this one."""
+        return _ZoneCase(source, project_name=self.project_name)
+
     def _apply_loaded_source(self, loaded_source: _LoadedProblemSource) -> None:
         """Apply one normalized source bundle to this problem instance."""
         _input_loading.apply_loaded_source(self, loaded_source)
@@ -912,6 +930,10 @@ class PinchProblem:
             self,
             problem_inputs,
         )
+
+
+class _ZoneCase(PinchProblem):
+    """One zone of another case, as are the cases made of it by its type."""
 
 
 def _root_zone_name(problem: "PinchProblem") -> str | None:

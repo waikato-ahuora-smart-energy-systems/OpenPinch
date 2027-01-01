@@ -326,6 +326,7 @@ def _compute_single_period_hpr_target(
             is_full_analysis=True,
             period_idx=idx,
         )
+    place = place_name(zone, period_id)
     # Perform heat pump and/or refrigeration targeting on the correct cascades
     target_load = resolve_hpr_target_load(
         H_net_cold=pt_target[ProblemTableLabel.H_NET_COLD],
@@ -335,6 +336,7 @@ def _compute_single_period_hpr_target(
         config=zone.config,
         period_id=period_id,
         period_idx=idx,
+        place=place,
     )
     config = machine_configuration(zone, on_process=is_direct)
     bill = case_bill(
@@ -344,7 +346,6 @@ def _compute_single_period_hpr_target(
         is_direct=is_direct,
         to_water=not (args or {}).get("_without_cooling_water"),
     )
-    place = place_name(zone, period_id)
     reason = no_machine_because
     if reason is None and target_load < tol:
         side = "H_NET_COLD" if is_heat_pumping else "H_NET_HOT"
