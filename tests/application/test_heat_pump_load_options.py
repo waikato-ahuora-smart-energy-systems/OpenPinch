@@ -137,21 +137,25 @@ def _kilowatts(duty: float) -> dict:
     return {"value": duty, "unit": "kW"}
 
 
-FULL = {"fraction": 1.0}
+FULL = {"HPR_LOAD_MODE": "fraction", "HPR_LOAD_FRACTION": 1.0}
+EVERY_SIZE = [{"fraction": 0.4}, {"fraction": 1.0}]
 
 
 @pytest.mark.parametrize(
-    ("stored", "options", "load"),
+    ("stored", "options", "asked"),
     [
-        (DUTY, {}, {"duty": _kilowatts(100.0)}),
-        (DUTY, {"HPR_LOAD_DUTY": 200.0}, {"duty": _kilowatts(200.0)}),
-        (BY_PERIOD, {}, {"period_loads": {"0": _kilowatts(100.0)}}),
-        ({"HPR_LOAD_FRACTION": 0.5}, {}, {"fraction": 0.5}),
-        (DUTY, {"HPR_LOAD_MODE": "fraction", "HPR_LOAD_FRACTION": 1.0}, FULL),
+        (DUTY, {}, [{"duty": _kilowatts(100.0)}]),
+        (DUTY, {"HPR_LOAD_DUTY": 200.0}, [{"duty": _kilowatts(200.0)}]),
+        (BY_PERIOD, {}, [{"period_loads": {"0": _kilowatts(100.0)}}]),
+        ({"HPR_LOAD_FRACTION": 0.5}, {}, [{"fraction": 0.5}]),
+        (FULL, {}, EVERY_SIZE),
+        ({}, FULL, EVERY_SIZE),
+        (DUTY, FULL, EVERY_SIZE),
     ],
 )
-def test_a_design_takes_the_load_in_its_options(monkeypatch, stored, options, load):
-    """It sought every size worth trying instead, without a word. No network is
+def test_a_design_takes_the_load_in_its_options(monkeypatch, stored, options, asked):
+    """It sought every size worth trying instead, without a word. A full load is
+    the default and asks for no size, in the case or in a call. No network is
     made here, and no machine sought."""
     loads = []
 
@@ -175,7 +179,7 @@ def test_a_design_takes_the_load_in_its_options(monkeypatch, stored, options, lo
             arguments={"options": options},
         )
 
-    assert loads == [load]
+    assert loads == asked
 
 
 @pytest.mark.parametrize(

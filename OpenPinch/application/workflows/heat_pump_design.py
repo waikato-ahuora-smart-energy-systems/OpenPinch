@@ -594,8 +594,8 @@ def heat_pump_request(heat_pump) -> dict[str, Any]:
 
 def _load_in_options(problem, options: Mapping) -> dict[str, Any] | None:
     """The ``load`` that the ``HPR_LOAD_*`` options of ``problem`` ask for, with
-    those of ``options`` over them; ``None`` when they ask for none: a full
-    load that ``options`` does not name is the default."""
+    those of ``options`` over them; ``None`` when they ask for none in
+    particular: a full load is the default, in the case and in a call."""
     root = problem._require_prepared_root_zone()
     given = {k: v for k, v in options.items() if k.startswith("HPR_LOAD_")}
     with temporary_zone_configuration(root, given):
@@ -609,7 +609,7 @@ def _load_in_options(problem, options: Mapping) -> dict[str, Any] | None:
                 for period, duty in hpr.load_period_values.items()
             }
         }
-    if hpr.load_fraction == 1.0 and "HPR_LOAD_FRACTION" not in given:
+    if hpr.load_fraction == 1.0:
         return None
     return {"fraction": hpr.load_fraction}
 
