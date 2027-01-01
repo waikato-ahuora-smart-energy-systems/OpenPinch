@@ -690,6 +690,11 @@ def design_with_heat_pump(
         for key, value in (arguments.get("options") or {}).items()
         if key.startswith(("HPR_", "COSTING_", "DIRECT_", "ENV_")) or key in priced
     } | dict(request.get("options") or {})
+    # Refused here: below, a ValueError leaves a size or a multiplier out.
+    _runtime, configuration = split_runtime_and_configuration_options(asked_options)
+    root = problem._require_prepared_root_zone()
+    with temporary_zone_configuration(root, configuration):
+        pass
     asked = request.pop("load", None)
     if asked is None:
         asked = _load_in_options(problem, asked_options)
@@ -742,7 +747,7 @@ def design_with_heat_pump(
                     for fraction in _load_fractions(
                         _scaled(problem, multiplier),
                         refrigeration=request.get("duty") == "refrigeration",
-                        options=asked_options,
+                        options=configuration,
                     )
                 ]
             except ValueError as error:

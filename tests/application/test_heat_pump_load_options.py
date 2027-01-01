@@ -143,6 +143,32 @@ FULL = {"HPR_LOAD_MODE": "fraction", "HPR_LOAD_FRACTION": 1.0}
 EVERY_SIZE = [{"fraction": 0.4}, {"fraction": 1.0}]
 
 
+def _sizes_designed(monkeypatch, problem, heat_pump="carnot", **call) -> list[dict]:
+    """The loads a design gives the heat pump, without a load of its own. No
+    network is made here, and no machine sought."""
+    loads = []
+
+    def targeted(*_args, load, **_kwargs):
+        loads.append(load)
+        raise HPRTargetingError("none", diagnostics=None)
+
+    def nothing(*_args, **_kwargs):
+        return None
+
+    monkeypatch.setattr(heat_pump_design, "heat_pump_design_case", targeted)
+    monkeypatch.setattr(DesignAccessor, "heat_exchanger_network", nothing)
+    monkeypatch.setattr(DesignAccessor, "total_site_heat_exchanger_network", nothing)
+    monkeypatch.setattr(heat_pump_design, "heat_pump_design_view", nothing)
+    heat_pump_design.design_with_heat_pump(
+        problem,
+        heat_pump,
+        cost_per_kw=1.0,
+        multipliers=[1.0],
+        **{"arguments": {}} | call,
+    )
+    return loads
+
+
 @pytest.mark.parametrize(
     ("stored", "options", "asked"),
     [
@@ -157,31 +183,56 @@ EVERY_SIZE = [{"fraction": 0.4}, {"fraction": 1.0}]
 )
 def test_a_design_takes_the_load_in_its_options(monkeypatch, stored, options, asked):
     """It sought every size worth trying instead, without a word. A full load is
-    the default and asks for no size, in the case or in a call. No network is
-    made here, and no machine sought."""
-    loads = []
-
-    def targeted(*_args, load, **_kwargs):
-        loads.append(load)
-        raise HPRTargetingError("none", diagnostics=None)
-
-    def nothing(*_args, **_kwargs):
-        return None
-
-    monkeypatch.setattr(heat_pump_design, "heat_pump_design_case", targeted)
-    monkeypatch.setattr(DesignAccessor, "heat_exchanger_network", nothing)
-    monkeypatch.setattr(heat_pump_design, "heat_pump_design_view", nothing)
+    the default and asks for no size, in the case or in a call."""
+    problem = _sample("basic_pinch.json", **stored)
 
     with pytest.warns(UserWarning, match="No heat pump network"):
-        heat_pump_design.design_with_heat_pump(
-            _sample("basic_pinch.json", **stored),
-            "carnot",
-            cost_per_kw=1.0,
-            multipliers=[1.0],
-            arguments={"options": options},
-        )
+        loads = _sizes_designed(monkeypatch, problem, arguments={"options": options})
 
     assert loads == asked
+
+
+@pytest.mark.parametrize("duty", ["heat_pump", "refrigeration"])
+def test_a_setting_of_the_run_in_the_machines_options_keeps_every_size(
+    monkeypatch, duty
+):
+    """It was taken for a wrong option of the case where the sizes are read, and
+    the design came back without a machine."""
+    problem = _sample("basic_pinch.json")
+    machine = {"cycle": "carnot", "duty": duty}
+    asked = machine | {"options": {"maximum_evaluations": 100}}
+
+    with pytest.warns(UserWarning, match="No heat pump network"):
+        every = _sizes_designed(monkeypatch, problem, machine)
+        sizes = _sizes_designed(monkeypatch, problem, asked)
+
+    assert sizes == every != []
+
+
+@pytest.mark.parametrize(
+    ("wrong", "said"),
+    [
+        ({"HPR_DT_CNT": 3.0}, "Did you mean HPR_DT_CONT"),
+        ({"HPR_LOAD_FRACTON": 0.5}, "Did you mean HPR_LOAD_FRACTION"),
+        ({"HPR_DT_CONT": "abc"}, "HPR_DT_CONT must be"),
+        ({"THERMAL_HTC": 0.1}, "THERMAL_HTC: applied when the problem is loaded"),
+    ],
+)
+@pytest.mark.parametrize(
+    ("duty", "placement"),
+    [("heat_pump", "process"), ("refrigeration", "process"), ("heat_pump", "utility")],
+)
+def test_a_wrong_option_of_the_machine_is_refused_without_a_load(
+    monkeypatch, duty, placement, wrong, said
+):
+    """It was a warning that no size has a network, and the design came back
+    without a machine; a site design's always was."""
+    machine = {"cycle": "carnot", "duty": duty, "options": wrong}
+
+    with pytest.raises(ValueError, match=said):
+        _sizes_designed(
+            monkeypatch, _sample("zonal_site.json"), machine, placement=placement
+        )
 
 
 @pytest.mark.parametrize(
