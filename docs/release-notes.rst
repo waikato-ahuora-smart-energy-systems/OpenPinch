@@ -87,6 +87,16 @@ Breaking changes and new refusals
 
 Changed results
 
+- Electricity has one price. ``COSTING_ORC_ELE_PRICE`` and ``POWER_ELE_PRICE`` are
+  unset by default and then mean ``COSTING_HPR_ELE_PRICE``, in a call too; each was
+  100 $/MWh. A value of their own, 0 included, overrides it. A case that sets the
+  heat pump's price alone changes: an ORC and a turbine earn at that price, so an ORC
+  may pay or not, and with ``POWER_TURBINE_WORK_ENABLED`` the steam levels are priced
+  at it, which reaches every target and design that buys steam. A case without any of
+  the three keeps its results. A case saved with the old default written out, as one
+  made from ``dict(problem.config)`` in 0.13.1 is, holds 100 and keeps it: take the
+  two options out, or set them to ``None``, to follow the one price.
+  ``problem.config`` gives ``None`` for an unset one.
 - A utility heat pump or refrigerator on a process or a unit operation without
   zones of its own serves what that zone needs. It found nothing to serve,
   because the zone's utility row held 0 kW; with one unit operation around the

@@ -504,7 +504,8 @@ CONFIG_FIELD_SPECS: dict[str, ConfigurationFieldSpec] = {
     "COSTING_HPR_REFRIGERATION_CAPITAL_COST": _spec(float, 1500.0, "costing", "hpr_refrigeration_capital_cost", numeric_min=0.0),
     # ORC prices and installed capital: C = F_inst * C_eq * (W_net / 1 MW)^exp
     # per unit, about $3,000/kW installed at 1 MW (2025 USD, +/-30 %).
-    "COSTING_ORC_ELE_PRICE": _spec(float, 100.0, "costing", "orc_ele_price", numeric_min=0.0),
+    # None: COSTING_HPR_ELE_PRICE (domain/configuration.py:_build_groups).
+    "COSTING_ORC_ELE_PRICE": _spec(float | None, None, "costing", "orc_ele_price", numeric_min=0.0),
     # None: the case's cooling, as the heat pump's (review finding 22).
     "COSTING_ORC_COOLING_PRICE": _spec(float | None, None, "costing", "orc_cooling_price", numeric_min=0.0),
     "COSTING_ORC_COOLING_EMISSION_FACTOR": _spec(float | None, None, "costing", "orc_cooling_emission_factor", numeric_min=0.0),
@@ -661,7 +662,8 @@ CONFIG_FIELD_SPECS: dict[str, ConfigurationFieldSpec] = {
     "POWER_ETA_MECH": _spec(float, 1.0, "power", "eta_mech", numeric_min=0.0, positive=True),
     "POWER_TURB_MODEL": _spec(str, TurbineModel.MEDINA_FLORES.value, "power", "turb_model", enum_cls=TurbineModel),
     "POWER_HIGH_P_COND_FLASH_ENABLED": _spec(bool, False, "power", "high_p_cond_flash_enabled"),
-    "POWER_ELE_PRICE": _spec(float, 100.0, "power", "ele_price", numeric_min=0.0),
+    # None: COSTING_HPR_ELE_PRICE.
+    "POWER_ELE_PRICE": _spec(float | None, None, "power", "ele_price", numeric_min=0.0),
 }
 # fmt: on
 

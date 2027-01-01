@@ -32,7 +32,8 @@ temperature that was used. The workflow estimates:
 - the turbine's value against no turbine, as ``power_value_change`` ($/y)
 - its CO2 change against no turbine, as ``power_emissions_change`` (t/y)
 
-The turbine's shaft work is worth ``POWER_ELE_PRICE`` at its effective price,
+The turbine's shaft work is worth ``POWER_ELE_PRICE``, or where that is unset
+``COSTING_HPR_ELE_PRICE``, the price a heat pump pays, at its effective price,
 with its carbon at ``COSTING_ELE_EMISSION_FACTOR``, as ORC power is. The
 turbine's steam must carry the heat that becomes work as well. That heat costs
 and emits what it does for a process: the effective price and the factor of the

@@ -185,7 +185,7 @@ class CostingConfig:
     hpr_utility_capital_recovery_enabled: bool
     hpr_hot_utility_capital_cost: float
     hpr_refrigeration_capital_cost: float
-    orc_ele_price: float
+    orc_ele_price: float | None
     orc_cooling_price: float | None
     orc_cooling_emission_factor: float | None
     orc_equipment_cost: float
@@ -390,7 +390,7 @@ class PowerConfig:
     eta_mech: float
     turb_model: str
     high_p_cond_flash_enabled: bool
-    ele_price: float
+    ele_price: float | None
 
 
 _GROUP_TYPES: dict[str, type] = {
@@ -583,7 +583,17 @@ class Configuration:
         self._build_groups(self._values)
 
     def _build_groups(self, values: dict[str, Any]) -> None:
-        """(Re)build the typed group objects from flat option ``values``."""
+        """(Re)build the typed group objects from flat option ``values``. The
+        power that an ORC or a turbine makes is worth the electricity price that
+        a heat pump pays, unless it has a price of its own."""
+        values = {
+            **values,
+            **{
+                name: values["COSTING_HPR_ELE_PRICE"]
+                for name in ("COSTING_ORC_ELE_PRICE", "POWER_ELE_PRICE")
+                if values[name] is None
+            },
+        }
         group_values: dict[str, dict[str, Any]] = {group: {} for group in _GROUP_TYPES}
         for name, spec in CONFIG_FIELD_SPECS.items():
             group, field = spec.config_path

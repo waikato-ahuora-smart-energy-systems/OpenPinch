@@ -392,3 +392,17 @@ def test_the_free_heat_pump_moves_on_within_a_percent_of_its_best():
     # best by less than 1 %, the scatter of the check on the crude preheat
     # train, moves the point on at the same range.
     assert Configuration().hens.heat_pump_cost_tolerance == 0.01
+
+
+@pytest.mark.parametrize("own", [None, 0.0, 30.0])
+def test_power_made_is_worth_the_electricity_price_unless_it_has_its_own(own):
+    options = {
+        "COSTING_HPR_ELE_PRICE": 80.0,
+        "COSTING_ORC_ELE_PRICE": own,
+        "POWER_ELE_PRICE": own,
+    }
+    config = Configuration(options=options)
+    config.update_values(COSTING_HPR_ELE_PRICE=60.0)
+
+    worth = 60.0 if own is None else own
+    assert (config.costing.orc_ele_price, config.power.ele_price) == (worth, worth)

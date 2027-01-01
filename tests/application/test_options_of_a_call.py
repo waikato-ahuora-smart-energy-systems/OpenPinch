@@ -322,3 +322,27 @@ def test_a_call_prices_cooling_at_its_own_electricity_price():
     )
 
     assert _money(target.utility_cost) == pytest.approx(116.125, abs=1e-6)
+
+
+@pytest.mark.parametrize(
+    ("method", "figure"),
+    [
+        ("cogeneration", "power_value_change"),
+        ("carnot_orc", "orc_total_annualized_cost_change"),
+        ("total_site_heat_integration", "utility_cost"),
+    ],
+)
+def test_power_is_worth_the_electricity_price_of_a_call(method, figure):
+    """What an ORC and a turbine make, and with a turbine the steam that its
+    power is taken from (the user, 1 January 2027: one price)."""
+    one = {"COSTING_HPR_ELE_PRICE": 40.0}
+    each = one | {"COSTING_ORC_ELE_PRICE": 40.0, "POWER_ELE_PRICE": 40.0}
+
+    def figure_of(options, **case):
+        problem = _steam_and_cooling(POWER_TURBINE_WORK_ENABLED=True, **case)
+        return _money(getattr(getattr(problem.target, method)(**options), figure))
+
+    named = figure_of({}, **each)
+
+    assert figure_of({"options": one}) == pytest.approx(named, rel=1e-9)
+    assert figure_of({}) != pytest.approx(named, rel=1e-3)

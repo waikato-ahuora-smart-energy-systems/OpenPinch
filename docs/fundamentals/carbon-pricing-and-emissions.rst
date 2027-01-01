@@ -94,7 +94,8 @@ Where It Is Priced
 - **ORC targets** credit their net power at electricity's effective price
   and charge their cooling at its own, under every ``ORC_OBJECTIVE``.
 - **Cogeneration targets** credit the turbine's power at
-  ``POWER_ELE_PRICE``'s effective price and charge the heat behind it at the
+  electricity's effective price (``COSTING_HPR_ELE_PRICE``, or
+  ``POWER_ELE_PRICE`` where it is set) and charge the heat behind it at the
   effective price of the hottest steam the turbine feeds, as a process pays.
 
 Reported Emissions

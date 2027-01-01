@@ -91,7 +91,8 @@ earns the power itself. It may name another turbine model; the price keeps the
 default one. The switch is read when the case is loaded, so a single call
 refuses it. The options that the price reads, such as ``POWER_ELE_PRICE`` and
 ``POWER_TURB_P_IN``, may be given to one call: its steam is priced at them, and
-the case keeps its own price.
+the case keeps its own price. Unset, ``POWER_ELE_PRICE`` is
+``COSTING_HPR_ELE_PRICE``, so that one prices the steam too.
 
 A main with a ``maximum_heat_flow`` in a period prices no level but its own in
 that period: 100 kW of cheap high pressure steam does not make all the low
