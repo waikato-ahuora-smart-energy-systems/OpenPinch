@@ -114,6 +114,18 @@ def test_utility_schema_accepts_one_nested_thermal_definition():
         )
 
 
+def test_an_emission_factor_by_period_is_refused_by_name():
+    """It is one value for the year. Two of them ended in "only 0-dimensional
+    arrays can be converted to Python scalars"."""
+    with pytest.raises(ValidationError, match="emission factor is one value"):
+        UtilitySchema(
+            name="Steam",
+            type="Hot",
+            t_supply=250.0,
+            emission_factor={"values": [0.2, 0.3], "unit": "kg/kWh"},
+        )
+
+
 def test_target_input_accepts_period_value_payloads():
     payload = {
         "streams": [

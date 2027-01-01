@@ -287,6 +287,16 @@ class UtilitySchema(BaseModel):
         # As for a stream: a blank cell means "not given".
         return None if _is_missing_value(value) else value
 
+    @field_validator("emission_factor")
+    @classmethod
+    def _require_one_emission_factor(cls, value):
+        if hasattr(value, "values"):
+            raise ValueError(
+                "a utility's emission factor is one value for the year, not one "
+                "per period; give {'value': ..., 'unit': 'kg/kWh'}."
+            )
+        return value
+
     @field_validator("type")
     @classmethod
     def _require_a_side(cls, value):

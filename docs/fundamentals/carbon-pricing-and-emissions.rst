@@ -42,7 +42,8 @@ Each factor sits beside the price it applies to.
      - Applies to
    * - A utility's ``emission_factor``
      - That utility, given with a unit as a price is (an "Emission factor"
-       column on the workbook's utility sheet). Segmented and profiled
+       column on the workbook's utility sheet), as one value for the year:
+       one by period is refused. Segmented and profiled
        utilities carry it on every segment. An export (a utility whose
        price is a credit, below 0, in every period) may give a negative
        factor: the CO2 its buyer no longer emits per kWh, so it earns a

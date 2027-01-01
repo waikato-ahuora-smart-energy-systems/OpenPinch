@@ -18,6 +18,9 @@ Breaking changes and new refusals
   machine size without a network, and returned a design with no machine.
 - ``POWER_BOILER_EFFICIENCY`` is removed. A case stored with it still loads, with
   a warning, and leaves it out; a call given it is refused.
+- A utility's ``emission_factor`` given by period is refused by name: it is one value
+  for the year. It ended in "only 0-dimensional arrays can be converted to Python
+  scalars".
 - Heat pump, refrigerator, MVR heat pump, ORC and cogeneration calls always return
   a target. Where a zone or period has nothing to serve, or nothing pays, it is the
   case without a machine: its own utilities, no work and no capital, with the zone,
