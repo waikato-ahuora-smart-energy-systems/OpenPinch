@@ -72,6 +72,18 @@ def test_a_target_made_for_another_ambient_is_not_used_again():
     )
 
 
+def test_a_call_keeps_its_prices_when_a_copy_of_the_zone_is_edited():
+    """``master_zone`` is a copy, and its utilities' prices were the case's own."""
+    options = {"COSTING_UTILITY_PRICE": 9.0}
+    problem = _limited_cooling()
+    before = problem.target.direct_heat_integration(options=options)
+
+    problem.master_zone.utility_inputs.utilities[0].price = 999.0
+
+    after = problem.target.direct_heat_integration(options=options)
+    assert _money(after.utility_cost) == pytest.approx(_money(before.utility_cost))
+
+
 def _steam_and_cooling(**options) -> PinchProblem:
     """Two steam mains, and cooling water for 100 of the 354 kW to cool: the
     rest goes to the default cooler or to the chiller."""

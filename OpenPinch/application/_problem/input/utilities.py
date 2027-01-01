@@ -158,10 +158,6 @@ class UtilityInputs:
     placement_multiplier: float
     cooling_need: tuple[float, ...]
 
-    def __deepcopy__(self, _memo) -> UtilityInputs:
-        # Nothing changes it, and every call copies the zone tree it is on.
-        return self
-
     def prepare(self, config: Configuration) -> StreamCollection:
         """The case's utilities, prepared for ``config``."""
         return _get_hot_and_cold_utilities(
