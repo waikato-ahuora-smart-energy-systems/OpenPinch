@@ -95,6 +95,7 @@ def test_a_piece_beside_a_header_unit_is_named_in_a_warning(header, unit, unread
         ("emission factor (metric tonnes/MWh)", "kg/kWh", "kg/kWh"),
         *(("price ($/(kWh_e))", None, "$/kWh"), ("duty ((MWth))", None, "MW")),
         *(("duty (MW", None, "MW"), ("duty (kW (th)", None, "kW")),
+        *(("duty (MW))", None, "MW"), ("price ($/kWh)]", None, "$/kWh")),
         ("price (USD/(MWh(th)))", None, "USD/MWh"),
         ("emission factor (kgCO2/(MWh_th))", None, "kg/MWh"),
     ],

@@ -116,7 +116,7 @@ _BRACKETED = re.compile(r"\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)|\[.*?\]")
 def _split_header(text: str) -> tuple[str, list[str]]:
     """Return a header's name as a key and the texts of its brackets. One that is
     not closed holds the rest of the header."""
-    if any(text.count(pair[0]) != text.count(pair[1]) for pair in ("()", "[]")):
+    if any(text.count(pair[0]) > text.count(pair[1]) for pair in ("()", "[]")):
         text = re.sub(r"[\[(](.*)$", r"[\1]", text.replace("]", " "), count=1)
     key = _BRACKETED.sub("", text).lower().replace("δ", "d")
     bracketed = [found[1:-1].strip() for found in _BRACKETED.findall(text)]
