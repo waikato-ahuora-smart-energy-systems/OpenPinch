@@ -401,7 +401,8 @@ Changed results
   given by index (``"0"``, ``"1"``) are made smaller within ``HPR_CAPITAL_BUDGET``
   as those given by name are; they became 0 kW.
 - A heat pump or refrigerator duty above what there is to serve is cut to it, as
-  before, and a warning now gives both numbers and the period. ``HPR_LOAD_PERIOD_VALUES``
+  before, and a warning now gives the zone, the period where there are several, and
+  both numbers. ``HPR_LOAD_PERIOD_VALUES``
   beside ``HPR_LOAD_MODE`` ``"duty"`` is not read, and a warning says so.
 - ``total_site_heat_exchanger_network`` prices the joined networks of its
   processes at the options of the call. They were priced at the case's own, so

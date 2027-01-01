@@ -22,6 +22,7 @@ from ....domain.zone import Zone
 from ...targeting.cascade import get_process_heat_cascade
 from ...targeting.context import (
     add_total_site_target_without_heat,
+    place_name,
     wanted_of_the_mains,
     without_pocket_heat,
 )
@@ -84,6 +85,7 @@ def build_multiperiod_hpr_cases(
             config=zone.config,
             period_id=period_id,
             period_idx=period_idx,
+            place=place_name(zone, period_id),
         )
         if target_load < tol:
             # A period with no HPR load runs no heat pump, as a single-period

@@ -20,8 +20,10 @@ def resolve_hpr_target_load(
     config: Configuration | None = None,
     period_id: str | None = None,
     period_idx: int | None = None,
+    place: str | None = None,
 ) -> float:
-    """Return the requested HPR load capped by the available period duty."""
+    """Return the requested HPR load capped by the available period duty; the
+    warning that it is names ``place``, or the period alone."""
     if config is None:
         raise ValueError("config must be provided for HPR targeting.")
 
@@ -49,9 +51,9 @@ def resolve_hpr_target_load(
     if duty > Q_max * (1.0 + 1e-6) + tol:
         machine = "heat pump" if is_heat_pumping else "refrigeration"
         warnings.warn(
-            f"The {machine} load of {duty:g} kW asked for is more than there is to "
-            f"{'heat' if is_heat_pumping else 'cool'} in period {period_id or '0'}: "
-            f"it is cut to {Q_max:g} kW.",
+            f"{place or f'Period {period_id or 0}'}: the {machine} load of {duty:g} kW "
+            f"asked for is more than there is to "
+            f"{'heat' if is_heat_pumping else 'cool'}: it is cut to {Q_max:g} kW.",
             UserWarning,
             stacklevel=2,
         )

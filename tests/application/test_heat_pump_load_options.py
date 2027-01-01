@@ -7,12 +7,14 @@ and it is one load: a fraction, a duty or a duty by period.
 from __future__ import annotations
 
 import json
+import re
 from importlib.resources import files
 
 import pytest
 
 from OpenPinch import PinchProblem
 from OpenPinch.analysis.heat_pumps import service
+from OpenPinch.analysis.heat_pumps._multiperiod import preparation
 from OpenPinch.application._problem.accessors.design import DesignAccessor
 from OpenPinch.application.workflows import heat_pump_design
 from OpenPinch.contracts.hpr import HPRTargetingError
@@ -208,3 +210,29 @@ def test_a_duty_over_what_there_is_is_said_to_be_cut(monkeypatch, call):
         _sample("basic_pinch.json").target.carnot_heat_pump(**call)
 
     assert sizes == pytest.approx([750.0])
+
+
+@pytest.mark.parametrize(
+    "call",
+    [{}, {"options": {"HPR_MULTIPERIOD_OPTIMIZATION_ENABLED": True}}],
+)
+def test_a_duty_that_is_cut_names_its_zone_and_period(monkeypatch, call):
+    """A call for every zone gave several that could not be told apart. The
+    machine of one period and one that the periods share are sized apart."""
+
+    def sized(*_args, **_kwargs):
+        raise StopIteration
+
+    monkeypatch.setattr(service, "_get_hpr_targets", sized)
+    monkeypatch.setattr(preparation, "construct_HPRTargetInputs", sized)
+    case = json.loads((SAMPLES / "zonal_site.json").read_text())
+    case["options"] = {"PROBLEM_PERIOD_IDS": ["day", "night"]}
+    problem = PinchProblem(case, project_name="Site")
+    (zone, *_rest) = problem.master_zone.subzones.values()
+    place = re.escape(f"{zone.address} in period 'day': the heat pump load")
+
+    with (
+        pytest.warns(UserWarning, match=f"^{place}"),
+        pytest.raises(StopIteration),
+    ):
+        problem.target.carnot_heat_pump(zone=zone.address, load_duty=1e6, **call)
