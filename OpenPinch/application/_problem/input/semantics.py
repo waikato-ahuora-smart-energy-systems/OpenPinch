@@ -74,8 +74,13 @@ def semantic_issues(
     problem_inputs: TargetInput,
     *,
     context: ValidationContext,
+    of_a_zone: bool = False,
 ) -> list[ValidationIssue]:
-    """Return semantic validation issues for one validated problem definition."""
+    """Return semantic validation issues for one validated problem definition.
+
+    The periods of a case derived for one zone, ``of_a_zone``, may be alike: they
+    differ elsewhere on the site.
+    """
     from .validation import validation_record_label
 
     issues: list[ValidationIssue] = []
@@ -98,7 +103,8 @@ def semantic_issues(
             )
         )
 
-    if len(period_ids or ()) > 1 and not _periods_differ(problem_inputs, options):
+    several = len(period_ids or ()) > 1 and not of_a_zone
+    if several and not _periods_differ(problem_inputs, options):
         first, second, *_ = period_ids
         issues.append(
             ValidationIssue(

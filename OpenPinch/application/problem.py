@@ -348,6 +348,7 @@ class PinchProblem:
         _validate_problem_semantics(
             input_data,
             context=self._validation_context or {},
+            of_a_zone=isinstance(self, _ZoneCase),
         )
         if self._process_components:
             input_data.process_components = self._process_component_records()
@@ -908,6 +909,10 @@ class PinchProblem:
 
         invalidate_analysis(self)
 
+    def _zone_case(self, source: JsonDict) -> "PinchProblem":
+        """The case ``source`` of one zone of this one."""
+        return _ZoneCase(source, project_name=self.project_name)
+
     def _apply_loaded_source(self, loaded_source: _LoadedProblemSource) -> None:
         """Apply one normalized source bundle to this problem instance."""
         _input_loading.apply_loaded_source(self, loaded_source)
@@ -925,6 +930,10 @@ class PinchProblem:
             self,
             problem_inputs,
         )
+
+
+class _ZoneCase(PinchProblem):
+    """One zone of another case, as are the cases made of it by its type."""
 
 
 def _root_zone_name(problem: "PinchProblem") -> str | None:

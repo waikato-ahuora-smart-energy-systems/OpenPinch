@@ -115,7 +115,7 @@ def _zone_case(problem, zone):
     source["zone_tree"] = _tree_along(source["zone_tree"], _ancestry(zone))
     source["network"] = None
     source["plant_profile_data"] = []
-    case = type(problem)(source, project_name=problem.project_name)
+    case = problem._zone_case(source)
     site = problem._require_prepared_root_zone()
     if site.config.hens.forbidden_matches:
         case.update_options(
