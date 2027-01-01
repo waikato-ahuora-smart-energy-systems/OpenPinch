@@ -425,9 +425,10 @@ def table_with_its_rows(
 ) -> pd.DataFrame:
     """The table with at least its names, units and one data row, or refused as
     the one ``called`` so. A utility table may hold its names alone, as a JSON
-    case may give no utility."""
+    case may give no utility; a row without one is a utility."""
     least = max(row_units, row_data) + 1
-    if sheet_name == "Utility Data":
+    names = df_full.iloc[0].tolist() if len(df_full.index) else []
+    if sheet_name == "Utility Data" and any(_header_fields(names, sheet_name)[1]):
         least -= 1
         df_full = df_full.reindex(range(max(len(df_full.index), least)))
     if len(df_full.index) < least:

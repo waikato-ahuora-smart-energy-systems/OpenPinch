@@ -148,6 +148,13 @@ def test_an_unknown_fluid_is_refused_with_its_record(tmp_path, form, kind, recor
 
 
 @FORMS
+def test_a_lone_utility_without_column_names_is_refused(tmp_path, form):
+    """It was taken for the column names, and the default utilities for it."""
+    with pytest.raises(ValueError, match="must include at least 3 rows"):
+        _problem(tmp_path, form, STREAMS, UTILITIES[2:3])
+
+
+@FORMS
 @pytest.mark.parametrize("rows", [1, 2])
 def test_a_utility_table_may_have_no_utility(tmp_path, form, rows):
     """A JSON case may give none, and takes the default ones. A table with its
