@@ -568,6 +568,10 @@ def problem_records_from_frame(df_data: pd.DataFrame, units_map: dict) -> list:
         for column_name in _OPTIONAL_TEXT:
             if _is_blank_cell(record.get(column_name)):
                 record.pop(column_name, None)
+        active = record.get("active")
+        if isinstance(active, str):
+            # A column of 1 and blank cells is written to a CSV file as 1.0.
+            record["active"] = active.strip().removesuffix(".0")
     return records
 
 

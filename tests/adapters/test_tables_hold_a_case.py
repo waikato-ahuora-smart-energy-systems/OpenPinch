@@ -118,6 +118,22 @@ def test_a_table_holds_every_field_of_a_record(tmp_path, form):
 
 
 @FORMS
+@pytest.mark.parametrize(
+    ("cell", "heating"),
+    [("1.0", 500.0), ("0.0", 1500.0), ("FALSE ", 1500.0), (" yes", 500.0)],
+)
+def test_a_stream_is_active_by_any_usual_cell(tmp_path, form, cell, heating):
+    """Exported columns hold 1.0, and typed ones a space. Both were refused."""
+    streams = _with(STREAMS, active=["Active", None, cell, None])
+
+    target = _problem(
+        tmp_path, form, streams, UTILITIES
+    ).target.direct_heat_integration()
+
+    assert target.hot_utility_target == pytest.approx(heating)
+
+
+@FORMS
 @pytest.mark.parametrize("rows", [1, 2])
 def test_a_utility_table_may_have_no_utility(tmp_path, form, rows):
     """A JSON case may give none, and takes the default ones. A table with its
