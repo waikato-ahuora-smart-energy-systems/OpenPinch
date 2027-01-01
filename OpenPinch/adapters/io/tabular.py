@@ -13,9 +13,8 @@ import numpy as np
 import pandas as pd
 from pint.errors import PintError
 
-from ...contracts.units import INPUT_UNIT_RULES, standardise_input_value
+from ...contracts.units import INPUT_UNIT_RULES, drops_a_word, standardise_input_value
 from ...domain.enums import IntegrationType, TargetMethod, ZoneType
-from ...domain.value import Value, ureg
 
 
 def get_column_names_and_units(df_full, sheet_name, row_units=1):
@@ -111,11 +110,14 @@ _HEADER_ALIASES = {
 }
 
 
-_BRACKETED = re.compile(r"\((?:[^()]|\([^()]*\))*\)|\[.*?\]")
+_BRACKETED = re.compile(r"\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)|\[.*?\]")
 
 
 def _split_header(text: str) -> tuple[str, list[str]]:
-    """Return a header's name as a key and the texts of its brackets."""
+    """Return a header's name as a key and the texts of its brackets. One that is
+    not closed holds the rest of the header."""
+    if any(text.count(pair[0]) != text.count(pair[1]) for pair in ("()", "[]")):
+        text = re.sub(r"[\[(](.*)$", r"[\1]", text.replace("]", " "), count=1)
     key = _BRACKETED.sub("", text).lower().replace("δ", "d")
     bracketed = [found[1:-1].strip() for found in _BRACKETED.findall(text)]
     return re.sub(r"[^a-z0-9]", "", key), bracketed
@@ -159,7 +161,7 @@ _REWRITTEN = [
         (r"\bdeg(?=(?i:deg))", ""),
         (rf"(?i:\bdeg(?:rees?|s)?[\s._-]*{_SCALE})", r"deg\1"),
         (r"(?:^|(?<=[,;]))\s*in\s+", ""),
-        (r"(Wh?)[ _]?\(?(?:th|t|el|e)\)?(?![A-Za-z])", r"\1"),
+        (r"(Wh?)[ _]?(?:\((?:th|t|el|e)\)|(?:th|t|el|e)(?![A-Za-z]))", r"\1"),
         (r"(?:\bdelta|Δ)[ _]?(?=deg|[CFK]\b)", ""),
         (r"(?i:\b(?:metric\s+tons?|(?:metric\s+)?tonnes?)\b)", "t"),
         (r"(?<=[gtb])[\s-]*CO2(?:[\s_-]?eq?)?(?![A-Za-z])", ""),
@@ -242,7 +244,7 @@ def _column_unit(
         spelled = _spelled_unit(_plain(given))
         if spelled and _fits(field, spelled):
             given = spelled
-        elif _drops_a_word(given):
+        elif drops_a_word(given):
             raise ValueError(
                 f"{sheet_name}'s column {label!r} has the unit {given!r}, which "
                 "holds an angle or a ratio."
@@ -258,9 +260,10 @@ def _column_unit(
             if len(piece) > 1 and read[piece] not in _SHORT:
                 return read[piece]  # The input checks refuse it by name.
     if blank:
-        taken = f"default unit {INPUT_UNIT_RULES[field].canonical_unit!r}"
+        taken = f"default unit {INPUT_UNIT_RULES[field].canonical_unit!r}, unless an"
+        taken += " INPUT_UNIT option of the case names another"
         taken = f"header's {named!r}" if named else taken
-        warned = unread and re.search("[A-Za-z]", text)
+        warned = unread and any(map(str.isalpha, text))
     elif named and _same_unit(field, given, named):
         return given
     elif named and not unread:
@@ -288,24 +291,13 @@ def _canonical(field: str, number: float, unit: str) -> float:
     return float(standardise_input_value(value, field_name=field))
 
 
-def _drops_a_word(unit: str) -> bool:
-    """Whether Pint reads a word of ``unit`` as an angle or a ratio, which it
-    drops from a unit: "deg" is pi/180."""
-    try:
-        text = Value(1.0, unit=unit).unit.replace("$", "USD")
-        words = ureg.parse_units(text)._units
-    except (PintError, ValueError):
-        return False
-    return any(ureg.Unit(word).dimensionless for word in words)
-
-
 def _fits(field: str, unit: str) -> bool:
     """Whether ``unit`` is a unit that ``field`` can have."""
     try:
         _canonical(field, 1.0, unit)
     except (PintError, ValueError):
         return False
-    return not _drops_a_word(unit)
+    return True
 
 
 def _same_unit(field: str, first: str, second: str) -> bool:

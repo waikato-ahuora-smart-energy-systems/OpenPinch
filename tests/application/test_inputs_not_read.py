@@ -96,3 +96,14 @@ def test_periods_that_do_not_differ_are_reported(case, warned):
 
     with expected:
         _case(**{"PROBLEM_PERIOD_IDS": ["day", "night"]} | case)
+
+
+@pytest.mark.parametrize(
+    ("field", "unit"),
+    [("htc", "kW/m^2/(deg K)"), ("heat_capacity_flowrate", "kW/(deg K)")],
+)
+def test_a_unit_that_holds_an_angle_is_refused(field, unit):
+    """``deg`` alone is pi/180: a CP of 10 kW/(deg K) was read as 573. A table's
+    units row refuses it too."""
+    with pytest.raises(ValueError, match=rf"'H1'.*{field}.*angle or a ratio"):
+        _case({field: {"value": 10.0, "unit": unit}})

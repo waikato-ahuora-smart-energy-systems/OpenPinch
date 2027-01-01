@@ -30,6 +30,9 @@ Breaking changes and new refusals
   ignored with a warning, so a table that has them can give other results, or be
   refused for a value that is no number: a limit now limits, and a stream that is
   not ``active`` is left out.
+- A unit that holds an angle or a ratio is refused by name in a JSON case too, as in
+  a table: ``deg`` alone is an angle, so 10 ``kW/(deg K)`` was read as 573 kW/K. Write
+  ``kW/K``.
 - A utility's ``heat_flow`` changes nothing, and the case now says so as it loads:
   ``maximum_heat_flow`` is what limits a utility. Old exported workbooks may hold one,
   so they still load.
@@ -389,6 +392,13 @@ Changed results
   ``Duty [normal]`` and ``Duty [high]``) and a case without utilities, whose table
   holds its column names alone. The Excel template has the columns. Such a condenser
   was refused, and so were two columns of one field.
+- A table's header may have its unit in brackets of three levels, with a tag in a
+  denominator, or without the closing bracket: ``Price ($/(kWh_e))``,
+  ``Price (USD/(MWh(th)))``, ``Duty (kW (th)``. They took the default unit, or the
+  column was ignored. A unit in other letters, ``Duty (МВт)``, takes the default with
+  a warning, where it did so without a word.
+- ``design.design_basis()`` works on a case whose file says ``"options": null``, as
+  ``process_mvr.json`` does; it ended in a ``TypeError``.
 - A case that names several periods while no stream, utility or load differs between
   them says so as it loads, and how to give a value in each.
 

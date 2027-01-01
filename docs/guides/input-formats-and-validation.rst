@@ -128,7 +128,8 @@ semicolon the pieces are read one by one (``Q, MW``). Anything else, as in
 ``MW design``, ``1000 kW`` or ``EUR/MWh``, is no unit: the units row's or the
 default unit is taken, and a warning names the text and that unit. A symbol such
 as ``Ts``, and over a given units row a text without a unit word, is ignored. An
-angle or a ratio in a unit, as in ``kW*deg/K``, is an error in the units row.
+angle or a ratio in a unit, as in ``kW*deg/K``, is an error in the units row and
+in a JSON case.
 CSV cells are split by commas; a file split by semicolons or tabs is an error. A
 blank zone cell repeats the zone of the row above.
 

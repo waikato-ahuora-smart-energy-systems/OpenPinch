@@ -248,6 +248,18 @@ def test_a_median_basis_takes_each_streams_weighted_median():
     assert _stream(basis, "HT Flash").quantities["t_supply"] == pytest.approx(590.0)
 
 
+def test_a_case_file_with_null_options_has_a_basis():
+    """As ``process_mvr.json`` says: it ended in a TypeError."""
+    from OpenPinch.application.problem import PinchProblem
+
+    source = PinchProblem("process_mvr.json").to_problem_json()
+    source["options"] = None
+
+    basis = PinchProblem(source).design.design_basis()
+
+    assert basis.design_basis == "median"
+
+
 def test_a_one_member_cluster_is_its_period():
     problem = _periods_problem([1.0, 1.2, 1.5], [0.2, 0.5, 0.3])
 

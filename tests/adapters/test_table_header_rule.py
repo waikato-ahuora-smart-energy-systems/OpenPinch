@@ -36,12 +36,14 @@ def _unit_read(header, row=None):
         *("emission factor (long tons/MWh)", "emission factor (mt CO2/MWh)"),
         *("HTC (kW (m² K)⁻¹)", "HTC [kW (m2 K)^-1]", "HTC [kW (clean)/m2 K]"),
         *("HTC (kW/(m2, K))", "CP [kW (K)-1]", "CP (kW, per K)"),
+        *("duty (МВт)", "duty (千瓦)", "duty (MW [th)"),
     ],
 )
 def test_a_header_text_that_is_not_wholly_a_unit_leaves_the_default(header):
     # A tag, a multiplier or a foreign word was split off or read as a part of a
     # unit: 200 "F1" were 93 degC and a "mm Btu/h" one Btu/h (review finding M4).
-    with pytest.warns(UserWarning, match="in its header.*default unit"):
+    # The options of a workbook may name another default.
+    with pytest.warns(UserWarning, match="in its header.*default unit.*INPUT_UNIT"):
         assert _unit_read(header) is None
 
 
@@ -91,6 +93,10 @@ def test_a_piece_beside_a_header_unit_is_named_in_a_warning(header, unit, unread
         ("emission factor (metric tons/MWh)", None, "t/MWh"),
         ("emission factor (metric tons CO2/MWh)", "kg/kWh", "kg/kWh"),
         ("emission factor (metric tonnes/MWh)", "kg/kWh", "kg/kWh"),
+        *(("price ($/(kWh_e))", None, "$/kWh"), ("duty ((MWth))", None, "MW")),
+        *(("duty (MW", None, "MW"), ("duty (kW (th)", None, "kW")),
+        ("price (USD/(MWh(th)))", None, "USD/MWh"),
+        ("emission factor (kgCO2/(MWh_th))", None, "kg/MWh"),
     ],
 )
 def test_a_wholly_known_header_unit_is_read_without_a_warning(
