@@ -596,7 +596,7 @@ def _moved(
                 rejection_prices=(
                     rejection_prices(
                         marginal_rates(
-                            on_network, (record,), *ambient_year(moved.case)
+                            on_network, (record,), *ambient_year(moved.case, costing)
                         ),
                         costing,
                     )
@@ -1019,7 +1019,7 @@ def run_at_point(
                 tuple(
                     rates.rate(one.air_duty)
                     for rates, one in zip(
-                        ambient_year(run.case)[1], points, strict=True
+                        ambient_year(run.case, costing)[1], points, strict=True
                     )
                 ),
                 run.case._require_prepared_root_zone().config.costing

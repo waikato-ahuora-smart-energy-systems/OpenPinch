@@ -11,13 +11,13 @@ import warnings
 from typing import Any, Mapping, Sequence
 
 from ....domain.configuration_fields import _site_level_counts
-from ....domain.enums import StreamLoc, ZoneType
+from ....domain.enums import ZoneType
 from ..arguments import (
+    split_runtime_and_configuration_options,
     temporary_zone_configuration,
 )
 from ..output.design_view import HeatExchangerNetworkDesignView
 from ._design_common import (
-    default_utilities_beside_given,
     inner_design_runs,
     warned_of_default_utilities,
 )
@@ -225,29 +225,34 @@ class _SiteDesign:
                 lambda: self._site_design(width=width, depth=depth, options=options),
                 expired=None if deadline is None else expired,
             )
-            runs = run_level_counts(
-                self._problem,
-                counts,
-                design=lambda case: case.design._site_design(
-                    width=width, depth=depth, options=options
-                ),
-                early_stop=hens.site_level_early_stop,
-                placement=placement,
-                expired=None if deadline is None else expired,
-            )
-            runs, moves = refine_selected(
-                runs,
-                evaluate=lambda case, view: case.design.network_evolution(
-                    [move_seed(case, view.selected_network)],
-                    options=options,
-                    width=width,
-                    depth=depth,
-                ),
-                step=hens.site_level_step,
-                step_min=hens.site_level_step_min,
-                expired=None if deadline is None else expired,
-                given=self._problem,
-            )
+            # Levels are placed, and moved, at the prices and factors of the
+            # call, which the designs are made at.
+            _runtime, configuration = split_runtime_and_configuration_options(options)
+            root = self._problem._require_prepared_root_zone()
+            with temporary_zone_configuration(root, configuration):
+                runs = run_level_counts(
+                    self._problem,
+                    counts,
+                    design=lambda case: case.design._site_design(
+                        width=width, depth=depth, options=options
+                    ),
+                    early_stop=hens.site_level_early_stop,
+                    placement=placement,
+                    expired=None if deadline is None else expired,
+                )
+                runs, moves = refine_selected(
+                    runs,
+                    evaluate=lambda case, view: case.design.network_evolution(
+                        [move_seed(case, view.selected_network)],
+                        options=options,
+                        width=width,
+                        depth=depth,
+                    ),
+                    step=hens.site_level_step,
+                    step_min=hens.site_level_step_min,
+                    expired=None if deadline is None else expired,
+                    given=self._problem,
+                )
         runs = (*runs, given)
         # The given design may have made the problem's results.
         results = self._problem._results
@@ -547,19 +552,10 @@ class _SiteDesign:
             UserWarning,
             stacklevel=4,
         )
+        with temporary_zone_configuration(root, configuration):
+            inputs = self._view_inputs(root)
         return HeatExchangerNetworkDesignView(
-            result,
-            utility_names=[
-                f"{location.value}.{utility.name}"
-                for location, utilities in (
-                    (StreamLoc.HotU, self._problem.hot_utilities),
-                    (StreamLoc.ColdU, self._problem.cold_utilities),
-                )
-                for utility in utilities
-            ],
-            period_weights=self._period_weights(),
-            default_utilities=default_utilities_beside_given(root),
-            **self._emission_inputs(),
+            result, period_weights=self._period_weights(), **inputs
         )
 
     def _process_zones(self) -> list[str]:

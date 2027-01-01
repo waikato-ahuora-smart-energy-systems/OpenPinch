@@ -688,6 +688,19 @@ STEAM_PRICE_OPTION_KEYS = frozenset(
         "POWER_TURB_T_IN",
     }
 )
+# What a case's utilities are prepared with: what rejecting heat to ambient
+# costs, whether a default cooler stands beside the given ones, and the price
+# and the emission factor of one that gives none.
+UTILITY_OPTION_KEYS = frozenset(
+    {
+        "COSTING_CARBON_PRICE",
+        "COSTING_HPR_ELE_PRICE",
+        "COSTING_UTILITY_EMISSION_FACTOR",
+        "COSTING_UTILITY_PRICE",
+        "DIRECT_UTILITY_ORDER",
+        "ENV_TEMPERATURE",
+    }
+)
 USER_CONFIG_FIELD_SPECS: dict[str, ConfigurationFieldSpec] = {
     name: spec
     for name, spec in CONFIG_FIELD_SPECS.items()

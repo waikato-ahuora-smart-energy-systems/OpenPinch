@@ -488,10 +488,10 @@ class _DutyDesign:
             return {name: list(duties) for name, duties in held.items()}
         multiplier = (network.summary_metrics or {}).get("dt_cont_multiplier", 1.0)
         root = self._problem._require_prepared_root_zone()
-        hot = tuple(HOT_PREFIX + utility.name for utility in root.hot_utilities)
-        cold = tuple(COLD_PREFIX + utility.name for utility in root.cold_utilities)
         _runtime, configuration = split_runtime_and_configuration_options(options)
         with temporary_zone_configuration(root, configuration):
+            hot = tuple(HOT_PREFIX + utility.name for utility in root.hot_utilities)
+            cold = tuple(COLD_PREFIX + utility.name for utility in root.cold_utilities)
             targets = decomposition._calculate_openpinch_targets(
                 self._problem,
                 dTmin=nominal_approach_temperature(root.config, float(multiplier)),

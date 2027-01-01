@@ -913,6 +913,43 @@ def test_the_sweeps_level_moves_are_priced_by_the_cases_own_utilities(monkeypatc
     assert captured.get("given") is problem
 
 
+def test_the_sweeps_levels_are_placed_and_moved_at_the_options_of_its_call(
+    monkeypatch,
+):
+    """A placed level takes its price and its factor from the case's own
+    utilities. At the stored factor of 0 it was ranked as if it emitted
+    nothing, in a call that gives one of 0.3."""
+    from OpenPinch.application._problem.accessors import design
+    from OpenPinch.application.workflows import site_level_moves
+
+    factors = []
+
+    def factor(problem):
+        root = problem._require_prepared_root_zone()
+        factors.append(root.config.costing.utility_emission_factor)
+
+    monkeypatch.setattr(
+        site_levels, "run_level_counts", lambda problem, *a, **k: factor(problem) or ()
+    )
+    monkeypatch.setattr(
+        site_level_moves,
+        "refine_selected",
+        lambda runs, *, given, **_: factor(given) or (runs, []),
+    )
+    monkeypatch.setattr(
+        design.DesignAccessor, "_site_design", lambda self, **_: _designed(1.0)
+    )
+    monkeypatch.setattr(site_levels, "level_sweep_view", lambda *a, **k: None)
+    problem = _site()
+
+    problem.design.total_site_heat_exchanger_network(
+        levels="placed", options={"COSTING_UTILITY_EMISSION_FACTOR": 0.3}
+    )
+    factor(problem)
+
+    assert factors == [0.3, 0.3, 0.0]
+
+
 def test_the_given_levels_are_designed_when_the_counts_use_up_the_time(monkeypatch):
     """The baseline was designed last, so a sweep that ran into its limit had
     nothing to compare its counts with. The designs and the clock are

@@ -181,7 +181,6 @@ def test_exergy_does_not_stand_on_a_target_of_other_thermal_settings():
     [
         {"THERMAL_DT_CONT": 30.0},
         {"THERMAL_HTC": 2.0},
-        {"COSTING_UTILITY_PRICE": 50.0},
         {"PROBLEM_PERIOD_WEIGHTS": [2.0]},
         {"INPUT_UNIT_TEMPERATURE": "K"},
         {"POWER_TURBINE_WORK_ENABLED": True},

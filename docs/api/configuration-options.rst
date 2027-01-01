@@ -19,12 +19,18 @@ Effective values resolve as ``named keyword > options > stored config >
 default``. A per-call ``options`` argument applies to that call only;
 ``update_options(...)`` changes the stored value for later calls.
 
+An option gives the same answer in a call as stored in the case. Where it
+prices the utilities or decides whether a default cooler is needed
+(``COSTING_CARBON_PRICE``, ``COSTING_HPR_ELE_PRICE``,
+``COSTING_UTILITY_PRICE``, ``COSTING_UTILITY_EMISSION_FACTOR``,
+``ENV_TEMPERATURE``, ``DIRECT_UTILITY_ORDER``), the utilities are prepared
+again for that call, and the case keeps its own.
+
 The ``problem`` and ``input_units`` groups, ``THERMAL_DT_CONT``,
-``THERMAL_DT_PHASE_CHANGE``, ``THERMAL_HTC``, ``COSTING_UTILITY_PRICE``,
-``COSTING_UTILITY_EMISSION_FACTOR`` and ``COSTING_CARBON_PRICE`` are applied
-when the problem is loaded. Change them with ``update_options(...)``
-or a workspace scenario; a per-call ``options`` argument rejects them with a
-``ValueError``.
+``THERMAL_DT_PHASE_CHANGE``, ``THERMAL_HTC`` and
+``POWER_TURBINE_WORK_ENABLED`` are applied when the problem is loaded. Change
+them with ``update_options(...)`` or a workspace scenario; a per-call
+``options`` argument rejects them with a ``ValueError``.
 
 Method selectors such as ``HPR_TYPE``, ``ORC_MODEL`` and ``POWER_TURB_MODEL``
 are not options: the ``problem.target.*`` or ``problem.design.*`` method you

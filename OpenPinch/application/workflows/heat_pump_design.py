@@ -39,7 +39,11 @@ from ...contracts.hpr import (
     HPRTargetingError,
 )
 from ...contracts.units import standardise_input_value
-from ...domain.configuration_fields import STEAM_PRICE_OPTION_KEYS
+from ...domain.configuration_fields import (
+    CONFIG_FIELD_SPECS,
+    STEAM_PRICE_OPTION_KEYS,
+    UTILITY_OPTION_KEYS,
+)
 from ...domain.enums import ProblemTableLabel
 from .._problem.arguments import temporary_zone_configuration
 from .._problem.input.validation import InputValidationError
@@ -185,8 +189,7 @@ def _at_the_designs_electricity(options, *, stored, costing) -> dict:
     problem's ``stored`` ones. The heat pump call's own ``options`` win.
 
     The target bills every level at its utility's own price, as the networks
-    are ranked, so nothing else is the design's to set. (The carbon price is
-    fixed when a problem loads.)
+    are ranked, so nothing else is the design's to set.
     """
     out = dict(options or {})
     for key, field in _ELECTRICITY_KEYS.items():
@@ -318,9 +321,7 @@ def heat_pump_design_case(
         # are left out or given once.
         period_weights=dict(zip(problem.period_ids, root.weights, strict=True)),
         refrigeration=duty == "refrigeration",
-        ambient=ambient_rates(
-            root.cold_utilities, root.config, len(problem.period_ids) or 1
-        ),
+        ambient=ambient_year(problem, costing)[1],
     )
     share = None if load is None else HprLoad.model_validate(load).fraction
     if share is not None:
@@ -649,12 +650,15 @@ def design_with_heat_pump(
     # all read them.
     config = problem._require_prepared_root_zone().config
     hpr = config.hpr
-    # With a turbine, its settings too: they price the steam a machine saves.
-    turbine = STEAM_PRICE_OPTION_KEYS if config.power.turbine_work_enabled else ()
+    # Those the utilities are prepared with too, and with a turbine its
+    # settings: they price the steam and the cooling a machine saves.
+    priced = UTILITY_OPTION_KEYS
+    if config.power.turbine_work_enabled:
+        priced |= STEAM_PRICE_OPTION_KEYS
     asked_options = {
         key: value
         for key, value in (arguments.get("options") or {}).items()
-        if key.startswith(("HPR_", "COSTING_")) or key in turbine
+        if key.startswith(("HPR_", "COSTING_")) or key in priced
     } | dict(request.get("options") or {})
     request["options"] = asked_options
     # The machine's record is priced on them too, the exchangers on its
@@ -1452,12 +1456,21 @@ def heat_pump_network_case(problem, network):
     return type(problem)(source, project_name=problem.project_name)
 
 
-def ambient_year(problem) -> tuple[dict[str, float], tuple[AmbientRates, ...]]:
+def ambient_year(
+    problem, costing=None
+) -> tuple[dict[str, float], tuple[AmbientRates, ...]]:
     """The weight of each period of ``problem`` by its id, and what heat to
-    outside air costs in each, as its targets book it (``ambient_rates``)."""
+    outside air costs in each, as its targets book it (``ambient_rates``), at
+    the prices of ``costing``, a design's own, or of ``problem``."""
     root = problem._require_prepared_root_zone()
     weights = dict(zip(problem.period_ids, root.weights, strict=True))
-    return weights, ambient_rates(root.cold_utilities, root.config, len(weights))
+    prices = {
+        key: getattr(costing, CONFIG_FIELD_SPECS[key].config_path[1])
+        for key in UTILITY_OPTION_KEYS
+        if costing is not None and key.startswith("COSTING_")
+    }
+    with temporary_zone_configuration(root, prices):
+        return weights, ambient_rates(root.cold_utilities, root.config, len(weights))
 
 
 def rejecting_on(network, heat_pumps, costing, problem):
@@ -1468,7 +1481,7 @@ def rejecting_on(network, heat_pumps, costing, problem):
     machines = tuple(heat_pumps)
     if problem is None or not any(one.rejected_by_period for one in machines):
         return machines
-    return rejected_heat_on(network, machines, costing, *ambient_year(problem))
+    return rejected_heat_on(network, machines, costing, *ambient_year(problem, costing))
 
 
 def with_heat_pumps(view, heat_pumps, *, costing=None, problem=None):

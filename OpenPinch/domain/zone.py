@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import warnings
 from collections.abc import Sequence
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING, Any, Optional
 
 from .configuration import Configuration
 from .enums import ZoneType
@@ -84,6 +84,8 @@ class Zone:
         self._active = True
         # Made for the streams that the case places on the zone above.
         self.made_for_streams = False
+        # What the utilities were prepared from; only a case's top zone has it.
+        self.utility_inputs: Any = None
         if parent_zone is not None:
             self._period_ids = parent_zone._period_ids
             self._num_periods = (

@@ -336,6 +336,19 @@ Changed results
   ``update_options``. The options that the price reads can: a call with another
   ``POWER_ELE_PRICE``, inlet or efficiency pays for its steam at them, and
   leaves the case its own price.
+- An option gives the same answer in a call as stored in the case. Cooling was
+  priced once, when the case was loaded, so a call with another
+  ``COSTING_HPR_ELE_PRICE``, ``ENV_TEMPERATURE`` or ``DIRECT_UTILITY_ORDER`` kept
+  the case's price of its chillers, and its default cooler or the want of one: the
+  packaged multiperiod chilling dairy at 40 $/MWh in the call cost 110.92 $/h in
+  its turndown period, for 116.13. The case's utilities are now prepared again for
+  the call, from the prices given, and the case keeps its own, also after a call
+  that fails. ``COSTING_CARBON_PRICE``, ``COSTING_UTILITY_PRICE`` and
+  ``COSTING_UTILITY_EMISSION_FACTOR`` can now be given in a call too; they were
+  refused. A design reports its emissions, its default utilities and the heat its
+  machine rejects to air at the options of its call, as it prices its networks, and
+  ``levels="placed"`` places a site's levels at them. A target that an earlier call
+  made at another ``ENV_TEMPERATURE`` is no longer used again.
 - ``total_site_heat_exchanger_network`` prices the joined networks of its
   processes at the options of the call. They were priced at the case's own, so
   with ``COSTING_ANNUAL_OP_TIME`` of 4,000 h in the call one of them cost

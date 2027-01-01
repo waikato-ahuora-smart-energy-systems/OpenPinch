@@ -26,8 +26,8 @@ The carbon price applies to every utility cost OpenPinch computes: zone
 utility targets, heat pump and refrigeration targets, heat exchanger network
 synthesis and retrofit, site utility systems and ORC targets. The carbon
 price and the default factor are set on the problem (its options,
-``update_options`` or a workspace scenario), not per call: they shape the
-prepared utilities, so a per-call ``options`` value raises ``ValueError``.
+``update_options`` or a workspace scenario), or for one call in its
+``options``, with the same answer.
 
 Emission Factors
 ----------------

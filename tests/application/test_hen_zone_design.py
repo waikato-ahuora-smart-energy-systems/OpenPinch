@@ -245,6 +245,23 @@ def test_a_zone_case_keeps_the_sites_default_utilities():
     )
 
 
+def test_a_zone_case_keeps_them_for_the_options_of_a_call():
+    """A call prepares the utilities again at its own options, and a process
+    designed for its site is offered what the site is."""
+    from OpenPinch.application._problem.arguments import temporary_zone_configuration
+    from OpenPinch.application.workflows.case_derivation import _zone_case
+
+    site = PinchProblem(source=_two_zone_source("Site"))
+    case = _zone_case(site, site._resolve_target_zone("Site/B"))
+
+    with temporary_zone_configuration(
+        case._require_prepared_root_zone(), {"COSTING_UTILITY_PRICE": 50.0}
+    ):
+        offered = _utility_temperatures(case)
+
+    assert offered == _utility_temperatures(site)
+
+
 @pytest.mark.parametrize(("zone", "own"), [("A", [["A.H1", "A.C1"]]), ("B", [])])
 def test_a_zone_case_holds_the_forbidden_matches_of_its_own_streams(zone, own):
     """The other zones' pairs name nothing it has, so it would refuse them."""

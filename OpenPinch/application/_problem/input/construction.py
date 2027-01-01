@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from functools import partial
 from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
@@ -25,7 +24,7 @@ from ....domain.zone import Zone
 from . import canonicalization as _canonicalization
 from .segments import _create_segmented_process_stream
 from .utilities import (
-    _get_hot_and_cold_utilities,
+    UtilityInputs,
     _set_utilities_for_zone_and_subzones,
 )
 
@@ -95,15 +94,17 @@ def prepare_problem(
         hot_streams=process_streams.get_hot_process_streams(),
         cold_streams=process_streams.get_cold_process_streams(),
     )
-    utility_streams = _get_hot_and_cold_utilities(
-        utilities=utilities,
+    master_zone.utility_inputs = UtilityInputs(
+        utilities=tuple(utilities),
         hu_t_min=hu_t_min,
         cu_t_max=cu_t_max,
-        config=master_zone.config,
         dt_cont_multiplier=master_zone.dt_cont_multiplier,
         placement_multiplier=_largest_dt_cont_multiplier(master_zone),
-        cooling_need=partial(_cooling_need, master_zone),
+        cooling_need=tuple(
+            _cooling_need(master_zone, n) for n in range(len(master_zone.period_ids))
+        ),
     )
+    utility_streams = master_zone.utility_inputs.prepare(master_zone.config)
     master_zone = _set_utilities_for_zone_and_subzones(
         zone=master_zone,
         hot_utilities=utility_streams.get_hot_utility_streams(),

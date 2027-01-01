@@ -130,6 +130,7 @@ def _zone_case(problem, zone):
         deepcopy(site.hot_utilities),
         deepcopy(site.cold_utilities),
     )
+    case._require_prepared_root_zone().utility_inputs = site.utility_inputs
     case._invalidate_analysis()
     return case
 
@@ -235,6 +236,7 @@ def with_utilities_from(receiver, donor, *, project_name=None):
         prepared._master_zone.hot_utilities,
         prepared._master_zone.cold_utilities,
     )
+    derived._master_zone.utility_inputs = prepared._master_zone.utility_inputs
     derived._invalidate_analysis()
     return derived
 

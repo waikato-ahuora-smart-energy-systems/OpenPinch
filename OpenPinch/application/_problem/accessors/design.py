@@ -129,7 +129,6 @@ class DesignAccessor(
         self, service, *, surface, runtime, configuration, **service_kwargs
     ) -> HeatExchangerNetworkDesignView:
         from ....analysis.heat_exchanger_networks.results.record import running
-        from ....domain.enums import StreamLoc
         from ..targeting.provenance import make_provenance
         from ..targeting.state import commit_problem, snapshot_problem
 
@@ -137,7 +136,7 @@ class DesignAccessor(
         root = isolated._build_execution_master_zone()
         stored = stored_zone_settings(root)
         with temporary_zone_configuration(root, configuration):
-            # The call's own costing, which its emissions are reported at.
+            inputs = self._view_inputs(root)
             costing = root.config.costing
             filling = nullcontext()
             electricity = None
@@ -180,46 +179,37 @@ class DesignAccessor(
             if isolated._results is not None:
                 isolated._results.design = result
         view = HeatExchangerNetworkDesignView(
-            deepcopy(result),
-            utility_names=[
-                f"{location.value}.{utility.name}"
-                for location, utilities in (
-                    (StreamLoc.HotU, self._problem.hot_utilities),
-                    (StreamLoc.ColdU, self._problem.cold_utilities),
-                )
-                for utility in utilities
-            ],
-            period_weights=self._period_weights(),
-            default_utilities=default_utilities_beside_given(isolated._master_zone),
-            **self._emission_inputs(costing),
+            deepcopy(result), period_weights=self._period_weights(), **inputs
         )
         commit_problem(self._problem, isolated)
         return view
 
-    def _emission_inputs(self, costing=None) -> dict:
-        """What a design view needs for its emissions: each utility's
-        accounted emission factor in each period, by its network name, the
-        electricity factor and the operating hours, at ``costing`` (the
-        design call's own; the problem's when ``None``)."""
+    def _view_inputs(self, root) -> dict:
+        """What a design view takes from ``root``, read while the design
+        call's options hold on it: the utilities' network names, the default
+        ones beside given ones, each utility's accounted emission factor in
+        each period, by its network name, the electricity factor and the
+        operating hours."""
         from ....analysis.targeting.utilities import accounted_emission_factor
         from ....domain.enums import StreamLoc
 
-        if costing is None:
-            costing = self._problem._require_prepared_root_zone().config.costing
         periods = range(max(1, len(self._problem.period_ids)))
+        factors = {
+            f"{location.value}.{utility.name}": tuple(
+                accounted_emission_factor(utility, n) for n in periods
+            )
+            for location, utilities in (
+                (StreamLoc.HotU, root.hot_utilities),
+                (StreamLoc.ColdU, root.cold_utilities),
+            )
+            for utility in utilities
+        }
         return {
-            "emission_factors": {
-                f"{location.value}.{utility.name}": tuple(
-                    accounted_emission_factor(utility, n) for n in periods
-                )
-                for location, utilities in (
-                    (StreamLoc.HotU, self._problem.hot_utilities),
-                    (StreamLoc.ColdU, self._problem.cold_utilities),
-                )
-                for utility in utilities
-            },
-            "electricity_emission_factor": costing.ele_emission_factor,
-            "annual_op_time": costing.annual_op_time,
+            "utility_names": tuple(factors),
+            "default_utilities": default_utilities_beside_given(root),
+            "emission_factors": factors,
+            "electricity_emission_factor": root.config.costing.ele_emission_factor,
+            "annual_op_time": root.config.costing.annual_op_time,
         }
 
     def _period_weights(self) -> dict[str, float]:
