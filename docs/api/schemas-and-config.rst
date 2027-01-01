@@ -57,10 +57,10 @@ the targeting contributions. Unset, the search width sets the multipliers
 ``COSTING_UTILITY_PRICE``, the price of the default utilities.
 
 These defaults, ``THERMAL_DT_PHASE_CHANGE``, ``THERMAL_HTC``, the
-``INPUT_UNIT_*`` fields and the ``PROBLEM_*`` fields are applied when the
-problem is loaded. Change them with ``update_options(...)`` or a workspace
-scenario; passing them in a single ``target.*`` or ``design.*`` call's
-``options`` raises a ``ValueError``.
+``INPUT_UNIT_*``, ``PROBLEM_*`` and ``PROCESS_MVR_*`` fields and
+``POWER_TURBINE_WORK_ENABLED`` are applied when the problem is loaded. Change
+them with ``update_options(...)`` or a workspace scenario; passing them in a
+single ``target.*`` or ``design.*`` call's ``options`` raises a ``ValueError``.
 
 A negative ``dt_cont`` is allowed, with a validation warning, as a deliberate
 modelling choice. It lets the real composite curves cross, so the degree of

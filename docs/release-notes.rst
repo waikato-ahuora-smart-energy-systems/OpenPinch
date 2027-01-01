@@ -380,6 +380,9 @@ Changed results
   network to every period, finds its heat pump's loads and targets its machine at
   the options of the call too, ``DIRECT_*`` among them, and the warnings and the
   record of a result (``provenance``) name the cooler and the prices of the call.
+  ``PROCESS_MVR_ETA_COMP`` and ``PROCESS_MVR_ETA_MOTOR`` did nothing in a call, since
+  the machine is solved when it is added: a call given them is refused, and
+  ``update_options`` solves the machine again.
 - A heat pump load in the ``options`` of a call is read beside the load that the case
   holds. It was read beside the default, a fraction: in a case with ``HPR_LOAD_MODE``
   ``"duty"``, ``carnot_heat_pump(options={"HPR_LOAD_DUTY": 200})`` was refused, where

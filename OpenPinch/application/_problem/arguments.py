@@ -28,12 +28,13 @@ class _MissingArgument:
 MISSING = _MissingArgument()
 
 # Options consumed while the zone tree and its streams are built: input units,
-# problem structure, the defaults filled into streams and utilities, and the
-# switch that prices steam at the power it makes.
+# problem structure, the defaults filled into streams and utilities, the
+# efficiencies its process components are solved with, and the switch that
+# prices steam at the power it makes.
 LOAD_TIME_OPTION_KEYS = frozenset(
     name
     for name, spec in CONFIG_FIELD_SPECS.items()
-    if spec.group in {"problem", "input_units"}
+    if spec.group in {"problem", "input_units", "process_mvr"}
 ) | {
     "POWER_TURBINE_WORK_ENABLED",
     "THERMAL_DT_CONT",
@@ -194,9 +195,10 @@ def temporary_zone_configuration(root, overrides: Mapping[str, Any] | None):
     load_time = sorted(key for key in validated if key in LOAD_TIME_OPTION_KEYS)
     if load_time:
         raise ValueError(
-            f"{', '.join(load_time)} fill in input defaults when the problem is "
-            "loaded, so a per-call override cannot change them. Use "
-            "update_options(...) or a workspace scenario instead."
+            f"{', '.join(load_time)}: applied when the problem is loaded, its "
+            "input defaults filled in and its components solved, so a per-call "
+            "override cannot change it. Use update_options(...) or a workspace "
+            "scenario instead."
         )
     if not validated:
         yield

@@ -26,8 +26,8 @@ prices the utilities or decides whether a default cooler is needed
 ``ENV_TEMPERATURE``, ``DIRECT_UTILITY_ORDER``), the utilities are prepared
 again for that call, and the case keeps its own.
 
-The ``problem`` and ``input_units`` groups, ``THERMAL_DT_CONT``,
-``THERMAL_DT_PHASE_CHANGE``, ``THERMAL_HTC`` and
+The ``problem``, ``input_units`` and ``process_mvr`` groups,
+``THERMAL_DT_CONT``, ``THERMAL_DT_PHASE_CHANGE``, ``THERMAL_HTC`` and
 ``POWER_TURBINE_WORK_ENABLED`` are applied when the problem is loaded. Change
 them with ``update_options(...)`` or a workspace scenario; a per-call
 ``options`` argument rejects them with a ``ValueError``.

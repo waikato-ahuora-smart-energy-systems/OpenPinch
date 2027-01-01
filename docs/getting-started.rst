@@ -85,8 +85,8 @@ Named Scenarios
    comparison = workspace.compare_cases("baseline", "tight")
 
 Method arguments are one-call overrides, except for load-time keys (the
-``problem`` and ``input_units`` option groups, ``THERMAL_DT_CONT``,
-``THERMAL_DT_PHASE_CHANGE``, ``THERMAL_HTC`` and
+``problem``, ``input_units`` and ``process_mvr`` option groups,
+``THERMAL_DT_CONT``, ``THERMAL_DT_PHASE_CHANGE``, ``THERMAL_HTC`` and
 ``POWER_TURBINE_WORK_ENABLED``), which a per-call ``options`` argument rejects
 with ``ValueError``.
 ``update_options(...)`` changes the stored fallback for later calls. Configuration supplies engineering values; it

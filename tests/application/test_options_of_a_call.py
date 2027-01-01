@@ -310,7 +310,7 @@ def _another(name: str):
     sorted(
         name
         for name, spec in CONFIG_FIELD_SPECS.items()
-        if spec.group in {"costing", "direct", "environment"}
+        if spec.group in {"costing", "direct", "environment", "process_mvr"}
         and name not in LOAD_TIME_OPTION_KEYS
         and isinstance(spec.default, int | float | str)
     ),
@@ -324,6 +324,14 @@ def test_each_option_costs_the_same_in_a_call_as_in_the_case(option):
     assert _money(target.utility_cost) == pytest.approx(
         _money(stored.utility_cost), abs=1e-6
     )
+
+
+@pytest.mark.parametrize("option", ["PROCESS_MVR_ETA_COMP", "PROCESS_MVR_ETA_MOTOR"])
+def test_an_efficiency_of_a_process_mvr_is_refused_in_a_call(option):
+    """The machine is solved when it is added, so a call left it out without a
+    word; ``update_options`` solves it again."""
+    with pytest.raises(ValueError, match=rf"{option}.*update_options"):
+        _steam_and_cooling().target.direct_heat_integration(options={option: 0.6})
 
 
 def test_a_call_prices_cooling_at_its_own_electricity_price():
