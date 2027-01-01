@@ -126,6 +126,18 @@ def test_an_emission_factor_by_period_is_refused_by_name():
         )
 
 
+def test_an_emission_factor_may_be_a_list_of_one_value():
+    """That is one value for the year, and was refused as one per period."""
+    steam = UtilitySchema(
+        name="Steam",
+        type="Hot",
+        t_supply=250.0,
+        emission_factor={"values": [0.2], "unit": "kg/kWh"},
+    )
+
+    assert steam.emission_factor.values == [0.2]
+
+
 def test_target_input_accepts_period_value_payloads():
     payload = {
         "streams": [

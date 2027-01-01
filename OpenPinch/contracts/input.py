@@ -290,7 +290,7 @@ class UtilitySchema(BaseModel):
     @field_validator("emission_factor")
     @classmethod
     def _require_one_emission_factor(cls, value):
-        if hasattr(value, "values"):
+        if len(getattr(value, "values", ())) > 1:
             raise ValueError(
                 "a utility's emission factor is one value for the year, not one "
                 "per period; give {'value': ..., 'unit': 'kg/kWh'}."
