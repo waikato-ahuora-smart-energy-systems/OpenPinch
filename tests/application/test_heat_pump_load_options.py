@@ -99,6 +99,28 @@ def test_a_case_given_another_load_mode_drops_the_load_it_had(stored):
     }
 
 
+def _stored(problem, options):
+    problem.update_options(options)
+
+
+def _in_a_call(problem, options):
+    _selected(problem, options=options)
+
+
+def _beside_a_named_duty(problem, options):
+    _selected(problem, options=options, load_duty=300.0)
+
+
+@pytest.mark.parametrize("give", [_stored, _in_a_call, _beside_a_named_duty])
+@pytest.mark.parametrize("stored", [DUTY, BY_PERIOD])
+def test_a_full_load_beside_a_duty_is_refused_as_any_fraction_is(stored, give):
+    """1.0 is the default, and was left out without a word."""
+    problem = _sample("basic_pinch.json", **stored)
+
+    with pytest.raises(ValueError, match="HPR_LOAD_FRACTION cannot be supplied"):
+        give(problem, {"HPR_LOAD_FRACTION": 1.0})
+
+
 def test_duties_by_period_beside_one_duty_are_said_to_be_left_out(monkeypatch):
     """They were left out without a word. A stored case may hold both, so it is
     not refused."""

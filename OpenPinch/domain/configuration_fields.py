@@ -796,6 +796,8 @@ def _validate_configuration_options(
     defaults = {name: spec.default for name, spec in CONFIG_FIELD_SPECS.items()}
     held = defaults | dict(stored or {})
     mode = held["HPR_LOAD_MODE"]
+    if stored:
+        refuse_a_fraction_beside(mode, options)
     if stored and validated.get("HPR_LOAD_MODE", mode) != mode:
         loads = ("HPR_LOAD_FRACTION", "HPR_LOAD_DUTY", "HPR_LOAD_PERIOD_VALUES")
         validated = {key: defaults[key] for key in loads} | validated
@@ -986,6 +988,20 @@ def _enum_value(name: str, value: Any, enum_cls: type[Enum]) -> Any:
             f"Allowed values are: {allowed_str}."
         )
     return value
+
+
+def refuse_a_fraction_beside(mode: str, options: Mapping[str, Any]) -> None:
+    """Refuse an HPR_LOAD_FRACTION of ``options``, its default 1.0 too, for a case
+    or a call whose load has another ``mode``. Beside an HPR_LOAD_MODE it is part
+    of all the options of a case."""
+    if (
+        mode != "fraction"
+        and options.get("HPR_LOAD_FRACTION") is not None
+        and "HPR_LOAD_MODE" not in options
+    ):
+        raise ValueError(
+            f"HPR_LOAD_FRACTION cannot be supplied when HPR_LOAD_MODE is {mode!r}."
+        )
 
 
 def _validate_hpr_load_options(

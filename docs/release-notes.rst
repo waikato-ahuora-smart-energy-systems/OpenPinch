@@ -390,7 +390,9 @@ Changed results
   ``update_options``, drops the load of the mode before it, so that a case with a duty
   can go back to a fraction. A case takes its own options back:
   ``problem.update_options(dict(problem.config))`` was refused for every case, because
-  an empty ``HPR_LOAD_PERIOD_VALUES`` counted as given.
+  an empty ``HPR_LOAD_PERIOD_VALUES`` counted as given. ``HPR_LOAD_FRACTION`` alone is
+  refused beside a duty, at 1.0 too, in a call as in ``update_options``; give
+  ``HPR_LOAD_MODE`` with it.
 - A network design with ``heat_pump=`` takes the load that the ``HPR_LOAD_*`` options
   ask for, stored in the case or given in the call, and designs that size alone. It
   left the options out without a word and tried every size. The full load, the

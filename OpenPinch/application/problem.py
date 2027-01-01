@@ -16,7 +16,10 @@ from ..contracts.output import TargetOutput
 from ..contracts.reporting import ProblemReport, ReportMetric
 from ..contracts.utility_placement import UtilityPlacementResult
 from ..contracts.workspace import ValidationReport
-from ..domain.configuration_fields import USER_CONFIG_FIELD_SPECS
+from ..domain.configuration_fields import (
+    USER_CONFIG_FIELD_SPECS,
+    refuse_a_fraction_beside,
+)
 from ..domain.stream_collection import StreamCollection
 from ..domain.targets import BaseTargetModel
 from ..domain.zone import Zone
@@ -787,6 +790,8 @@ class PinchProblem:
         problem_inputs = self.to_problem_json()
         current_options = problem_inputs.get("options") or {}
         mode = current_options.get("HPR_LOAD_MODE", "fraction")
+        if not replace:
+            refuse_a_fraction_beside(mode, options)
         if options.get("HPR_LOAD_MODE", mode) != mode:
             # A heat pump has one load: another mode drops the one it had.
             current_options = {
