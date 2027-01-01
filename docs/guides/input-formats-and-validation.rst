@@ -123,7 +123,8 @@ own name and common spellings; case, spaces and underscores are ignored:
 A column's unit comes from the units row or, where that is blank, from brackets
 in its header: ``Duty (MW)``. When both are given they must agree. A text in
 brackets counts as a unit only when all of it is made of known unit words, as in
-``kW/m2K``, ``kW/m2 deg. C``, ``kW K-1`` and ``MMBtu/h``; at a comma or a
+``kW/m2K``, ``kW/m2 deg. C``, ``kW K-1`` and ``MMBtu/h``; a pressure is absolute,
+in ``bar`` or ``bara``, ``psi`` or ``psia``, and no gauge pressure is read. At a comma or a
 semicolon the pieces are read one by one (``Q, MW``). Anything else, as in
 ``MW design``, ``1000 kW`` or ``EUR/MWh``, is no unit: the units row's or the
 default unit is taken, and a warning names the text and that unit. A symbol such

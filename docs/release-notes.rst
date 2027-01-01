@@ -31,7 +31,8 @@ Breaking changes and new refusals
   refused for a value that is no number: a limit now limits, and a stream that is
   not ``active`` is left out. A fluid is one of CoolProp, so "Steam" and "Milk" are
   refused, as is another word than a phase or TRUE or FALSE in the columns for those.
-  Each error names the stream or utility.
+  Each error names the stream or utility. A pressure is absolute: ``bara`` and
+  ``psia`` are read as ``bar`` and ``psi``.
 - A unit that holds an angle or a ratio is refused by name in a JSON case too, as in
   a table: ``deg`` alone is an angle, so 10 ``kW/(deg K)`` was read as 573 kW/K. Write
   ``kW/K``.

@@ -101,6 +101,8 @@ def test_a_piece_beside_a_header_unit_is_named_in_a_warning(header, unit, unread
         *(("ps (bar)", None, "bar"), ("supply pressure [kPa]", None, "kPa")),
         *(("pt (MPa)", None, "MPa"), ("pt (psi)", None, "psi")),
         *(("pt (Pa)", None, "Pa"), ("pt (atm)", None, "atm")),
+        *(("ps (bara)", None, "bar"), ("pt (psia)", None, "psi")),
+        *(("ps (kPaa)", None, "kPa"), ("ps (bar)", "bara", "bar")),
     ],
 )
 def test_a_wholly_known_header_unit_is_read_without_a_warning(

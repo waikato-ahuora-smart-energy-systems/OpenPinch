@@ -136,6 +136,7 @@ _ANY_CASE = {
     **{"megawatt": "MW", "megawatts": "MW"},
     **{"lb": "lb", "lbs": "lb", "hr": "h", "hour": "h", "usd": "USD"},
     **{"pa": "Pa", "kpa": "kPa", "mpa": "MPa", "bar": "bar", "psi": "psi"},
+    **{"bara": "bar", "psia": "psi", "kpaa": "kPa"},
     **{"atm": "atm", "degc": "degC", "celsius": "degC", "degcelsius": "degC"},
     **{"degf": "degF", "fahrenheit": "degF", "degfahrenheit": "degF"},
     **{"degk": "K", "kelvin": "K", "degkelvin": "K"},
