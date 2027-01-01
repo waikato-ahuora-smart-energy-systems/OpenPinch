@@ -22,6 +22,7 @@ from OpenPinch.analysis.heat_pumps.design_point import (
     evaluate_design_point,
 )
 from OpenPinch.application._problem.accessors.design import DesignAccessor
+from OpenPinch.application._problem.accessors.target import TargetAccessor
 from OpenPinch.application.workflows import heat_pump_design
 from OpenPinch.application.workflows.heat_pump_free import run_at_point
 from OpenPinch.application.workflows.refrigerator_design import with_the_rest
@@ -440,6 +441,28 @@ def test_a_machine_grows_enough_for_a_network_to_show_it(monkeypatch):
     assert grown.record.evaporator_duty == pytest.approx(
         run.record.evaporator_duty * (1.0 + 1e-6), rel=1e-9
     )
+
+
+def test_what_a_machine_leaves_is_targeted_at_the_options_of_the_call(monkeypatch):
+    """So its targets warn of the prices of the call, not the case's."""
+    run = _designed_around(_dairy(monkeypatch))
+    target = TargetAccessor.direct_heat_integration
+    asked = []
+
+    def targeted(self, **arguments):
+        asked.append(arguments.get("options"))
+        return target(self, **arguments)
+
+    def design(_case, _multiplier):
+        raise WorkflowContractError("No cold utility given can cool Milk.")
+
+    monkeypatch.setattr(TargetAccessor, "direct_heat_integration", targeted)
+    call = {"COSTING_UTILITY_PRICE": 90.0}
+
+    with pytest.raises(WorkflowContractError, match="can cool Milk"):
+        heat_pump_design._designed(design, run, 1.0, arguments={"options": call})
+
+    assert asked and all(options == call for options in asked)
 
 
 def test_each_period_gives_the_machine_what_it_left_there(monkeypatch):

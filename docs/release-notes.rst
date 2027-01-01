@@ -376,7 +376,10 @@ Changed results
   refused. A design reports its emissions, its default utilities and the heat its
   machine rejects to air at the options of its call, as it prices its networks, and
   ``levels="placed"`` places a site's levels at them. A target that an earlier call
-  made at another ``ENV_TEMPERATURE`` is no longer used again.
+  made at another ``ENV_TEMPERATURE`` is no longer used again. A design fits its
+  network to every period, finds its heat pump's loads and targets its machine at
+  the options of the call too, ``DIRECT_*`` among them, and the warnings and the
+  record of a result (``provenance``) name the cooler and the prices of the call.
 - A heat pump load in the ``options`` of a call is read beside the load that the case
   holds. It was read beside the default, a fraction: in a case with ``HPR_LOAD_MODE``
   ``"duty"``, ``carnot_heat_pump(options={"HPR_LOAD_DUTY": 200})`` was refused, where

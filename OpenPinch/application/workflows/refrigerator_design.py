@@ -72,7 +72,7 @@ def designed_off_the_water(designed, run, off_the_water, arguments):
     return [*pairs, *kept]
 
 
-def with_the_rest(run, multiplier, least=0.0):
+def with_the_rest(run, multiplier, least=0.0, options=None):
     """``run`` with its refrigerator larger by the cooling it leaves, where that
     is less than ``HEAT_PUMP_TRIM`` of what it takes, and by the share ``least``
     of its size at least, or ``None``.
@@ -95,7 +95,7 @@ def with_the_rest(run, multiplier, least=0.0):
         case = type(run.case)(source, project_name=run.case.project_name)
         scaled = _scaled(case, multiplier)
         targets = [
-            scaled.target.direct_heat_integration(period_id=period)
+            scaled.target.direct_heat_integration(period_id=period, options=options)
             for period in scaled.period_ids
         ]
         return (

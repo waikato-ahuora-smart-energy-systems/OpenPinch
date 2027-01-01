@@ -12,6 +12,11 @@ from contextvars import ContextVar
 
 import numpy as np
 
+from ..arguments import (
+    split_runtime_and_configuration_options,
+    temporary_zone_configuration,
+)
+
 # The duty (kW) on a default utility a design is quiet about.
 _DEFAULT_DUTY_TOL = 1e-3
 
@@ -114,13 +119,13 @@ def warned_of_default_utilities(view):
     return view
 
 
-def warn_of_a_utility_in_segments(problem, view, forbidden) -> None:
+def warn_of_a_utility_in_segments(problem, view, options) -> None:
     """Warn, naming both, when the selected network takes duty from a utility
     dearer than one in segments that has heat to spare and starts far enough
     from the stream: it may stand at the end of a stream only, over its whole
     range, so a design can miss a cheaper network with it. The prices hold
-    their carbon, as the design's do, and a pair in ``forbidden`` (the call's
-    ``HENS_FORBIDDEN_MATCHES``) is passed over. For a public method of the
+    their carbon, as the design's do, and a pair in ``HENS_FORBIDDEN_MATCHES``
+    is passed over, both at the call's ``options``. For a public method of the
     design accessor, whose caller the warning points at; quiet inside
     ``inner_design_runs``."""
     if _INNER_RUN.get():
@@ -129,7 +134,14 @@ def warn_of_a_utility_in_segments(problem, view, forbidden) -> None:
     from ....analysis.targeting.utilities import price_at
 
     zone = problem.master_zone
-    carbon = zone.config.costing.carbon_price
+    _runtime, configuration = split_runtime_and_configuration_options(options)
+    with temporary_zone_configuration(zone, configuration):
+        carbon = zone.config.costing.carbon_price
+        forbidden = zone.config.hens.forbidden_matches
+        sides = {
+            side: dict(getattr(zone, f"{side}_utilities").items())
+            for side in ("hot", "cold")
+        }
     with_carbon = ", each with its carbon," if carbon else ""
 
     def barred(unit, end: str, key: str) -> bool:
@@ -142,7 +154,7 @@ def warn_of_a_utility_in_segments(problem, view, forbidden) -> None:
         ("hot", "source_stream", "sink_outlet_temperature", 1.0),
         ("cold", "sink_stream", "source_outlet_temperature", -1.0),
     ):
-        utilities = dict(getattr(zone, f"{side}_utilities").items())
+        utilities = sides[side]
         if not any(utility.has_segments for utility in utilities.values()):
             continue
         units = {

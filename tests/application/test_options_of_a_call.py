@@ -258,6 +258,20 @@ def test_a_machine_is_recorded_at_the_air_price_of_its_call(monkeypatch):
     assert called == held
 
 
+def test_a_target_names_the_cooler_and_price_of_its_call():
+    """Cooling is worth what heat to the default cooler costs, at 50 $/MWh."""
+    option = {"COSTING_UTILITY_PRICE": 50.0}
+
+    called = _limited_cooling().target.direct_heat_integration(options=option)
+    stored = _limited_cooling(**option).target.direct_heat_integration()
+
+    sinks = [
+        target.provenance.effective_settings["AMBIENT_SINK"]
+        for target in (called, stored)
+    ]
+    assert sinks[0] == sinks[1]
+
+
 def test_a_fit_holds_the_utility_levels_of_its_call():
     """With nothing but the case's own two utilities to cool with at 0 degC
     outside, there is no default cooler to hold at a duty."""

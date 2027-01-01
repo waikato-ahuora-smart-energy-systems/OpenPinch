@@ -30,7 +30,7 @@ at this level, `arguments.py`, resolves public workflow arguments against option
 - Zone configurations and utilities are restored after the override scope, including on error. [arguments.py:temporary_zone_configuration]
 
 ## Side Effects
-- `temporary_zone_configuration` replaces `zone.config`, and where it prepares the utilities again `zone.hot_utilities` and `zone.cold_utilities`, on every zone of the tree it is given for the duration of the block. `PinchProblem.master_zone` is a copy, so a step that reads the problem itself needs the prepared root. [arguments.py:temporary_zone_configuration]
+- `temporary_zone_configuration` replaces `zone.config`, and where it prepares the utilities again `zone.hot_utilities` and `zone.cold_utilities`, on every zone of the tree it is given for the duration of the block. `PinchProblem.master_zone` is a copy, so a step that reads the problem itself needs the prepared root. What a call reads of the zones or the configuration (a fit, a check, a warning, the record of a result) is read within the block, or takes the objects read there: after it they are the case's own. [arguments.py:temporary_zone_configuration]
 
 ## Verification
 - Run: `uv run --no-sync pytest tests/application/test_effective_arguments_properties.py`

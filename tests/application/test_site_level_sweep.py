@@ -16,14 +16,16 @@ import pytest
 
 from OpenPinch.analysis.heat_exchanger_networks.errors import WorkflowContractError
 from OpenPinch.analysis.utility_placement.errors import NoFeasiblePlacementError
+from OpenPinch.application._problem.input.utilities import ambient_sinks
 from OpenPinch.application.problem import PinchProblem
-from OpenPinch.application.workflows import site_levels
+from OpenPinch.application.workflows import site_level_moves, site_levels
 from OpenPinch.domain.enums import HeatExchangerKind
 from tests.application.test_site_heat_exchanger_network import (
     _process,
     _site,
     _solvers_available,
     _steam_main_site,
+    _utility,
 )
 from tests.support.search import GREEDY_EVOLUTION
 
@@ -715,6 +717,33 @@ def test_a_count_whose_placement_raises_is_recorded_and_the_others_designed():
 
     assert [run.status for run in runs] == ["designed", "failed", "designed"]
     assert runs[1].message == message
+
+
+def test_a_sweep_is_recorded_at_the_prices_of_its_call(monkeypatch):
+    """Nothing is placed or designed here."""
+    sinks = []
+
+    def recorded(problem, _runs, **_settings):
+        sinks.append(ambient_sinks(problem.master_zone.cold_utilities))
+        return SimpleNamespace()
+
+    monkeypatch.setattr(site_levels, "given_levels_run", lambda *_a, **_k: None)
+    monkeypatch.setattr(site_levels, "run_level_counts", lambda *_a, **_k: ())
+    monkeypatch.setattr(site_level_moves, "refine_selected", lambda *_a, **_k: ((), ()))
+    monkeypatch.setattr(site_levels, "level_sweep_view", recorded)
+    # At 0 degC outside the river, at 3, is a way out for heat; at 15 it is not.
+    option = {"ENV_TEMPERATURE": 0.0}
+    case = _site().to_problem_json()
+    case["utilities"].append(_utility("River", "Cold", 3.0, 7.0, 1.0))
+    called, stored = PinchProblem(case), PinchProblem(case)
+    stored.update_options(option)
+
+    for problem, options in ((called, option), (stored, None)):
+        problem.design.total_site_heat_exchanger_network(
+            levels="placed", level_counts=[2], options=options
+        )
+
+    assert sinks[0] == sinks[1]
 
 
 def test_the_cheapest_count_is_selected():

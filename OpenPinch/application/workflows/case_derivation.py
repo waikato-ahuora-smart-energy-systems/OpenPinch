@@ -430,7 +430,7 @@ def _tree_node(tree: dict, path: list[str]) -> dict:
     return node
 
 
-def _require_heat_pump_site_target(case, target) -> None:
+def _require_heat_pump_site_target(case, target, options=None) -> None:
     """Raise unless ``case`` targets as the utility heat pump ``target`` did.
 
     The case holds the heat pump as streams that the site's utility levels
@@ -443,7 +443,9 @@ def _require_heat_pump_site_target(case, target) -> None:
     """
     copy = type(case)(case.to_problem_json(), project_name=case.project_name)
     site = copy.target.indirect_heat_integration(
-        zone=target.provenance.zone_address, period_id=target.period_id
+        zone=target.provenance.zone_address,
+        period_id=target.period_id,
+        options=options,
     )
     wanted = (
         float(target.hot_utility_target),

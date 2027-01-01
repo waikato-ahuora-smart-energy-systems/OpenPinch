@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import pytest
 
+from OpenPinch import PinchProblem
 from OpenPinch.analysis.heat_exchanger_networks.errors import WorkflowContractError
 from OpenPinch.analysis.heat_exchanger_networks.reporting.verification import (
     verify_network_feasibility,
@@ -116,6 +117,27 @@ def test_a_site_design_whose_evolution_fails_returns_the_joined_process_networks
     assert network.summary_metrics["site_total_annual_cost"] == pytest.approx(
         network.total_annual_cost
     )
+
+
+def test_the_joined_networks_record_names_the_cooler_of_the_call(monkeypatch):
+    # At 0 degC outside the river, at 3, is a way out for heat; at 15 it is not.
+    monkeypatch.setattr(design.DesignAccessor, "network_evolution", _failing_evolution)
+    option = {"ENV_TEMPERATURE": 0.0}
+    case = site._site().to_problem_json()
+    case["utilities"].append(site._utility("River", "Cold", 3.0, 7.0, 1.0))
+    called, stored = PinchProblem(case), PinchProblem(case)
+    stored.update_options(option)
+
+    sinks = []
+    for problem, options in ((called, option), (stored, None)):
+        with pytest.warns(UserWarning, match="site evolution failed"):
+            view = problem.design.total_site_heat_exchanger_network(
+                width=0, depth=1, options=options
+            )
+        settings = view.result.provenance.effective_settings
+        sinks.append(settings.get("AMBIENT_SINK"))
+
+    assert sinks[0] == sinks[1]
 
 
 def test_a_joined_network_the_site_balance_cannot_close_is_left_out(monkeypatch):

@@ -393,7 +393,7 @@ def test_a_design_frees_each_heat_pump_within_the_budget_it_asks(monkeypatch):
         return run, view
 
     monkeypatch.setattr(design, "heat_pump_design_case", lambda *a, **k: object())
-    monkeypatch.setattr(design, "_design_or_trimmed", lambda d, run, m: (run, NO_VIEW))
+    monkeypatch.setattr(design, "_design_or_trimmed", lambda d, run, *_: (run, NO_VIEW))
     # The stub run has no case to collect failed fits on (W12 row 12.0).
     monkeypatch.setattr(design, "_fixed_because", lambda run, arguments: "")
     monkeypatch.setattr(design, "_freed", freed)
@@ -734,7 +734,7 @@ def test_a_heat_pump_is_targeted_with_the_calls_settings_under_its_own(monkeypat
         return object()
 
     monkeypatch.setattr(design, "heat_pump_design_case", case)
-    monkeypatch.setattr(design, "_design_or_trimmed", lambda d, run, m: (run, NO_VIEW))
+    monkeypatch.setattr(design, "_design_or_trimmed", lambda d, run, *_: (run, NO_VIEW))
     monkeypatch.setattr(design, "_fixed_because", lambda run, arguments: "")
     monkeypatch.setattr(design, "_scaled", lambda problem, multiplier: problem)
     monkeypatch.setattr(design, "_load_fractions", lambda *a, **k: [0.5])

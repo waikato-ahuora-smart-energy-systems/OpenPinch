@@ -121,6 +121,22 @@ def test_the_prices_compared_hold_the_carbon_that_the_design_pays_for():
 
 @pytest.mark.solver
 @needs_solvers
+@pytest.mark.parametrize(("case", "call"), [(0.0, 100.0), (100.0, 0.0)])
+def test_the_prices_compared_are_those_of_the_call(case, call):
+    # Steam at 40 $/MWh costs 90 with its carbon at 100 $/t, a clean oil 45.
+    said = _warned(
+        STEAM | {"emission_factor": 0.5},
+        _in_segments(45.0),
+        WATER,
+        in_case={"COSTING_CARBON_PRICE": case},
+        options={"COSTING_CARBON_PRICE": call},
+    )
+
+    assert len(said) == (1 if call else 0)
+
+
+@pytest.mark.solver
+@needs_solvers
 @pytest.mark.parametrize("given", ["in_case", "options"])
 def test_an_oil_that_may_not_heat_the_stream_is_not_named(given):
     # In one line it gives the same design (review finding limits-rating-warn-4).

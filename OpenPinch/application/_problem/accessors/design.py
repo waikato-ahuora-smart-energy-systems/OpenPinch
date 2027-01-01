@@ -137,6 +137,7 @@ class DesignAccessor(
         stored = stored_zone_settings(root)
         with temporary_zone_configuration(root, configuration):
             inputs = self._view_inputs(root)
+            cold_utilities = root.cold_utilities
             costing = root.config.costing
             filling = nullcontext()
             electricity = None
@@ -175,6 +176,7 @@ class DesignAccessor(
                 isolated._master_zone,
                 period_ids=period_ids,
                 settings=settings,
+                cold_utilities=cold_utilities,
             )
             if isolated._results is not None:
                 isolated._results.design = result
@@ -419,7 +421,7 @@ class DesignAccessor(
                     multipliers=search.dt_cont_multipliers,
                     arguments=arguments,
                 )
-            warn_of_a_utility_in_segments(problem, view, hens.forbidden_matches)
+            warn_of_a_utility_in_segments(problem, view, options)
             return warned_of_default_utilities(view)
         if zone is not None:
             target = self._problem._resolve_target_zone(zone)
@@ -476,7 +478,7 @@ class DesignAccessor(
             view = self._synthesise(
                 basis=basis, period_id=period_id, record=record, **arguments
             )
-            warn_of_a_utility_in_segments(self._problem, view, hens.forbidden_matches)
+            warn_of_a_utility_in_segments(self._problem, view, options)
             return warned_of_default_utilities(view)
         with inner_design_runs():
             view = self._design_finalised(
@@ -488,7 +490,7 @@ class DesignAccessor(
                 basis_clusters=basis_clusters,
                 arguments=arguments,
             )
-        warn_of_a_utility_in_segments(self._problem, view, hens.forbidden_matches)
+        warn_of_a_utility_in_segments(self._problem, view, options)
         return warned_of_default_utilities(view)
 
     def _synthesise(
@@ -516,7 +518,8 @@ class DesignAccessor(
 
         if basis == "all" and not self._problem.period_results:
             single_run = self._problem._results is not None
-            self._problem.target.all_periods.all_heat_integration()
+            _runtime, call = split_runtime_and_configuration_options(options)
+            self._problem.target.all_periods.all_heat_integration(options=call)
             if single_run:
                 # This run is the design's own: the user's stays on show.
                 self._problem._last_run_all_periods = False

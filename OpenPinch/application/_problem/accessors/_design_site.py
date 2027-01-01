@@ -263,8 +263,8 @@ class _SiteDesign:
             results.design = (
                 winner.view.result.model_copy(deep=True) if winner.given else previous
             )
-        return warned_of_default_utilities(
-            level_sweep_view(
+        with temporary_zone_configuration(root, configuration):
+            view = level_sweep_view(
                 self._problem,
                 runs,
                 settings={
@@ -275,7 +275,7 @@ class _SiteDesign:
                     "HENS_SITE_LEVEL_MOVES": [move.row() for move in moves],
                 },
             )
-        )
+        return warned_of_default_utilities(view)
 
     def _site_design(self, *, width, depth, options) -> HeatExchangerNetworkDesignView:
         """The site design with the case's utilities (``levels="given"``)."""
@@ -532,13 +532,14 @@ class _SiteDesign:
             ranked_networks=outcomes,
         )
         select_network(result)
-        result.provenance = make_provenance(
-            self._problem,
-            "design.total_site_heat_exchanger_network",
-            root,
-            period_ids=tuple(root.period_ids),
-            settings={**root.config._values, **configuration},
-        )
+        with temporary_zone_configuration(root, configuration):
+            result.provenance = make_provenance(
+                self._problem,
+                "design.total_site_heat_exchanger_network",
+                root,
+                period_ids=tuple(root.period_ids),
+                settings={**root.config._values, **configuration},
+            )
         if self._problem._results is not None:
             self._problem._results.design = result
         warnings.warn(
