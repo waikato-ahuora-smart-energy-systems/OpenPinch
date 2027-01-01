@@ -397,7 +397,9 @@ Changed results
   ask for, stored in the case or given in the call, and designs that size alone. It
   left the options out without a word and tried every size. The full load, the
   default, still asks for no size in particular, in the case and in a call; ask for
-  that size alone with ``heat_pump={"load": {"fraction": 1.0}}``.
+  that size alone with ``heat_pump={"load": {"fraction": 1.0}}``. Loads by period
+  given by index (``"0"``, ``"1"``) are made smaller within ``HPR_CAPITAL_BUDGET``
+  as those given by name are; they became 0 kW.
 - A heat pump or refrigerator duty above what there is to serve is cut to it, as
   before, and a warning now gives both numbers and the period. ``HPR_LOAD_PERIOD_VALUES``
   beside ``HPR_LOAD_MODE`` ``"duty"`` is not read, and a warning says so.

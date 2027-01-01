@@ -839,7 +839,7 @@ def design_with_heat_pump(
                         load,
                         cheapest,
                         float(capital_budget),
-                        asked=_asked_loads(run.target),
+                        asked=_asked_loads(run.target, problem.period_ids),
                         config=config,
                     )
                     tried.append((smaller, designed))
@@ -928,11 +928,17 @@ def _load_within_budget(
     }
 
 
-def _asked_loads(target) -> dict[str, float]:
-    """The load (kW) that ``target`` was asked for in each period with one."""
+def _asked_loads(target, period_ids: Mapping[str, int]) -> dict[str, float]:
+    """The load (kW) that ``target`` was asked for in each period with one, by
+    its name and by its index, as loads by period may be given."""
     details = target.hpr_details
     periods = getattr(details, "period_outputs", None) or (target.period_id,)
-    return dict(zip(periods, details.asked_loads, strict=True))
+    asked = dict(zip(periods, details.asked_loads, strict=True))
+    return {
+        str(index): asked[period]
+        for period, index in period_ids.items()
+        if period in asked
+    } | asked
 
 
 def _costing(problem, options: Mapping):
