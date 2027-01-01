@@ -7,7 +7,8 @@ from copy import deepcopy
 
 import pytest
 
-from OpenPinch import PinchProblem
+from OpenPinch import PinchProblem, PinchWorkspace
+from OpenPinch.contracts.input import TargetInput
 
 HOT = {
     "zone": "Plant",
@@ -67,6 +68,44 @@ def test_weights_beside_a_value_are_those_of_the_periods(declared, weights, take
         else pytest.raises(ValueError, match="'H1'.*heat_flow.*PROBLEM_PERIOD_WEIGHTS")
     ):
         _case({"heat_flow": duty}, **options)
+
+
+def _with_weights(weights, source=dict):
+    """Two periods whose price repeats ``weights``, those of the case."""
+    price = {"values": [10.0, 20.0], "unit": "$/MWh", "weights": weights}
+    case = {
+        "streams": [HOT | {"t_supply": 100.0, "t_target": 200.0}],
+        "utilities": [STEAM | {"price": price}],
+        "options": {
+            "PROBLEM_PERIOD_IDS": ["low", "high"],
+            "PROBLEM_PERIOD_WEIGHTS": weights,
+        },
+    }
+    return PinchProblem(source(deepcopy(case)))
+
+
+def _updated(problem):
+    problem.update_options({"PROBLEM_PERIOD_WEIGHTS": [1.0, 1.0]})
+    return problem
+
+
+def _scenario(problem):
+    workspace = PinchWorkspace(problem)
+    return workspace.scenario("even", options={"PROBLEM_PERIOD_WEIGHTS": [1.0, 1.0]})
+
+
+def _utilities_of(problem):
+    return _with_weights([1.0, 1.0]).with_utilities_from(problem)
+
+
+@pytest.mark.parametrize("source", [dict, TargetInput.model_validate])
+@pytest.mark.parametrize("change", [_updated, _scenario, _utilities_of])
+def test_a_case_that_repeats_its_weights_takes_others(change, source):
+    """The weights beside a value were refused when those of the year changed."""
+    changed = change(_with_weights([1.0, 3.0], source))
+
+    weights = list(changed.master_zone.weights)
+    assert weights[0] == pytest.approx(weights[1])
 
 
 @pytest.mark.parametrize(
