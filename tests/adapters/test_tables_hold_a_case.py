@@ -134,6 +134,20 @@ def test_a_stream_is_active_by_any_usual_cell(tmp_path, form, cell, heating):
 
 
 @FORMS
+@pytest.mark.parametrize(
+    ("kind", "record"),
+    [("streams", "Stream 1 'H'"), ("utilities", "Utility 1 'Steam'")],
+)
+def test_an_unknown_fluid_is_refused_with_its_record(tmp_path, form, kind, record):
+    """A fluid is one of CoolProp. The error named no stream or utility."""
+    tables = {"streams": STREAMS, "utilities": UTILITIES}
+    tables[kind] = _with(tables[kind], fluid=["Fluid", None, "Whey", None])
+
+    with pytest.raises(ValueError, match=f"{record}: field .*fluid_name.*'Whey'"):
+        _problem(tmp_path, form, **tables)
+
+
+@FORMS
 @pytest.mark.parametrize("rows", [1, 2])
 def test_a_utility_table_may_have_no_utility(tmp_path, form, rows):
     """A JSON case may give none, and takes the default ones. A table with its

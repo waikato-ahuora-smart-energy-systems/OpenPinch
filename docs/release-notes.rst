@@ -29,7 +29,9 @@ Breaking changes and new refusals
   fluid, ``active`` and a utility's ``maximum_heat_flow`` are read. They were
   ignored with a warning, so a table that has them can give other results, or be
   refused for a value that is no number: a limit now limits, and a stream that is
-  not ``active`` is left out.
+  not ``active`` is left out. A fluid is one of CoolProp, so "Steam" and "Milk" are
+  refused, as is another word than a phase or TRUE or FALSE in the columns for those.
+  Each error names the stream or utility.
 - A unit that holds an angle or a ratio is refused by name in a JSON case too, as in
   a table: ``deg`` alone is an angle, so 10 ``kW/(deg K)`` was read as 573 kW/K. Write
   ``kW/K``.

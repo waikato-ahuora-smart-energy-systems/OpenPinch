@@ -22,6 +22,7 @@ from ....domain.configuration_fields import (
     input_unit_options_to_map,
 )
 from ....domain.enums import StreamType
+from ....domain.fluids import validate_coolprop_fluid_name
 from ....domain.value import Value
 
 ValidationContext = dict[str, list[dict[str, Any]]]
@@ -283,6 +284,24 @@ def semantic_issues(
                 period_ids=period_ids,
             )
         )
+
+    for section in ("streams", "utilities"):
+        for index, record in enumerate(getattr(problem_inputs, section)):
+            try:
+                if record.fluid_name:
+                    validate_coolprop_fluid_name(record.fluid_name)
+            except ValueError as error:
+                issues.append(
+                    _build_issue(
+                        severity="error",
+                        section=section,
+                        record_index=index,
+                        record_label=validation_record_label(section, index, context),
+                        path_field="fluid_name",
+                        field="fluid_name",
+                        message=str(error),
+                    )
+                )
 
     return issues
 

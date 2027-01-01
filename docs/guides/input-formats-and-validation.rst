@@ -117,8 +117,8 @@ own name and common spellings; case, spaces and underscores are ignored:
 - ``h_supply`` (``Supply enthalpy``) and ``h_target`` (``Target enthalpy``), which a
   condenser or a boiler at one temperature needs (see `Canonical Input Fields`_),
   ``p_supply`` (``Supply pressure``), ``p_target`` (``Target pressure``),
-  ``fluid_name`` (``Fluid``), ``fluid_phase`` and ``active``
-  (``TRUE`` or ``FALSE``; a blank cell is ``TRUE``).
+  ``fluid_name`` (``Fluid``, a CoolProp name such as ``Water``), ``fluid_phase``
+  and ``active`` (``TRUE`` or ``FALSE``; a blank cell is ``TRUE``).
 
 A column's unit comes from the units row or, where that is blank, from brackets
 in its header: ``Duty (MW)``. When both are given they must agree. A text in
