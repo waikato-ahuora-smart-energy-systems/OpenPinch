@@ -518,8 +518,7 @@ class DesignAccessor(
 
         if basis == "all" and not self._problem.period_results:
             single_run = self._problem._results is not None
-            _runtime, call = split_runtime_and_configuration_options(options)
-            self._problem.target.all_periods.all_heat_integration(options=call)
+            self._problem.target.all_periods.all_heat_integration()
             if single_run:
                 # This run is the design's own: the user's stays on show.
                 self._problem._last_run_all_periods = False

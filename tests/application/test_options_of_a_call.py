@@ -211,6 +211,30 @@ def test_utilities_made_again_for_a_call_are_those_of_the_case(
     assert cost_of({}, options) == pytest.approx(cost, abs=1e-3)
 
 
+def test_the_targets_beside_a_design_are_those_of_the_case(monkeypatch):
+    """A design over every period makes them once and leaves them on the problem:
+    made at the options of its call, they were shown beside every later design."""
+
+    def no_network(*_args, **_kwargs):
+        raise StopIteration
+
+    monkeypatch.setattr(design.DesignAccessor, "_run", no_network)
+    problem = _limited_cooling(PROBLEM_PERIOD_IDS=["day", "night"])
+    with pytest.raises(StopIteration):
+        problem.design.heat_exchanger_network(
+            design_basis="all", options={"COSTING_UTILITY_PRICE": 9.0}
+        )
+
+    shown = problem.period_results
+
+    problem.target.all_periods.all_heat_integration()
+    assert shown.keys() == problem.period_results.keys() != set()
+    for period, results in problem.period_results.items():
+        assert [_money(target.utility_cost) for target in shown[period].targets] == (
+            pytest.approx([_money(target.utility_cost) for target in results.targets])
+        )
+
+
 def _cooled_by_the_default(*_args, **_kwargs):
     """A design's search, which here finds 100 kW on the default cooler."""
     network = HeatExchangerNetwork.from_structure(
