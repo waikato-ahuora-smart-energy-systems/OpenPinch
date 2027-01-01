@@ -129,6 +129,76 @@ def test_an_option_that_prices_utilities_holds_in_a_call(option, value):
     )
 
 
+_CHILLED = {
+    "streams": [("A", "H", 90.0, 8.0, 1500.0), ("A", "C", 40.0, 80.0, 300.0)],
+    "utilities": [
+        ("Steam", "Hot", 220.0, 219.0, 30.0),
+        ("Water", "Cold", 22.0, 27.0, 2.0, None, 0.05),
+        ("Tower", "Cold", 24.0, 29.0, 3.0),
+        ("Chill", "Cold", 2.0, 6.0, 15.0),
+    ],
+}
+_TWO_ZONES = {
+    "streams": [
+        ("A", "H", 200.0, 50.0, 3000.0),
+        ("A", "C", 40.0, 140.0, 1000.0),
+        ("B", "H", 120.0, 50.0, 800.0),
+        ("B", "C", 60.0, 170.0, 1400.0),
+    ],
+    "utilities": [
+        ("Steam", "Hot", 220.0, 219.0, 30.0),
+        ("LP", "Both", 130.0, 129.0, 20.0, 300.0),
+        ("Water", "Cold", 22.0, 27.0, 2.0, 400.0),
+    ],
+    "zone_tree": {
+        "name": "Plant",
+        "type": "Site",
+        "children": [
+            {"name": "A", "type": "Process Zone"},
+            {"name": "B", "type": "Process Zone", "dt_cont_multiplier": 3.0},
+        ],
+    },
+}
+
+
+@pytest.mark.parametrize(
+    ("case", "target", "options", "cost"),
+    [
+        (_CHILLED, "direct", {"COSTING_CARBON_PRICE": 200.0}, 17.354),
+        (_TWO_ZONES, "total_site", {"COSTING_UTILITY_PRICE": 20.0}, 65.346),
+    ],
+    ids=["another cooler sets the price", "a zone with a wider approach"],
+)
+def test_utilities_made_again_for_a_call_are_those_of_the_case(
+    case, target, options, cost
+):
+    """At that carbon price the tower is the cheapest cooler, whose price the rest
+    of the cooling has, and a zone's multiplier widens its utilities' approach."""
+
+    def records(kind: str, fields: str) -> list[dict]:
+        common = {"dt_cont": 5.0, "htc": 1.0}
+        return [common | dict(zip(fields.split(), row)) for row in case[kind]]
+
+    def cost_of(stored: dict, called: dict) -> float:
+        problem = PinchProblem(
+            {
+                "streams": records("streams", "zone name t_supply t_target heat_flow"),
+                "utilities": records(
+                    "utilities",
+                    "name type t_supply t_target price maximum_heat_flow"
+                    " emission_factor",
+                ),
+                "zone_tree": case.get("zone_tree"),
+                "options": stored,
+            }
+        )
+        run = getattr(problem.target, f"{target}_heat_integration")
+        return _money(run(options=called).utility_cost)
+
+    assert cost_of(options, {}) == pytest.approx(cost, abs=1e-3)
+    assert cost_of({}, options) == pytest.approx(cost, abs=1e-3)
+
+
 def _cooled_by_the_default(*_args, **_kwargs):
     """A design's search, which here finds 100 kW on the default cooler."""
     network = HeatExchangerNetwork.from_structure(
