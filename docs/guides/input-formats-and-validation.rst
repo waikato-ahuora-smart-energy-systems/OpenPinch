@@ -134,9 +134,10 @@ CSV cells are split by commas; a file split by semicolons or tabs is an error. A
 blank zone cell repeats the zone of the row above.
 
 A case with several periods has a column for each, with the name of the period in
-brackets after the field. Any field with a unit may have them, and a field that is
-the same in every period keeps one column. This is a ``streams.csv`` with two
-periods, in which C needs 1,500 kW and then 1,800:
+brackets after the field. Any field with a unit may have them, except a utility's
+emission factor, which is one value for the year, and a field that is the same in every
+period keeps one column. This is a ``streams.csv`` with two periods, in which C needs
+1,500 kW and then 1,800:
 
 .. code-block:: text
 
@@ -145,15 +146,16 @@ periods, in which C needs 1,500 kW and then 1,800:
    Plant,H,200,100,1000,1000
    Plant,C,50,150,1500,1800
 
-A workbook lists the periods in its ``Options`` sheet,
-``PROBLEM_PERIOD_IDS`` = ``['normal', 'high']``; a text in brackets that is not
-listed there is read as a unit. CSV files have no options, so there the columns
-name the periods, in their order: two or more columns of one field whose brackets
-hold no unit. A unit may stand beside the period, ``Duty (MW) [high]``, and is the
-same in every period. Every period needs its column, and a value in one period is
-given in all; only a utility's ``maximum_heat_flow`` may be blank in some, where
-there is then no limit. Whatever the source, a case that names several periods
-while no stream, utility or load differs between them loads with a warning.
+A workbook lists the periods in its ``Options`` sheet, ``PROBLEM_PERIOD_IDS`` =
+``['normal', 'high']``; a text in brackets that is not listed there is read as a unit.
+CSV files have no options, so there the columns name the periods, in their order: two or
+more columns of one field whose brackets hold no word of a unit. ``Case A`` is such a
+name; ``Case C`` and ``hour 1`` are not, and are an error there. A unit may stand beside
+the period, ``Duty (MW) [high]``, and is the same in every period. Every period needs
+its column, and a value in one period is given in all; only a utility's
+``maximum_heat_flow`` may be blank in some, where there is then no limit. Whatever the
+source, a case that names several periods while no stream, utility or load differs
+between them loads with a warning.
 
 A column with an unrecognised header is ignored with a warning, and two
 columns for the same field and period are an error. A header row with no recognised name

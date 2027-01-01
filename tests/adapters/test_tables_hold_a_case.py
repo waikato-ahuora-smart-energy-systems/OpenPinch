@@ -193,6 +193,19 @@ def test_a_table_holds_a_duty_in_each_period(tmp_path, form, first, unit):
     assert heating["high"].hot_utility_target == pytest.approx(800.0)
 
 
+def test_a_period_named_by_a_unit_is_refused_with_the_reason(tmp_path):
+    """CSV files have no options to list it in, so it is taken for a unit. They
+    were refused as two columns for one field, without a word of the name."""
+    streams = _with(
+        [row[:4] for row in STREAMS],
+        c=["Duty [Case C]", "kW", 1000.0, 1500.0],
+        f=["Duty [Case F]", "kW", 1000.0, 1800.0],
+    )
+
+    with pytest.raises(ValueError, match="name of a period may hold no word of a unit"):
+        _problem(tmp_path, "csv", streams, UTILITIES)
+
+
 def test_a_case_gives_one_answer_as_json_csv_and_workbook(tmp_path):
     """Two periods with a condenser and a limit on the steam, each with its value
     in each period."""

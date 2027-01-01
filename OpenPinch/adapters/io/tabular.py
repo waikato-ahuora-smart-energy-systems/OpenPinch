@@ -399,8 +399,10 @@ def _map_header_row(
             raise ValueError(
                 f"{sheet_name} has more than one column for {field!r}: "
                 f"{', '.join(repr(column) for column in columns)}."
-                + " List the periods they are for as PROBLEM_PERIOD_IDS in the options."
-                * bool(periods_in_headers(header, sheet_name))
+                + " For a column in each period, list the periods in brackets as"
+                " PROBLEM_PERIOD_IDS in the options; CSV files have none, and there"
+                " the name of a period may hold no word of a unit."
+                * any(_split_header(column)[1] for column in columns)
             )
     unknown = [label for label, f in zip(labels, fields) if label and not f]
     if unknown:
