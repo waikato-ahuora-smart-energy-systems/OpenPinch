@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import warnings
+
 import numpy as np
 
-from ....domain.configuration import Configuration
+from ....domain.configuration import Configuration, tol
 
 __all__ = ["resolve_hpr_target_load"]
 
@@ -35,17 +37,25 @@ def resolve_hpr_target_load(
     if hpr.load_mode == "fraction":
         return Q_max * float(hpr.load_fraction)
     if hpr.load_mode == "duty":
-        return min(float(hpr.load_duty), Q_max)
-    if hpr.load_mode == "period_values":
-        return min(
-            _resolve_hpr_period_load(
-                hpr.load_period_values,
-                period_id=period_id,
-                period_idx=period_idx,
-            ),
-            Q_max,
+        duty = float(hpr.load_duty)
+    elif hpr.load_mode == "period_values":
+        duty = _resolve_hpr_period_load(
+            hpr.load_period_values,
+            period_id=period_id,
+            period_idx=period_idx,
         )
-    raise ValueError(f"Unsupported HPR_LOAD_MODE {hpr.load_mode!r}.")
+    else:
+        raise ValueError(f"Unsupported HPR_LOAD_MODE {hpr.load_mode!r}.")
+    if duty > Q_max * (1.0 + 1e-6) + tol:
+        machine = "heat pump" if is_heat_pumping else "refrigeration"
+        warnings.warn(
+            f"The {machine} load of {duty:g} kW asked for is more than there is to "
+            f"{'heat' if is_heat_pumping else 'cool'} in period {period_id or '0'}: "
+            f"it is cut to {Q_max:g} kW.",
+            UserWarning,
+            stacklevel=2,
+        )
+    return min(duty, Q_max)
 
 
 def _resolve_hpr_period_load(

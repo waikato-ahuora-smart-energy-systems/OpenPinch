@@ -786,6 +786,14 @@ class PinchProblem:
 
         problem_inputs = self.to_problem_json()
         current_options = problem_inputs.get("options") or {}
+        mode = current_options.get("HPR_LOAD_MODE", "fraction")
+        if options.get("HPR_LOAD_MODE", mode) != mode:
+            # A heat pump has one load: another mode drops the one it had.
+            current_options = {
+                key: value
+                for key, value in current_options.items()
+                if not key.startswith("HPR_LOAD_")
+            }
         problem_inputs["options"] = (
             deepcopy(options)
             if replace

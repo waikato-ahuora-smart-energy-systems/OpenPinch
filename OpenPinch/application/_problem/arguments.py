@@ -188,7 +188,9 @@ def temporary_zone_configuration(root, overrides: Mapping[str, Any] | None):
     An override that the case's utilities are prepared with has them prepared
     again for the call, from what the case gives; the zones' own are put back
     afterwards."""
-    validated = validate_internal_configuration_options(dict(overrides or {}))
+    validated = validate_internal_configuration_options(
+        dict(overrides or {}), stored=root.config._values
+    )
     load_time = sorted(key for key in validated if key in LOAD_TIME_OPTION_KEYS)
     if load_time:
         raise ValueError(

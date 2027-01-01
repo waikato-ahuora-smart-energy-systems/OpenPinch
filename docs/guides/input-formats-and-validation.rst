@@ -106,7 +106,8 @@ own name and common spellings; case, spaces and underscores are ignored:
 - ``heat_flow`` (``ΔH``, ``Duty``), ``heat_capacity_flowrate`` (``CP``,
   streams only, used for the heat flow when it is not given), ``dt_cont``
   (``ΔTcont``), ``htc`` and
-  ``price`` (utilities only). A utility given no price is priced at
+  ``price`` (utilities only). A utility's ``heat_flow`` is not read, and a warning
+  says so: give ``maximum_heat_flow`` to limit it. A utility given no price is priced at
   ``COSTING_UTILITY_PRICE`` (100 $/MWh by default), with one warning that
   names it and that price. A case given no utilities at all gets a default
   hot utility ``HU`` and cold utility ``CU`` at that same price, and this
@@ -206,7 +207,8 @@ Naming the Site and its Periods
 ``Community`` or ``Region`` holds several sites, a ``Process Zone`` is a single
 process). In a case with several periods ``PROBLEM_PERIOD_IDS`` lists their
 names in the order of every ``values`` list and ``PROBLEM_PERIOD_WEIGHTS`` the
-share of the year of each. ``problem.with_periods()`` writes both for you.
+share of the year of each. ``problem.with_periods()`` writes both for you. The
+weights are those of every value: other ``weights`` beside one value are refused.
 
 A stream's ``zone`` names its process, and ``/`` leads into it: ``A/Digester``
 is the zone Digester of the process A. The site's own name may come first,

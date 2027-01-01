@@ -21,6 +21,13 @@ Breaking changes and new refusals
 - A utility's ``emission_factor`` given by period is refused by name: it is one value
   for the year. It ended in "only 0-dimensional arrays can be converted to Python
   scalars".
+- Period ``weights`` given beside one value are refused unless they are the case's
+  own, ``PROBLEM_PERIOD_WEIGHTS`` or equal periods without it. They were dropped
+  without a word. A case that holds others loaded before: take them out, and give the
+  weights once, in the options.
+- A utility's ``heat_flow`` changes nothing, and the case now says so as it loads:
+  ``maximum_heat_flow`` is what limits a utility. Old exported workbooks may hold one,
+  so they still load.
 - Heat pump, refrigerator, MVR heat pump, ORC and cogeneration calls always return
   a target. Where a zone or period has nothing to serve, or nothing pays, it is the
   case without a machine: its own utilities, no work and no capital, with the zone,
@@ -352,6 +359,21 @@ Changed results
   machine rejects to air at the options of its call, as it prices its networks, and
   ``levels="placed"`` places a site's levels at them. A target that an earlier call
   made at another ``ENV_TEMPERATURE`` is no longer used again.
+- A heat pump load in the ``options`` of a call is read beside the load that the case
+  holds. It was read beside the default, a fraction: in a case with ``HPR_LOAD_MODE``
+  ``"duty"``, ``carnot_heat_pump(options={"HPR_LOAD_DUTY": 200})`` was refused, where
+  ``load_duty=200`` served 200 kW. Another ``HPR_LOAD_MODE``, in a call or in
+  ``update_options``, drops the load of the mode before it, so that a case with a duty
+  can go back to a fraction. A case takes its own options back:
+  ``problem.update_options(dict(problem.config))`` was refused for every case, because
+  an empty ``HPR_LOAD_PERIOD_VALUES`` counted as given.
+- A network design with ``heat_pump=`` takes the load that the ``HPR_LOAD_*`` options
+  ask for, stored in the case or given in the call, and designs that size alone. It
+  left the options out without a word and tried every size. The full load, the
+  default, still asks for no size in particular.
+- A heat pump or refrigerator duty above what there is to serve is cut to it, as
+  before, and a warning now gives both numbers and the period. ``HPR_LOAD_PERIOD_VALUES``
+  beside ``HPR_LOAD_MODE`` ``"duty"`` is not read, and a warning says so.
 - ``total_site_heat_exchanger_network`` prices the joined networks of its
   processes at the options of the call. They were priced at the case's own, so
   with ``COSTING_ANNUAL_OP_TIME`` of 4,000 h in the call one of them cost

@@ -588,6 +588,28 @@ def heat_pump_request(heat_pump) -> dict[str, Any]:
     return request
 
 
+def _load_in_options(problem, options: Mapping) -> dict[str, Any] | None:
+    """The ``load`` that the ``HPR_LOAD_*`` options of ``problem`` ask for, with
+    those of ``options`` over them; ``None`` when they ask for none: a full
+    load that ``options`` does not name is the default."""
+    root = problem._require_prepared_root_zone()
+    given = {k: v for k, v in options.items() if k.startswith("HPR_LOAD_")}
+    with temporary_zone_configuration(root, given):
+        hpr = copy(root.config.hpr)
+    if hpr.load_mode == "duty":
+        return {"duty": {"value": hpr.load_duty, "unit": "kW"}}
+    if hpr.load_mode == "period_values":
+        return {
+            "period_loads": {
+                period: {"value": duty, "unit": "kW"}
+                for period, duty in hpr.load_period_values.items()
+            }
+        }
+    if hpr.load_fraction == 1.0 and "HPR_LOAD_FRACTION" not in given:
+        return None
+    return {"fraction": hpr.load_fraction}
+
+
 # The shares of its full load a utility heat pump is tried at without a
 # load, as a retrofit tries its heat pump sizes.
 _UTILITY_LOADS = (1.0, 0.75, 0.5)
@@ -660,6 +682,13 @@ def design_with_heat_pump(
         for key, value in (arguments.get("options") or {}).items()
         if key.startswith(("HPR_", "COSTING_")) or key in priced
     } | dict(request.get("options") or {})
+    asked = request.pop("load", None)
+    if asked is None:
+        asked = _load_in_options(problem, asked_options)
+        # It names the load from here on.
+        asked_options = {
+            k: v for k, v in asked_options.items() if not k.startswith("HPR_LOAD_")
+        }
     request["options"] = asked_options
     # The machine's record is priced on them too, the exchangers on its
     # streams at the networks' own, the call's.
@@ -684,7 +713,6 @@ def design_with_heat_pump(
     refused = (ValueError,) if site else (InputValidationError,)
     # A heat pump's size is chosen outside the design: each is its own
     # target and its own networks. Without a load, every size worth trying.
-    asked = request.pop("load", None)
     levels = HprLevels.model_validate(request.pop("levels", None) or {})
     # One approach: the one given, else HPR_DT_CONT. Only the dt_cont
     # multiplier varies the approach the machine stands off by.

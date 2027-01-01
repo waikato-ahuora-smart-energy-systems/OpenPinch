@@ -84,6 +84,10 @@ def semantic_issues(
         {name: spec.default for name, spec in CONFIG_FIELD_SPECS.items()} | options
     )
     period_ids = _problem_period_ids(options)
+    period_weights = options.get("PROBLEM_PERIOD_WEIGHTS") or [1.0]
+    if len(period_weights) == 1:
+        # One weight, as none, is that of every period.
+        period_weights = [1.0] * len(period_ids or ("0",))
 
     if len(problem_inputs.streams) == 0 and problem_inputs.residual_basis is None:
         issues.append(
@@ -148,6 +152,15 @@ def semantic_issues(
             )
         )
         issues.extend(
+            _value_weight_issues(
+                stream,
+                section="streams",
+                record_index=index,
+                record_label=label,
+                weights=period_weights,
+            )
+        )
+        issues.extend(
             segmented_record_issues(
                 stream,
                 section="streams",
@@ -193,6 +206,36 @@ def semantic_issues(
                 period_ids=period_ids,
             )
         )
+        issues.extend(
+            _value_weight_issues(
+                utility,
+                section="utilities",
+                record_index=index,
+                record_label=label,
+                weights=period_weights,
+            )
+        )
+        heat_flow = utility_values.get("heat_flow")
+        if (
+            heat_flow is not None
+            and utility.segments is None
+            and utility.profile is None
+            and any(duty > 0.0 for duty in heat_flow.period_values)
+        ):
+            issues.append(
+                _build_issue(
+                    severity="warning",
+                    section="utilities",
+                    record_index=index,
+                    record_label=label,
+                    path_field="heat_flow",
+                    field="heat_flow",
+                    message=(
+                        "A utility's heat flow is not read: the targets set its "
+                        "duty. Give maximum_heat_flow to limit it."
+                    ),
+                )
+            )
         nested_issues = segmented_record_issues(
             utility,
             section="utilities",
@@ -1295,6 +1338,18 @@ def _period_length_message(count: int, period_ids: Sequence[str] | None) -> str 
     )
 
 
+def _nested_records(record) -> list[tuple[str, Any]]:
+    """A record's segments and profile points, each with its path."""
+    nested: list[tuple[str, Any]] = []
+    for idx, segment in enumerate(getattr(record, "segments", None) or []):
+        nested.append((f"segments[{idx}]", segment))
+    profile = getattr(record, "profile", None)
+    if profile is not None:
+        for idx, point in enumerate(profile.points):
+            nested.append((f"profile.points[{idx}]", point))
+    return nested
+
+
 def _nested_period_length_issues(
     record,
     *,
@@ -1304,15 +1359,8 @@ def _nested_period_length_issues(
     period_ids: Sequence[str] | None,
 ) -> list[ValidationIssue]:
     """Apply the period-length rule to a record's segment and profile values."""
-    nested: list[tuple[str, Any]] = []
-    for idx, segment in enumerate(getattr(record, "segments", None) or []):
-        nested.append((f"segments[{idx}]", segment))
-    profile = getattr(record, "profile", None)
-    if profile is not None:
-        for idx, point in enumerate(profile.points):
-            nested.append((f"profile.points[{idx}]", point))
     issues: list[ValidationIssue] = []
-    for prefix, item in nested:
+    for prefix, item in _nested_records(record):
         data = item.model_dump(mode="python") if hasattr(item, "model_dump") else item
         for field_name, raw in data.items():
             magnitudes = raw.get("values") if isinstance(raw, dict) else None
@@ -1330,6 +1378,45 @@ def _nested_period_length_issues(
                     path_field=f"{prefix}.{field_name}",
                     field=field_name,
                     message=message,
+                )
+            )
+    return issues
+
+
+def _value_weight_issues(
+    record,
+    *,
+    section: str,
+    record_index: int,
+    record_label: Optional[str],
+    weights: Sequence[float],
+) -> list[ValidationIssue]:
+    """Require the weights beside a record's values, its segments' and profile's
+    too, to be the ``weights`` of the periods: nothing reads them."""
+    total = math.fsum(weights)
+    issues: list[ValidationIssue] = []
+    for prefix, item in [("", record), *_nested_records(record)]:
+        for field_name in type(item).model_fields:
+            given = getattr(getattr(item, field_name), "weights", None)
+            # Another number of weights is refused where the value is read.
+            if given is None or len(given) != len(weights):
+                continue
+            shares = np.asarray(given) * total
+            if np.allclose(shares, np.asarray(weights) * math.fsum(given), rtol=1e-6):
+                continue
+            issues.append(
+                _build_issue(
+                    severity="error",
+                    section=section,
+                    record_index=record_index,
+                    record_label=record_label,
+                    path_field=f"{prefix}.{field_name}" if prefix else field_name,
+                    field=field_name,
+                    message=(
+                        f"Has the weights {given}, but the periods have "
+                        f"{list(weights)}. Every value takes the weights of the "
+                        "periods: give them once, as PROBLEM_PERIOD_WEIGHTS."
+                    ),
                 )
             )
     return issues

@@ -108,14 +108,15 @@ or cooling load (refrigeration: its coldest share, at the cold end).
 It is a service selection, not compressor part-load. A heat pump can supply less
 than its selected ceiling if utilities are cheaper. Inspect
 ``heat_pump.hpr_load`` for available, selected and achieved service, cycle duties,
-work and separate ambient exchanges (kW). Zero selected load returns no HPR target.
+work and separate ambient exchanges (kW). Zero load returns no machine.
 Use ``load_duty`` for an absolute duty or ``period_loads`` for per-period duties
 instead of ``load_fraction``; these selectors are mutually exclusive. Typed in a
 call, a duty is in the case's ``INPUT_UNIT_HEAT_FLOW`` or carries its unit. As
 options they are ``HPR_LOAD_MODE`` (``"fraction"``, ``"duty"`` or
 ``"period_values"``) with ``HPR_LOAD_FRACTION``, ``HPR_LOAD_DUTY`` (kW) or
-``HPR_LOAD_PERIOD_VALUES`` (kW for each period name). A duty above what the
-profile offers is cut to it.
+``HPR_LOAD_PERIOD_VALUES`` (kW for each period name). Options given in a call are
+read beside the case's, and another ``HPR_LOAD_MODE`` drops the load of the mode
+before it. A duty above what the profile offers is cut to it, with a warning.
 
 To choose a load from the shape of the profile rather than a round number,
 ``problem.target.hpr_load_kinks()`` lists the logical load fractions: the steps

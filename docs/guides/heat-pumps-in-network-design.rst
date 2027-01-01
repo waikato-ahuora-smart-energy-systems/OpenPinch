@@ -193,6 +193,10 @@ given number of levels or a refrigerator
    heat_pump = {"cycle": "carnot", "load": {"fraction": 0.5},
                 "levels": {"condensers": 1, "evaporators": 1}}
 
+Without a ``load``, the one that the ``HPR_LOAD_*`` options ask for is designed:
+a duty, a duty by period or a fraction below 1. Without any, every size worth
+trying is.
+
 At each multiplier the heat pump is targeted afresh, with every
 contribution (``HPR_DT_CONT`` and ``HPR_DT_ENV_CONT`` included) at that
 multiplier, because a

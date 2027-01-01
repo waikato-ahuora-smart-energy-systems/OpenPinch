@@ -747,15 +747,22 @@ def validate_configuration_options(options: dict) -> dict:
     return _validate_configuration_options(options, allow_method_selectors=False)
 
 
-def validate_internal_configuration_options(options: dict) -> dict:
-    """Validate call-local overrides, including private method selectors."""
-    return _validate_configuration_options(options, allow_method_selectors=True)
+def validate_internal_configuration_options(
+    options: dict, *, stored: Mapping[str, Any] | None = None
+) -> dict:
+    """Validate call-local overrides, including private method selectors, over
+    the ``stored`` options of the case they are for. One that names another
+    HPR_LOAD_MODE than the case sets the case's own load back."""
+    return _validate_configuration_options(
+        options, allow_method_selectors=True, stored=stored
+    )
 
 
 def _validate_configuration_options(
     options: dict,
     *,
     allow_method_selectors: bool,
+    stored: Mapping[str, Any] | None = None,
 ) -> dict:
     if not isinstance(options, dict):
         raise ValueError("Configuration options must be provided as a dict.")
@@ -784,10 +791,16 @@ def _validate_configuration_options(
         )
         for key, value in options.items()
     }
-    effective_options = {
-        name: spec.default for name, spec in CONFIG_FIELD_SPECS.items()
-    } | validated
-    _validate_hpr_load_options(effective_options, provided_keys=set(validated))
+    defaults = {name: spec.default for name, spec in CONFIG_FIELD_SPECS.items()}
+    held = defaults | dict(stored or {})
+    mode = held["HPR_LOAD_MODE"]
+    if stored and validated.get("HPR_LOAD_MODE", mode) != mode:
+        loads = ("HPR_LOAD_FRACTION", "HPR_LOAD_DUTY", "HPR_LOAD_PERIOD_VALUES")
+        validated = {key: defaults[key] for key in loads} | validated
+    effective_options = held | validated
+    _validate_hpr_load_options(
+        effective_options, provided_keys=set(validated) | set(stored or ())
+    )
     _validate_period_options(effective_options)
     return validated
 
@@ -981,11 +994,15 @@ def _validate_hpr_load_options(
     mode = options.get("HPR_LOAD_MODE")
     if mode is None:
         return
+    # A load at its default is not given: a case writes every option it holds.
+    provided_keys = {
+        key for key in provided_keys if options[key] != CONFIG_FIELD_SPECS[key].default
+    }
     if mode == "fraction" and options.get("HPR_LOAD_DUTY") is not None:
         raise ValueError(
             "HPR_LOAD_DUTY cannot be supplied when HPR_LOAD_MODE is 'fraction'."
         )
-    if mode == "fraction" and "HPR_LOAD_PERIOD_VALUES" in provided_keys:
+    if mode == "fraction" and options.get("HPR_LOAD_PERIOD_VALUES"):
         raise ValueError(
             "HPR_LOAD_PERIOD_VALUES cannot be supplied when HPR_LOAD_MODE "
             "is 'fraction'."
@@ -995,6 +1012,13 @@ def _validate_hpr_load_options(
     if mode == "duty" and "HPR_LOAD_FRACTION" in provided_keys:
         raise ValueError(
             "HPR_LOAD_FRACTION cannot be supplied when HPR_LOAD_MODE is 'duty'."
+        )
+    if mode == "duty" and options.get("HPR_LOAD_PERIOD_VALUES"):
+        warnings.warn(
+            "HPR_LOAD_PERIOD_VALUES is not read while HPR_LOAD_MODE is 'duty': the "
+            f"load is HPR_LOAD_DUTY, {options['HPR_LOAD_DUTY']:g} kW, in every period.",
+            UserWarning,
+            stacklevel=2,
         )
     if mode == "period_values" and not options.get("HPR_LOAD_PERIOD_VALUES"):
         raise ValueError(
