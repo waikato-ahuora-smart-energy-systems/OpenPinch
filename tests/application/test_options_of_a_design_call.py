@@ -1,6 +1,7 @@
 """An option gives the same design in a call as stored in the case: the same
 networks at the same cost, the same record of the cooler that set the price of
-cooling and the same warnings, whatever the option."""
+cooling and the same warnings, whatever the option. The targets that a design over
+every period makes for itself are the case's own, and so are their warnings."""
 
 from __future__ import annotations
 
@@ -154,6 +155,22 @@ def _two_periods(**options) -> PinchProblem:
     )
 
 
+def _said(caught) -> set[str]:
+    # That of a capped cooler comes when a case is loaded, before the call.
+    return {str(w.message) for w in caught if "but is capped" not in str(w.message)}
+
+
+def _said_by_its_targets(problem: PinchProblem, asked: dict) -> set[str]:
+    """The warnings of the targets that a design over every period makes for
+    itself, at the options that ``problem`` stores."""
+    if asked.get("design_basis") != "all":
+        return set()
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        problem.target.all_periods.all_heat_integration()
+    return _said(caught)
+
+
 def _designed(problem: PinchProblem, asked: dict, **call):
     """The cost of each network, what the record names as setting the price of
     cooling, and the warnings."""
@@ -170,9 +187,7 @@ def _designed(problem: PinchProblem, asked: dict, **call):
         )
     ]
     sink = view.result.provenance.effective_settings.get("AMBIENT_SINK")
-    # That of a capped cooler comes when a case is loaded, before the call.
-    said = {str(w.message) for w in caught if "but is capped" not in str(w.message)}
-    return costs, json.dumps(sink), said
+    return costs, json.dumps(sink), _said(caught)
 
 
 @pytest.mark.parametrize(
@@ -192,4 +207,11 @@ def test_an_option_gives_the_same_design_in_a_call_as_in_the_case(design, group)
     called = _designed(_two_periods(), asked, options=options)
 
     assert called[0] == pytest.approx(stored[0], rel=1e-6)
-    assert called[1:] == stored[1:]
+    assert called[1] == stored[1]
+    # The targets stay on the problem, for later designs too, so they are the
+    # case's own and name its own prices (recheck of PR 881, re_network-1).
+    of_the_case = _said_by_its_targets(_two_periods(), asked)
+    of_the_stored = _said_by_its_targets(_two_periods(**options), asked)
+    assert of_the_case <= called[2]
+    assert called[2] - of_the_case <= stored[2]
+    assert stored[2] - of_the_stored <= called[2]

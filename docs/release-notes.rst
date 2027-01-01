@@ -383,6 +383,8 @@ Changed results
   network to every period, finds its heat pump's loads and targets its machine at
   the options of the call too, ``DIRECT_*`` among them, and the warnings and the
   record of a result (``provenance``) name the cooler and the prices of the call.
+  The targets that a design over every period makes for itself stay the case's own,
+  and so do the prices in their warnings.
   ``PROCESS_MVR_ETA_COMP`` and ``PROCESS_MVR_ETA_MOTOR`` did nothing in a call, since
   the machine is solved when it is added: a call given them is refused, and
   ``update_options`` solves the machine again.
