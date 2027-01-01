@@ -149,10 +149,11 @@ period keeps one column. This is a ``streams.csv`` with two periods, in which C 
 A workbook lists the periods in its ``Options`` sheet, ``PROBLEM_PERIOD_IDS`` =
 ``['normal', 'high']``; a text in brackets that is not listed there is read as a unit.
 CSV files have no options, so there the columns name the periods, in their order: two or
-more columns of one field whose brackets hold no word of a unit. ``Case A`` is such a
-name; ``Case C`` and ``hour 1`` are not, and are an error there. A unit may stand beside
-the period, ``Duty (MW) [high]``, and is the same in every period. Every period needs
-its column, and a value in one period is given in all; only a utility's
+more columns of one field whose brackets hold no word of a unit. ``Case A`` and ``hot``
+are such names; ``Case C`` and ``hour 1`` are not, nor is the single letter of a symbol
+(``T``, ``Q``, ``H``, ``h``, ``U`` or ``k``), and they are an error there. A unit may
+stand beside the period, ``Duty (MW) [high]``, and is the same in every period. Every
+period needs its column, and a value in one period is given in all; only a utility's
 ``maximum_heat_flow`` may be blank in some, where there is then no limit. Whatever the
 source, a case that names several periods while no stream, utility or load differs
 between them loads with a warning.

@@ -331,18 +331,19 @@ def _header_fields(header: list, sheet_name: str) -> tuple[list, list]:
 
 def periods_in_headers(header: list, sheet_name: str) -> list[str]:
     """The periods that a table without options names: several columns of one
-    field, each with one text in brackets that holds no word of a unit."""
+    field, each with one text in brackets that holds no word of a unit. One of
+    two letters or more that stands alone there is a name, symbol or not."""
     texts: dict[str, list[list[str]]] = {}
     for label, field in zip(*_header_fields(header, sheet_name)):
         if field in INPUT_UNIT_RULES:
-            texts.setdefault(field, []).append(
-                [
-                    text
-                    for text in _split_header(label)[1]
-                    if not _SYMBOL.fullmatch(text)
-                    and not any(map(_unit_word, re.findall(r"[A-Za-z]+|\$", text)))
-                ]
-            )
+            named = [
+                text
+                for text in _split_header(label)[1]
+                if not any(map(_unit_word, re.findall(r"[A-Za-z]+|\$", text)))
+            ]
+            if len(named) > 1 or len("".join(named)) == 1:
+                named = [text for text in named if not _SYMBOL.fullmatch(text)]
+            texts.setdefault(field, []).append(named)
     periods: dict[str, None] = {}
     for columns in texts.values():
         names = [text for column in columns for text in column]
@@ -401,7 +402,8 @@ def _map_header_row(
                 f"{', '.join(repr(column) for column in columns)}."
                 + " For a column in each period, list the periods in brackets as"
                 " PROBLEM_PERIOD_IDS in the options; CSV files have none, and there"
-                " the name of a period may hold no word of a unit."
+                " the name of a period may hold no word of a unit, nor be the letter"
+                " of a symbol, such as T, Q or k."
                 * any(_split_header(column)[1] for column in columns)
             )
     unknown = [label for label, f in zip(labels, fields) if label and not f]

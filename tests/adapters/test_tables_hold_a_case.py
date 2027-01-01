@@ -193,6 +193,27 @@ def test_a_table_holds_a_duty_in_each_period(tmp_path, form, first, unit):
     assert heating["high"].hot_utility_target == pytest.approx(800.0)
 
 
+@pytest.mark.parametrize("unit", ["", " (kW)"])
+@pytest.mark.parametrize("names", [("hot", "cold"), ("hi", "lo"), ("in", "out")])
+def test_a_csv_period_may_have_the_name_of_a_symbol(tmp_path, names, unit):
+    """Each was taken for a symbol, as "Ts" is, and the columns were refused for
+    a word of a unit that none of them holds."""
+    one, other = names
+    streams = _with(
+        [row[:4] for row in STREAMS],
+        one=[f"Duty{unit} [{one}]", "kW", 1000.0, 1500.0],
+        other=[f"Duty{unit} [{other}]", "kW", 1000.0, 1800.0],
+    )
+
+    problem = _problem(tmp_path, "csv", streams, UTILITIES)
+
+    heating = [
+        problem.target.direct_heat_integration(period_id=name).hot_utility_target
+        for name in names
+    ]
+    assert heating == pytest.approx([500.0, 800.0])
+
+
 def test_a_period_named_by_a_unit_is_refused_with_the_reason(tmp_path):
     """CSV files have no options to list it in, so it is taken for a unit. They
     were refused as two columns for one field, without a word of the name."""
@@ -203,6 +224,18 @@ def test_a_period_named_by_a_unit_is_refused_with_the_reason(tmp_path):
     )
 
     with pytest.raises(ValueError, match="name of a period may hold no word of a unit"):
+        _problem(tmp_path, "csv", streams, UTILITIES)
+
+
+def test_a_period_named_by_the_letter_of_a_symbol_is_refused_with_the_reason(tmp_path):
+    """It holds no word of a unit, which was the one reason given."""
+    streams = _with(
+        [row[:4] for row in STREAMS],
+        t=["Duty [T]", "kW", 1000.0, 1500.0],
+        n=["Duty [N]", "kW", 1000.0, 1800.0],
+    )
+
+    with pytest.raises(ValueError, match="nor be the letter of a symbol, such as T"):
         _problem(tmp_path, "csv", streams, UTILITIES)
 
 
