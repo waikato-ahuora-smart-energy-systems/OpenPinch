@@ -98,6 +98,9 @@ def test_a_piece_beside_a_header_unit_is_named_in_a_warning(header, unit, unread
         *(("duty (MW))", None, "MW"), ("price ($/kWh)]", None, "$/kWh")),
         ("price (USD/(MWh(th)))", None, "USD/MWh"),
         ("emission factor (kgCO2/(MWh_th))", None, "kg/MWh"),
+        *(("ps (bar)", None, "bar"), ("supply pressure [kPa]", None, "kPa")),
+        *(("pt (MPa)", None, "MPa"), ("pt (psi)", None, "psi")),
+        *(("pt (Pa)", None, "Pa"), ("pt (atm)", None, "atm")),
     ],
 )
 def test_a_wholly_known_header_unit_is_read_without_a_warning(
